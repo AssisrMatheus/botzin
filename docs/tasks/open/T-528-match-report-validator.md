@@ -95,7 +95,7 @@ human seat has an account for awards (guests get nothing but the match still cou
   two-client only, but the client reports team matches of people too (refuse or extend). After `finish` deletes the
   room, the menu's `returnToRoom` still sends `rematch` 10 s after the results. Lightning presentation still uses the
   room seed, not the commit-reveal seed (presentation only).
-- **Open:** in the signed departure test (1 bot each, flat terrain) the survivor's own state stayed `Running` with no
-  winner through tick 2000 after seat 1 left at tick 1200, although `verdict` ends a match whose team emptied;
-  validator and survivor agree, so the replay is fine, but a 1v1 whose opponent leaves may not reach a verdict to
-  report. Worth a sim check (`score.rs` `verdict`, `team_totals`).
+- **Open:** none on the client side. Note for reading replays: in the signed departure test the state at tick 2000
+  shows no winner and `Running` because the verdict after the leave was followed, after `delaysMs.end`, by the next
+  mission with the one remaining client (`turn.rs` resets `initial_num_clients` and the winner); the client closes its
+  replay on the checkpoint right after the verdict, inside the `over` phase.
