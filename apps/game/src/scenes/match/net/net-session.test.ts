@@ -47,6 +47,8 @@ const fixture = (
     readonly onAdvance?: () => void;
     /** How many people the match has (its CPU seats left out). */
     readonly people?: number;
+    /** The ranked side of the match (T-528). */
+    readonly ranked?: MatchNetOptions['ranked'];
     readonly roomId?: null | string;
     /** The room seat the device plays (a leave before the first join names it). */
     readonly seat?: number;
@@ -266,6 +268,7 @@ const fixture = (
     roomId: options.roomId === undefined ? 'room-1' : options.roomId,
     ...(options.people === undefined ? {} : { people: options.people }),
     ...(options.seat === undefined ? {} : { seat: options.seat }),
+    ...(options.ranked === undefined ? {} : { ranked: options.ranked }),
     /** A timer the test fires by hand. */
     schedule: (work, everyMs) => {
       const timer = { everyMs, stopped: false, work };
@@ -2100,5 +2103,116 @@ describe('createMatchNet: a pending explicit exit', () => {
     requestPendingExit(storage, 'r');
     clearPendingExit(storage, 'r');
     expect(map.size).toBe(0);
+  });
+});
+
+/** A ranked side that settles on the first frame it receives, recording every call. */
+const fakeRanked = (refuse?: Error) => {
+  const calls: string[] = [];
+  let settled = false;
+  let onSettled: (() => void) | undefined;
+  const ranked: NonNullable<MatchNetOptions['ranked']> = {
+    /** Records the join; refuses with the given error, or settles on the first frame. */
+    join: (seat, settle) => {
+      calls.push('join ' + String(seat));
+      onSettled = settle;
+      if (refuse) return refuse;
+
+      return {
+        frames: settled ? [] : [encode({ k: 'rank', t: 'c' })],
+        ready: settled
+      };
+    },
+    /** Settles the launch and answers with a reveal. */
+    receive: () => {
+      calls.push('receive');
+      settled = true;
+      onSettled?.();
+
+      return [encode({ k: 'rank', t: 'r' })];
+    },
+    /** Records the rejoin; nothing to send again. */
+    rejoin: () => {
+      calls.push('rejoin');
+
+      return [];
+    },
+    /** Whether a frame settled the launch. */
+    settled: () => settled,
+    /** Records the step; no signature to send. */
+    step: () => {
+      calls.push('step');
+
+      return [];
+    },
+    /** Records the verdict tick. */
+    verdict: (tick) => {
+      calls.push('verdict ' + String(tick));
+    }
+  };
+
+  return { calls, ranked };
+};
+
+// spec: docs/specs/networking/match-report.md#the-ranked-match
+describe('createMatchNet: the ranked match (T-528)', () => {
+  test('the session is created only once the commit-reveal settled; the frames go to every seat', () => {
+    const ranked = fakeRanked();
+    const run = fixture({ ranked: ranked.ranked });
+
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+
+    expect(run.created).toEqual([]);
+    expect(ranked.calls).toEqual(['join 1']);
+    expect(partsOf(run.reliable)).toEqual([{ k: 'rank', t: 'c' } as never]);
+
+    run.handlers()?.onRanked({ k: 'rank', t: 'c' });
+
+    expect(run.created).toEqual([1]);
+    expect(run.net.state().net).toBe('playing');
+    expect(partsOf(run.reliable).at(-1)).toEqual({
+      k: 'rank',
+      t: 'r'
+    } as never);
+  });
+
+  test('a seat that broke the commit-reveal stops the match before any session', () => {
+    const refused = new Error('seat 0 revealed another nonce');
+    const run = fixture({ ranked: fakeRanked(refused).ranked });
+
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+
+    expect(run.created).toEqual([]);
+    expect(run.failures).toEqual([refused]);
+  });
+
+  test('every pump steps the ranked side, and each pump after the confirmed verdict tells it the first over tick', () => {
+    const ranked = fakeRanked();
+    const run = fixture({ ranked: ranked.ranked });
+
+    run.connect();
+    run.handlers()?.onRanked({ k: 'rank', t: 'c' });
+    run.handlers()?.onJoin(JOIN);
+    ranked.calls.length = 0;
+    finish(run);
+
+    // The ranked side keeps the first verdict it is told (`ranked-match.ts`).
+    expect(ranked.calls).toEqual(['step', 'verdict 10', 'step', 'verdict 10']);
+  });
+
+  test('a quit before the verdict reports nothing: the ranked side is neither stepped nor told a verdict', () => {
+    const ranked = fakeRanked();
+    const run = fixture({ ranked: ranked.ranked });
+
+    run.connect();
+    run.handlers()?.onRanked({ k: 'rank', t: 'c' });
+    run.handlers()?.onJoin(JOIN);
+    run.net.leave();
+    ranked.calls.length = 0;
+    finish(run);
+
+    expect(ranked.calls).toEqual([]);
   });
 });

@@ -1,10 +1,10 @@
-// The one store and event bus between the Solid HUD and the renderer (INV-DATA-001: state is plain data). It is
-// the only channel across that boundary (docs/specs/game/shell.md, "One bus"): the HUD writes settings, the
-// renderer and the viewport tracker write what they observe, and one-shot happenings are events.
 import type { TrayView, TurnPhase } from '@botzin/snapshot/types';
 
 import { stepUserScale } from '@botzin/ui-behaviours/scale';
 
+// The one store and event bus between the Solid HUD and the renderer (INV-DATA-001: state is plain data). It is
+// the only channel across that boundary (docs/specs/game/shell.md, "One bus"): the HUD writes settings, the
+// renderer and the viewport tracker write what they observe, and one-shot happenings are events.
 import type { Prints } from './hud/center-print.ts';
 import type { SandboxEvent } from './sandbox-events.ts';
 
@@ -17,6 +17,15 @@ export type AimValues = {
   readonly pitch: number;
   /** The heading, counter-clockwise. */
   readonly yaw: number;
+};
+
+/** One human seat's values at the verdict, as this peer saw them: optimistic only (the contract's `claim`). */
+export type ClaimSeat = {
+  readonly alive: number;
+  readonly dropped: boolean;
+  readonly kills: number;
+  readonly seat: number;
+  readonly won: boolean;
 };
 
 /** Every way the state changes. */
@@ -70,6 +79,11 @@ export type GameAction =
 export type GameEvent =
   | HudEvent
   | SandboxEvent
+  | {
+      /** The signed replay and claim a ranked match exported at its confirmed verdict (T-528, ADR 0062). */
+      readonly report: RankedReport;
+      readonly type: 'match/report';
+    }
   | {
       readonly bytes?: Uint8Array;
       readonly seat: number;
@@ -264,6 +278,20 @@ export type NetHud = {
   readonly rollbacks: number;
   readonly stalls: number;
   readonly status: 'failed' | 'left' | 'playing' | 'reconnecting' | 'waiting';
+};
+
+/**
+ * What a seat reports at the confirmed verdict (`docs/specs/networking/match-report.md`, T-528): the bus's
+ * `match/report` event carries it from the match scene to the menu, which sends it to the room directory.
+ */
+export type RankedReport = {
+  readonly claim: {
+    readonly botsPerClient: number;
+    readonly seats: readonly ClaimSeat[];
+  };
+  readonly endedAtMs: number;
+  readonly matchId: string;
+  readonly replay: Uint8Array;
 };
 
 /** The spectator's active view controls: the free camera and the trajectory preview. */

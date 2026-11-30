@@ -226,6 +226,9 @@ export function menuSession(
       mode: RoomMode = 'normal'
     ) => update(client.create(name, pass, nick, settings, profile, mode)),
     disconnected,
+    // spec: docs/specs/networking/match-report.md#the-finish-request
+    /** Sends the match report at the confirmed verdict; resolves to the pending awards, or undefined (no points). */
+    finish: client.finish,
     globalChat,
     /** Adds a line of chat to the shared global lobby transcript without letting an older poll overwrite it. */
     globalSay: async (nick: string, text: string) => {

@@ -16,11 +16,19 @@ import {
 } from '@botzin/transport/classic-room';
 import { formatRoomFragment } from '@botzin/transport/room-url';
 
+import type { RankedReport } from '../shell/game-bus.ts';
+
 import { prepareAdmission } from '../pages/_spectator-link.ts';
 import { clearPendingExit } from '../scenes/match/net/pending-exit.ts';
 import { isPlayerName } from '../scenes/match/sim/match-setup.ts';
 import { checkRoomKit, matchCapabilities } from './capabilities.ts';
 import { type Departure, openDeparture, sealDeparture } from './departure.ts';
+import {
+  fetchSeatTicket,
+  finishFields,
+  type PendingAward,
+  readPending
+} from './match-report.ts';
 import { type Membership, parseMembership } from './membership.ts';
 import { activePlayerProfileId, profileRoomStorage } from './player-profile.ts';
 import { legacyRoundKey, openRound, sealRound } from './round-key.ts';
@@ -197,32 +205,6 @@ const sessionDigest = async (value: string) =>
       new TextEncoder().encode('botzin-classic-session-v1|' + value)
     )
   );
-/**
- * Fetches the signed-in player's seat ticket from the accounts worker. The session cookie is scoped to
- * `/api/account`, so the directory never sees it; the ticket is the proof the directory verifies (ADR 0062, T-527).
- * @returns the ticket, or `undefined` for a guest or when accounts are unreachable (the player then joins as a guest)
- */
-// spec: docs/specs/networking/classic-directory.md#account-identity-and-the-level-gate
-const fetchSeatTicket = async (href: string): Promise<string | undefined> => {
-  try {
-    const res = await fetch(new URL('/api/account/seat-ticket', href), {
-      cache: 'no-store',
-      credentials: 'same-origin',
-      redirect: 'error',
-      signal: AbortSignal.timeout(2500)
-    });
-    if (!res.ok) return undefined;
-    const body: unknown = await res.json();
-    return typeof body === 'object' &&
-      body !== null &&
-      'ticket' in body &&
-      typeof body.ticket === 'string'
-      ? body.ticket
-      : undefined;
-  } catch {
-    return undefined;
-  }
-};
 /** Builds the same-origin MessagePack directory request used by the lobby and seat recovery. */
 const directoryRequest = (
   href: string,
@@ -507,6 +489,25 @@ export const createClassicNetwork = ({
           ...(profile ? { profile } : {})
         })
       ),
+    // spec: docs/specs/networking/match-report.md#the-finish-request
+    /**
+     * Sends the match report at the confirmed verdict (the `finish` op, T-528): never ordered behind the room's
+     * commands and never awaited by the UI. Resolves to the pending awards, or undefined offline, on an error or for a
+     * page without a seat (no points; ADR 0062, "Offline").
+     */
+    finish: async (
+      report: RankedReport
+    ): Promise<readonly PendingAward[] | undefined> => {
+      const fields = member ? finishFields(member, report) : undefined;
+      if (!fields) return undefined;
+      try {
+        return readPending(
+          await request('finish', fields, AbortSignal.timeout(15_000))
+        );
+      } catch {
+        return undefined;
+      }
+    },
     /** Reads the public lobby transcript shared by all four channels. */
     globalMessages: async (signal?: AbortSignal) =>
       (await request('globalMessages', {}, signal)) as ChatLine[],

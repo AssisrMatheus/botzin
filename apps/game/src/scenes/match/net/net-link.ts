@@ -49,6 +49,7 @@ export const createNetLink = ({
   onJoin,
   onLeave,
   onMessage,
+  onRanked,
   onReliable,
   onResume,
   random = Math.random,
@@ -84,6 +85,11 @@ export const createNetLink = ({
   readonly onLeave: (slot?: number, last?: boolean) => void;
   /** Called with each frame the opponent sent on the unreliable channel. */
   readonly onMessage: (frame: Uint8Array, slot?: number) => void;
+  /**
+   * Called with each decoded `{ k: 'rank' }` frame on the reliable channel: the ranked match's commit-reveal and chunk
+   * signatures (T-528, `ranked/ranked-match.ts`); such frames never reach `onReliable`.
+   */
+  readonly onRanked?: (value: unknown, slot?: number) => void;
   /**
    * Called with each frame the opponent sent on the reliable channel: the messages outside the deterministic sim
    * (chat, T-180). Never delayed by `lagMs`, which models the rollback frames only.
@@ -201,6 +207,8 @@ export const createNetLink = ({
 
       if (kind === 'resume') {
         onResume?.(value, slot);
+      } else if (kind === 'rank') {
+        onRanked?.(value, slot);
       } else if (kind === 'bye') {
         const bytes =
           typeof value === 'object' && value !== null && 'b' in value

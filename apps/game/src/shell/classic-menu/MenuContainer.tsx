@@ -39,9 +39,10 @@ import {
 } from 'solid-js';
 
 import type { AccountSession } from '../../account/account-session.ts';
+import type { PendingAward } from '../../classic-network/match-report.ts';
 import type { MenuNavigation } from '../../pages/_menu-navigation.ts';
 import type { PageParams } from '../../pages/_page-params.ts';
-import type { GameBus } from '../game-bus.ts';
+import type { GameBus, RankedReport } from '../game-bus.ts';
 import type { MenuControl } from './layout.ts';
 import type { MenuData } from './model.ts';
 
@@ -130,6 +131,11 @@ const PadMenu = lazy(() => import('../pad-menu/PadMenuContainer.tsx'), {
 
 /** Points one Avatar attribute arrow click moves; Shift-click moves one (owner, 2026-11-30). */
 const ATTRIBUTE_CLICK_STEP = 10;
+/**
+ * How long after the directory answered a match report the account standing is asked for again, in milliseconds: the
+ * pending award is written by then (ADR 0062, section 4).
+ */
+const STANDING_REFRESH_MS = 2000;
 
 /** Checks whether an action edits host-owned room settings in the lobby. */
 const isRoomSettingAction = (key: Action) =>
@@ -189,6 +195,11 @@ export function MenuContainer(props: {
   const [message, setMessage] = createSignal(untrack(() => props.notice) ?? '');
   const [match, setMatch] = createSignal<null | PageParams>(null);
   const [results, setResults] = createSignal<readonly ScoreRow[]>([]);
+  // spec: docs/specs/networking/match-report.md#results
+  /** The pending awards the directory answered the match report with, by seat (T-528); empty until it answers. */
+  const [awards, setAwards] = createSignal<ReadonlyMap<number, PendingAward>>(
+    new Map()
+  );
   const [benchmarkResult, setBenchmarkResult] = createSignal<BenchmarkResult>();
   const [restoredResult, setRestoredResult] = createSignal(false);
   const history = roundHistory();
@@ -505,6 +516,21 @@ export function MenuContainer(props: {
       void request(returnToRoom);
     }, 10000);
   };
+  /**
+   * Sends a ranked match's report to the room directory (T-528; never awaited by the UI): its answer fills the Bonus and
+   * Créditos columns, then the account standing is asked for again. Offline or an error leaves them at 0 (no points,
+   * ADR 0062 "Offline").
+   */
+  // spec: docs/specs/networking/match-report.md#the-finish-request
+  const reportMatch = (report: RankedReport) => {
+    void session.finish(report).then((pending) => {
+      if (!alive || pending === undefined) return;
+      setAwards(new Map(pending.map((award) => [award.seat, award])));
+      setTimeout(() => {
+        if (alive) void props.account?.refreshStanding();
+      }, STANDING_REFRESH_MS);
+    });
+  };
   /** Quitting before the verdict shows the live scoreboard without recording a completed match. */
   const finish = () => {
     if (!match() || controller.snapshot().overlay === MenuOverlay.EndGame)
@@ -517,6 +543,10 @@ export function MenuContainer(props: {
     attach(value: GameBus) {
       setPeerOffline(restoring);
       bus = value;
+      setAwards(new Map());
+      const stopReport = value.onEvent((event) => {
+        if (event.type === 'match/report') reportMatch(event.report);
+      });
       const confirmed = confirmedResult();
       let saved = false;
       const stopExit = value.onEvent((event) => {
@@ -553,6 +583,7 @@ export function MenuContainer(props: {
           untrack(finish);
       });
       return () => {
+        stopReport();
         stopExit();
         stop();
         bus = null;
@@ -1146,7 +1177,7 @@ export function MenuContainer(props: {
         c.id.startsWith('endGameDlg.gui:') &&
         c.type === 'GuiBitmapBorderCtrl'
       )
-        return <MatchResults rows={results()} />;
+        return <MatchResults rows={results()} pending={awards()} />;
       if (
         c.name.startsWith('BuyItens_FrameC') ||
         c.name === 'LobbyInventory' ||

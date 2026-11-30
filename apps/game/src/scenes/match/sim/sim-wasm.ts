@@ -166,7 +166,8 @@ export class SimStepError extends Error {
 
   /** Creates the failure from the Rust code. */
   constructor(
-    readonly what: 'debug' | 'receive' | 'resume' | 'snapshot' | 'step',
+    readonly what:
+      'debug' | 'receive' | 'replay' | 'resume' | 'snapshot' | 'step',
     readonly reason: number
   ) {
     super(`the simulation ${what} failed (code ${String(reason)})`);
@@ -1308,6 +1309,150 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       }
     };
 
+    // spec: docs/specs/networking/match-report.md#signed-replay
+    /**
+     * Starts recording the signed replay (`botzin_net_start_replay`, T-526): the header document of
+     * `packages/sim/src/ffi/replay.rs`, room for `maxTicks` ticks and `maxRuns` input runs per client. Before the first
+     * tick only. Returns the failure, or undefined.
+     */
+    const startReplay = (header: string, maxTicks: number, maxRuns: number) => {
+      const buffer = put(new TextEncoder().encode(header));
+
+      try {
+        const reason = must(
+          'botzin_net_start_replay',
+          handle,
+          buffer.pointer,
+          buffer.length,
+          maxTicks >>> 0,
+          maxRuns >>> 0
+        );
+
+        return reason === 0 ? undefined : new SimStepError('replay', reason);
+      } finally {
+        release(buffer);
+      }
+    };
+
+    /** Sets the local seat's signer from its 32-byte per-match secret (`botzin_net_replay_signer`, INV-NET-007). */
+    const replaySigner = (secret: Uint8Array) => {
+      const buffer = put(secret);
+
+      try {
+        const reason = must('botzin_net_replay_signer', handle, buffer.pointer);
+
+        return reason === 0 ? undefined : new SimStepError('replay', reason);
+      } finally {
+        release(buffer);
+      }
+    };
+
+    /**
+     * Seat `client`'s 64-byte signature of the checkpoint at `tick` when the recorder holds it
+     * (`botzin_net_replay_signature`); undefined when it holds none.
+     */
+    const replaySignature = (client: number, tick: number) => {
+      const buffer = put(new Uint8Array(64));
+
+      try {
+        const reason = must(
+          'botzin_net_replay_signature',
+          handle,
+          client,
+          tick >>> 0,
+          buffer.pointer
+        );
+
+        return reason === 0
+          ? new Uint8Array(
+              memory.buffer.slice(buffer.pointer, buffer.pointer + 64)
+            )
+          : undefined;
+      } finally {
+        release(buffer);
+      }
+    };
+
+    /**
+     * Verifies and keeps seat `client`'s signature of the checkpoint at `tick` (`botzin_net_replay_add_signature`).
+     * Returns the module's code: 0 kept, 21 not confirmed here yet (offer it again later), 23 forged, else refused.
+     */
+    const addReplaySignature = (
+      client: number,
+      tick: number,
+      signature: Uint8Array
+    ) => {
+      if (signature.length !== 64) return 11;
+      const buffer = put(signature);
+
+      try {
+        return must(
+          'botzin_net_replay_add_signature',
+          handle,
+          client,
+          tick >>> 0,
+          buffer.pointer
+        );
+      } finally {
+        release(buffer);
+      }
+    };
+
+    /** The last tick the recorder recorded, 0 when not recording (`botzin_net_replay_tick`). */
+    const replayTick = () => must('botzin_net_replay_tick', handle) >>> 0;
+
+    /** The 32-byte match id every chunk signature signs (`botzin_net_replay_match_id`), or the failure. */
+    const replayMatchId = () => {
+      const buffer = put(new Uint8Array(32));
+
+      try {
+        const reason = must(
+          'botzin_net_replay_match_id',
+          handle,
+          buffer.pointer
+        );
+
+        return reason === 0
+          ? new Uint8Array(
+              memory.buffer.slice(buffer.pointer, buffer.pointer + 32)
+            )
+          : new SimStepError('replay', reason);
+      } finally {
+        release(buffer);
+      }
+    };
+
+    /** Signs the tail checkpoint with the local key once the verdict is confirmed (`botzin_net_replay_sign_end`). */
+    const replaySignEnd = () => {
+      const reason = must('botzin_net_replay_sign_end', handle);
+
+      return reason === 0 ? undefined : new SimStepError('replay', reason);
+    };
+
+    /** The replay up to `endTick` with the end `reason` (`botzin_net_export_replay`), or the failure. */
+    const exportReplay = (endTick: number, reason: string) => {
+      const buffer = put(new TextEncoder().encode(reason));
+
+      try {
+        const code = must(
+          'botzin_net_export_replay',
+          handle,
+          endTick >>> 0,
+          buffer.pointer,
+          buffer.length
+        );
+
+        if (code !== 0) return new SimStepError('replay', code);
+
+        const length = must('botzin_net_outgoing_len', handle);
+        const pointer = must('botzin_net_outgoing_ptr', handle);
+
+        return new Uint8Array(memory.buffer.slice(pointer, pointer + length));
+      } finally {
+        release(buffer);
+      }
+    };
+
     /** Tells the module the other peer left. */
     const peerLeft = (peer?: number) => {
       const reason =
@@ -1321,9 +1466,11 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     return {
       ...common(handle),
       ...sandboxCommands(handle),
+      addReplaySignature,
       checkpoint,
       departAt,
       departures,
+      exportReplay,
       exportResume,
       farewell,
       hashes,
@@ -1334,7 +1481,13 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       ready,
       receive,
       receiveDeparture,
+      replayMatchId,
+      replaySignature,
+      replaySignEnd,
+      replaySigner,
+      replayTick,
       spectatorHandOver,
+      startReplay,
       stats,
       step,
       stepEncoded
@@ -1484,11 +1637,92 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     };
   };
 
+  /** Runs a 32-byte-in, 32-byte-out export (`botzin_seat_public_key`, `botzin_seed_commitment`). */
+  const derive32 = (name: string, input: Uint8Array) => {
+    if (input.length !== 32) return new SimStepError('replay', 11);
+    const source = put(input);
+    const out = put(new Uint8Array(32));
+
+    try {
+      const code = must(name, source.pointer, out.pointer);
+
+      return code === 0
+        ? new Uint8Array(memory.buffer.slice(out.pointer, out.pointer + 32))
+        : new SimStepError('replay', code);
+    } finally {
+      release(source);
+      release(out);
+    }
+  };
+
+  // spec: docs/specs/networking/match-report.md#commit-reveal-at-launch
+  /**
+   * The ranked match's pure integrity functions (T-526, `packages/sim/src/ffi/replay.rs`; INV-NET-007, INV-NET-009): a
+   * seat's public key from its 32-byte secret, the commitment of a 32-byte nonce, and the seed of every seat's
+   * revealed nonce. The shell supplies the randomness; nothing here reads or changes a session.
+   */
+  const rankedCrypto = {
+    /** `SHA-256(nonce)` (`botzin_seed_commitment`), or the failure. */
+    commitment: (nonce: Uint8Array) =>
+      derive32('botzin_seed_commitment', nonce),
+    /** The Ed25519 public key of `secret` (`botzin_seat_public_key`), or the failure. */
+    publicKey: (secret: Uint8Array) =>
+      derive32('botzin_seat_public_key', secret),
+    /**
+     * The seed of the seats' commit-reveal, in ascending client order (`botzin_seed_reveal`): the two `u32` words, the
+     * index of the first seat whose reveal does not hash to its commitment, or the failure.
+     */
+    seed: (
+      commits: readonly Uint8Array[],
+      reveals: readonly Uint8Array[]
+    ): Error | readonly [number, number] | { readonly badSeat: number } => {
+      if (
+        commits.length === 0 ||
+        commits.length !== reveals.length ||
+        [...commits, ...reveals].some((bytes) => bytes.length !== 32)
+      )
+        return new SimStepError('replay', 11);
+      /** The 32-byte items laid end to end in a module buffer. */
+      const joined = (list: readonly Uint8Array[]) => {
+        const bytes = new Uint8Array(list.length * 32);
+        list.forEach((item, index) => {
+          bytes.set(item, index * 32);
+        });
+        return put(bytes);
+      };
+      const commitBuffer = joined(commits);
+      const revealBuffer = joined(reveals);
+      const out = put(new Uint8Array(8));
+
+      try {
+        const code = must(
+          'botzin_seed_reveal',
+          commitBuffer.pointer,
+          revealBuffer.pointer,
+          commits.length,
+          out.pointer
+        );
+
+        if (code === 11) return new SimStepError('replay', code);
+        if (code !== 0) return { badSeat: code - 1 };
+
+        const words = new DataView(memory.buffer, out.pointer, 8);
+
+        return [words.getUint32(0, true), words.getUint32(4, true)] as const;
+      } finally {
+        release(commitBuffer);
+        release(revealBuffer);
+        release(out);
+      }
+    }
+  };
+
   return {
     createLightningBridge,
     createNetSession,
     createSession,
-    ok: true as const
+    ok: true as const,
+    rankedCrypto
   };
 };
 
@@ -1497,6 +1731,9 @@ export type NetSession = Exclude<
   ReturnType<SimModule['createNetSession']>,
   Error
 >;
+
+/** The ranked match's pure integrity functions: `SimModule['rankedCrypto']`. */
+export type RankedCrypto = SimModule['rankedCrypto'];
 
 /** The loaded module: the success value of `loadSimWasm`. */
 export type SimModule = Exclude<Awaited<ReturnType<typeof loadSimWasm>>, Error>;

@@ -32,6 +32,7 @@
     "@botzin/eslint-config": "workspace:*",
     "@botzin/sim": "workspace:*",
     "@botzin/ui-testing": "workspace:*",
+    "@botzin/validator": "workspace:*",
     "@inlang/paraglide-js": "3.2.2",
     "@solidjs/compiler": "2.0.2",
     "@tailwindcss/forms": "0.5.11",

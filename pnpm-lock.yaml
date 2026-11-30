@@ -351,6 +351,9 @@ importers:
       '@botzin/ui-testing':
         specifier: workspace:*
         version: link:../../packages/ui-testing
+      '@botzin/validator':
+        specifier: workspace:*
+        version: link:../../packages/validator
       '@inlang/paraglide-js':
         specifier: 3.2.2
         version: 3.2.2(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(typescript@5.9.3)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))

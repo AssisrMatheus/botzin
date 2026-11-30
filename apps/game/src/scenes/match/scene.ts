@@ -30,6 +30,10 @@ import type { SingleCannonEffects } from './singlecannon-effects.ts';
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { enterMatchNetwork } from '../../classic-network/match-connection.ts';
 import {
+  fetchSeatTicket,
+  seatIdentity
+} from '../../classic-network/match-report.ts';
+import {
   roundSigner,
   roundVerifier
 } from '../../classic-network/round-proof.ts';
@@ -91,6 +95,11 @@ import { createNetDriver } from './net/net-driver.ts';
 import { createNetLink } from './net/net-link.ts';
 import { createMatchNet } from './net/net-session.ts';
 import { createPlayerGate } from './net/peer-role.ts';
+import {
+  createRankedMatch,
+  rankedEligible,
+  sha256Hex
+} from './net/ranked/ranked-match.ts';
 import { gateIoOf } from './net/select-transport.ts';
 import { createSpectatorDriver } from './net/spectator-session.ts';
 import { planMatchAssets } from './plan-assets.ts';
@@ -246,6 +255,7 @@ export const matchModules = {
   createMatchWorld,
   createNetDriver,
   createNetLink,
+  createRankedMatch,
   createShapeLoaders,
   createSimLoop,
   createTickFanout,
@@ -259,6 +269,9 @@ export const matchModules = {
   loadSimWasm,
   loadSingleCannonEffects,
   loadWorldEmitters,
+  /** This seat's account and committed level for a ranked header, from its seat ticket (a guest without one). */
+  rankedIdentity: () =>
+    seatIdentity(() => fetchSeatTicket(globalThis.location.href)),
   readWorldEmitters,
   warmUpMatch
 };
@@ -763,6 +776,49 @@ export const composeMatch = async (
   // The trajectory aid (`GuiTrajectoryHud`, T-156): the dots along the turn client's predicted shot, up to the room's ceiling.
   await hud.loadAid();
 
+  // spec: docs/specs/networking/match-report.md#the-ranked-match
+  // The ranked side (T-528, ADR 0062): a networked match of people only. A CPU seat, a sandbox, an observer or a lone
+  // person awards nothing, so it records nothing and reports nothing.
+  const ranked =
+    room.kind !== 'local' &&
+    rankedEligible({
+      networked: true,
+      observer: observer !== undefined,
+      people,
+      setup
+    })
+      ? modules.createRankedMatch({
+          botsPerClient: setup.settings.playersPerClient,
+          crypto: sim.rankedCrypto,
+          documents: Promise.all([
+            sha256Hex(simBytes),
+            sha256Hex(new TextEncoder().encode(contentText)),
+            sha256Hex(terrainFile),
+            sha256Hex(shapeBlob)
+          ]).then(([simBuild, contentHash, terrain, shapes]) => ({
+            content: contentHash,
+            shapes,
+            simBuild,
+            terrain,
+            versions: {
+              assets: data.params.versions.assets,
+              client: data.params.versions.client,
+              sim: data.params.versions.sim ?? 'dev'
+            }
+          })),
+          identity: modules.rankedIdentity(),
+          log,
+          people,
+          /** Hands the report to the shell, which sends it to the room directory (never awaited). */
+          report: (report) => {
+            bus.emit({ report, type: 'match/report' });
+          },
+          roomId: room.roomId,
+          setup,
+          storage: localStorage
+        })
+      : undefined;
+
   // The net session (T-381): the rollback session and its driver exist once the opponent has joined; it owns the
   // match's state (the network status, the active-match record, the failure that stopped it) and the link.
   const matchNet = modules.createMatchNet({
@@ -809,17 +865,28 @@ export const composeMatch = async (
         send,
         session
       }),
-    /** Creates the rollback session for the local seat. */
-    createSession: (clientId) =>
-      sim.createNetSession(
+    /**
+     * Creates the rollback session for the local seat; a ranked match starts from its commit-reveal's seed and records
+     * its signed replay from tick 0 (T-528).
+     */
+    createSession: (clientId) => {
+      const setupText = JSON.stringify(
+        ranked === undefined ? setup : { ...setup, seed: ranked.seed() }
+      );
+      const created = sim.createNetSession(
         {
           content: contentText,
-          setup: JSON.stringify(setup),
+          setup: setupText,
           shapes: shapeBlob,
           terrain: terrainFile
         },
         clientId
-      ),
+      );
+
+      if (!(created instanceof Error)) ranked?.attach(created, setupText);
+
+      return created;
+    },
     debugPerformance,
     fail: simLoop.fail,
     /** A rollback match runs on its own timer, which waits while paused or on the manual clock. */
@@ -832,6 +899,7 @@ export const composeMatch = async (
     publish: (net) => {
       bus.dispatch({ net, type: 'net/update' });
     },
+    ...(ranked === undefined ? {} : { ranked }),
     ...(assignedSlot === undefined ? {} : { seat: assignedSlot }),
     roomId: room.kind === 'local' ? null : room.roomId,
     storage: localStorage,

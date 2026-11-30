@@ -322,6 +322,11 @@ active-match record, the room id (null for a local match) and the versions the r
 - **Pump.** Each run feeds the elapsed time (none on the first run after a join, at most `MAX_FRAME_MS`) to the loop,
   unless halted (paused, manual clock) or before the join, publishes the counters every `NET_HUD_MS` (250 ms) and then
   reports the loop's failure and phase as in "Stops". A halted pump reports nothing.
+- **Ranked match** ([`match-report.md`](../../networking/match-report.md#the-ranked-match), T-528). With the `ranked`
+  option the first join waits until the ranked commit-reveal settled (its `{ k: 'rank' }` frames go to every seat on the
+  reliable channel, again every `SYNC_RETRY_MS`, and a seat that broke it fails the match before any session); each
+  pump that advanced the loop sends the ranked side's chunk signatures, and from the first confirmed `over` tick it is
+  told the verdict. A pump that does not advance (halted, exiting, reconnecting) does neither, so a quit never reports.
 - **Dispose.** Writes the checkpoint, clears the pump and the reconnect timers, closes the link, frees the rollback
   session and the store; a second call does nothing. `leave()` (the bus's `match/leave-round`) first dispatches
   `match/abandoned`, which clears the record and the checkpoint; a plain `dispose` (a page torn down) keeps both, so a

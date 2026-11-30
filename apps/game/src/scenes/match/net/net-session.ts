@@ -20,6 +20,7 @@ import type {
 import type { CheckpointStore } from './checkpoint-store.ts';
 import type { createNetDriver } from './net-driver.ts';
 import type { createNetLink } from './net-link.ts';
+import type { RankedMatch } from './ranked/ranked-match.ts';
 
 import { createStore } from '../../../engine/store.ts';
 import {
@@ -131,6 +132,15 @@ export type MatchNetOptions = {
   readonly publish: (net: NetUpdate) => void;
   /** A number in [0, 1) for the reconnect jitter (a test seam; `Math.random`). */
   readonly random?: () => number;
+  /**
+   * The ranked side of the match (T-528, `ranked/ranked-match.ts`): the commit-reveal every seat settles before the
+   * session is created, the chunk signatures exchanged after each pump, and the report at the confirmed verdict. Absent
+   * for a match that awards nothing (CPU seats, a sandbox, one person; ADR 0062).
+   */
+  readonly ranked?: Pick<
+    RankedMatch,
+    'join' | 'receive' | 'rejoin' | 'settled' | 'step' | 'verdict'
+  >;
   /** The room's public id, or null for a local match: a local match has no link, no pump and no record. */
   readonly roomId: null | string;
   /** Starts the pump's timer and returns its stop (a test seam; `setInterval`). */
@@ -163,6 +173,8 @@ export type NetLinkHandlers = {
   }) => void;
   readonly onLeave: (slot?: number, last?: boolean) => void;
   readonly onMessage: (frame: Uint8Array, slot?: number) => void;
+  /** A decoded `{ k: 'rank' }` frame: the ranked commit-reveal or chunk signatures (`net-link.ts`, T-528). */
+  readonly onRanked: (value: unknown, slot?: number) => void;
   /** A part of the opponent's resume hand-over (`resume-transfer.ts`). */
   readonly onResume: (part: unknown, slot?: number) => void;
 };
@@ -326,6 +338,7 @@ export const createMatchNet = ({
   people,
   publish,
   random = Math.random,
+  ranked,
   roomId,
   schedule = intervalSchedule,
   seat: roomSeat,
@@ -375,6 +388,9 @@ export const createMatchNet = ({
   let generation = 0;
   /** A first join that arrived while the checkpoint was still loading. */
   let pendingJoin: Parameters<NetLinkHandlers['onJoin']>[0] | undefined;
+  /** A first join waiting for the ranked commit-reveal to settle (T-528), and when its frames were last sent. */
+  let rankedJoin: Parameters<NetLinkHandlers['onJoin']>[0] | undefined;
+  let lastRankedSend = 0;
   let stopHidden: (() => void) | undefined;
   /**
    * The seats that left the match on purpose, by seat: agreed by the session, or learned before it exists (applied when
@@ -526,7 +542,73 @@ export const createMatchNet = ({
 
     if (latest.confirmedTick >= overFrom) {
       over();
+      // spec: docs/specs/networking/match-report.md#the-ranked-match
+      // Told after every pump from the confirmed end on; the ranked side keeps the first.
+      ranked?.verdict(overFrom, latest);
     }
+  };
+
+  /** Sends ranked frames to every seat on the reliable channel. */
+  const sendRanked = (frames: readonly Uint8Array[]) => {
+    for (const frame of frames) link?.sendReliable(frame);
+  };
+
+  /**
+   * Opens or advances the ranked commit-reveal for a first join (T-528). Returns true when the session may be created;
+   * otherwise the join waits in `rankedJoin` and runs again once the launch settles. A seat that broke the
+   * commit-reveal fails the match before tick 0.
+   */
+  // spec: docs/specs/networking/match-report.md#commit-reveal-at-launch
+  const rankedReady = (
+    seat: number,
+    join: Parameters<NetLinkHandlers['onJoin']>[0]
+  ) => {
+    if (ranked === undefined || ranked.settled()) return true;
+
+    const opened = ranked.join(seat, () => {
+      const waiting = rankedJoin;
+
+      rankedJoin = undefined;
+      if (waiting !== undefined && !disposed) joined(waiting);
+    });
+
+    if (opened instanceof Error) {
+      rankedJoin = undefined;
+      fail(opened);
+      observe();
+
+      return false;
+    }
+
+    lastRankedSend = now();
+    sendRanked(opened.frames);
+
+    if (opened.ready) {
+      rankedJoin = undefined;
+
+      return true;
+    }
+
+    rankedJoin = join;
+
+    return false;
+  };
+
+  /** A ranked frame from a seat: the commit-reveal, or chunk signatures; answers go to every seat. */
+  const rankedReceived = (value: unknown, slot?: number) => {
+    if (ranked === undefined || disposed) return;
+
+    const answer = ranked.receive(value, slot);
+
+    if (answer instanceof Error) {
+      rankedJoin = undefined;
+      fail(answer);
+      observe();
+
+      return;
+    }
+
+    sendRanked(answer);
   };
 
   /** Reads the session's state into the loop again after it changed outside a step; false when it failed. */
@@ -881,6 +963,8 @@ export const createMatchNet = ({
     if (session !== undefined) {
       peer = joinedPeer;
       back(slot);
+      // A seat that comes back may have lost signatures on the old link: ours again, from the start.
+      sendRanked(ranked?.rejoin() ?? []);
 
       return;
     }
@@ -900,6 +984,18 @@ export const createMatchNet = ({
     const seat =
       (checkpoint === null ? undefined : checkpointClient(checkpoint)) ??
       clientId;
+
+    // A ranked match starts from the seed of every seat's commit-reveal: no session before it settled (INV-NET-009).
+    if (
+      !rankedReady(seat, {
+        clientId,
+        peer: joinedPeer,
+        ...(slot === undefined ? {} : { slot })
+      })
+    ) {
+      return;
+    }
+
     let created = createSession(seat);
 
     if (!(created instanceof Error) && checkpoint !== null) {
@@ -1206,6 +1302,16 @@ export const createMatchNet = ({
     pumped = true;
     flushOutboxes();
 
+    // A ranked launch still settling: our frames again now and then, in case the first ones reached a seat whose link
+    // did not count us yet.
+    if (
+      rankedJoin !== undefined &&
+      session === undefined &&
+      nowMs - lastRankedSend >= SYNC_RETRY_MS
+    ) {
+      rankedReady(rankedJoin.clientId, rankedJoin);
+    }
+
     // Waiting for hand-overs: ours again to those seats, now and then, in case one was lost or came too early.
     if (
       syncWith.size > 0 &&
@@ -1235,6 +1341,8 @@ export const createMatchNet = ({
 
     loop.time.deltaMs = delta;
     loop.advance();
+    // spec: docs/specs/networking/match-report.md#signature-exchange
+    sendRanked(ranked?.step() ?? []);
 
     if (nowMs - (cells[LAST_PUBLISH] ?? 0) >= NET_HUD_MS) {
       cells[LAST_PUBLISH] = nowMs;
@@ -1299,6 +1407,7 @@ export const createMatchNet = ({
       onJoin: joined,
       onLeave: left,
       onMessage: received,
+      onRanked: rankedReceived,
       onResume: resumed
     };
 

@@ -35,6 +35,10 @@ the port of `verify_seat_ticket`, tested against tickets the Rust signer produce
   `packages/progression/src/standing.rs`). `create` checks the requested channel, `join` the room's. A guest is level 1,
   so never restricted. The client shows the existing `ActionStatus.LevelRestricted` notice for that error.
 
+- **Match report.** At a ranked match's confirmed verdict each human seat posts the `finish` op with its room id, bearer
+  token, match id, claim and signed replay; the client half (the request, its pending answer and the seat identity the
+  ranked header names) is [`match-report.md`](match-report.md#the-finish-request) (T-528).
+
 ## Global lobby chat
 
 Global lobby chat reuses the Classic channel lobby's existing bottom blue transcript (`ServerLobbyChatList`), input
