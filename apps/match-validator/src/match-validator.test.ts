@@ -24,7 +24,9 @@ import worker from './worker.ts';
 // T-528 oracle (MatchValidator): a valid signed replay is re-simulated with botzin_validator.wasm back to back and its
 // own values are committed; a tampered one rolls back; a void or a stuck validation (timeout) rolls back; stepped
 // validation commits exactly what one step commits; a step re-simulates many ticks without waiting; the storage is
-// deleted at the end. Fixtures: `pnpm fixtures` (`scripts/fixtures.ts`), a ranked match played to its verdict by `.wasm`
+// deleted at the end. T-530: on the Workers Free budget the validation runs in many short steps, each persisting the
+// validator's whole state; an instance evicted before every step resumes from it and commits the same values; a step
+// in the re-simulation runs its whole budget of ticks at once. Fixtures: `pnpm fixtures` (`scripts/fixtures.ts`), a ranked match played to its verdict by `.wasm`
 // peers on the synthetic world, signed by acc-red (level 1) and acc-white (level 2).
 
 const FIXTURES = join(import.meta.dirname, '../../../work/t-528/signed');
@@ -198,7 +200,7 @@ const createValidator = (
   accounts: ReturnType<typeof createAccounts>,
   assets: ReturnType<typeof createAssets>,
   vars: Partial<
-    Record<'COLLECT_MS' | 'STEP_TICKS' | 'TIMEOUT_MS', string>
+    Record<'COLLECT_MS' | 'RESUME_TICKS' | 'STEP_TICKS' | 'TIMEOUT_MS', string>
   > = {},
   simulate?: (module: WebAssembly.Module) => Resimulator
 ) =>
@@ -284,8 +286,11 @@ describe('MatchValidator', () => {
     expect(MATCH).toMatch(/^[0-9a-f]{64}$/u);
   });
 
-  test('a valid replay reported by both seats is re-simulated in one alarm, back to back, and its own values are committed', async () => {
-    const validator = createValidator(store, accounts, assets);
+  test('a valid replay reported by both seats is re-simulated in one alarm when the budget covers it, back to back, and its own values are committed', async () => {
+    // A budget far above the whole work: the stepping is only a CPU budget.
+    const validator = createValidator(store, accounts, assets, {
+      STEP_TICKS: '100000000'
+    });
     expect(await start(validator)).toBe(202);
     // Waiting for the other seat's report.
     expect(store.alarm).toBe(T0 + 15_000);
@@ -340,9 +345,40 @@ describe('MatchValidator', () => {
       runs += 1;
     }
     expect(alarms.every((delay) => delay === 0)).toBe(true);
-    // Two replays of the verdict tick back to back, 300 ticks per alarm (a budget left at the end of one replay goes to
-    // the next), the last alarm also settling.
-    expect(runs).toBe(Math.ceil((2 * FACTS.verdictTick) / 300));
+    // Two replays of the verdict tick back to back, 300 units of work per alarm (the checks before each replay's
+    // re-simulation count in the same units).
+    expect(runs).toBeGreaterThan(Math.ceil((2 * FACTS.verdictTick) / 300));
+    expect(Date.now()).toBe(T0);
+    expect(accounts.calls.at(-1)?.body.awards).toEqual(COMMITTED);
+    expect(store.data.size).toBe(0);
+  });
+
+  test('with the default Workers Free budget each re-simulation step runs its whole budget of ticks at once, and the state is persisted after every step', async () => {
+    const validator = createValidator(store, accounts, assets, {
+      COLLECT_MS: '1'
+    });
+    await start(validator);
+    setSystemTime(new Date(T0 + 1));
+    const ticks: number[] = [];
+    let states = 0;
+    while (store.alarm !== null) {
+      store.take();
+      await validator.alarm();
+      const meta = store.data.get('meta') as
+        undefined | { state: null | Uint8Array; tick: number };
+      if (meta?.state) {
+        states += 1;
+        ticks.push(meta.tick);
+      }
+    }
+    // Clock frozen: no alarm waited.
+    expect(Date.now()).toBe(T0 + 1);
+    // In the re-simulation, consecutive steps are exactly STEP_TICKS apart.
+    const simulated = ticks.filter((tick) => tick > 0);
+    expect(simulated.length).toBeGreaterThan(1);
+    for (const [index, tick] of simulated.slice(1).entries())
+      expect(tick - (simulated[index] ?? 0)).toBe(1200);
+    expect(states).toBeGreaterThan(simulated.length);
     expect(accounts.calls.at(-1)?.body.awards).toEqual(COMMITTED);
     expect(store.data.size).toBe(0);
   });
@@ -385,22 +421,65 @@ describe('MatchValidator', () => {
     expect(store.data.size).toBe(0);
   });
 
-  test('an evicted instance starts the replay again from tick 0 and commits the same values', async () => {
-    const first = createValidator(store, accounts, assets, {
-      COLLECT_MS: '1',
-      STEP_TICKS: '600'
+  test('an instance evicted before every step resumes from the persisted state and commits the same values', async () => {
+    const vars = { COLLECT_MS: '1', STEP_TICKS: '600' } as const;
+    await start(createValidator(store, accounts, assets, vars));
+    await post(createValidator(store, accounts, assets, vars), 'report', {
+      matchId: MATCH,
+      replay: SIGNED,
+      seat: 0
     });
-    await start(first);
+    let alarms = 0;
+    let resumes = 0;
+    let previous = { index: 0, tick: 0 };
+    while (store.alarm !== null) {
+      // The isolate is gone before every step: a new instance reads the same storage.
+      store.take();
+      await createValidator(store, accounts, assets, vars).alarm();
+      alarms += 1;
+      const meta = store.data.get('meta') as
+        | undefined
+        | {
+            restarts: number;
+            resumes: number;
+            tick: number;
+            verdicts: unknown[];
+          };
+      if (!meta) break;
+      // Never back to tick 0 within a replay: every step goes on from the last one.
+      const now = { index: meta.verdicts.length, tick: meta.tick };
+      if (now.index === previous.index)
+        expect(now.tick).toBeGreaterThanOrEqual(previous.tick);
+      previous = now;
+      expect(meta.restarts).toBe(0);
+      resumes = meta.resumes;
+    }
+    expect(alarms).toBeGreaterThan(10);
+    expect(resumes).toBeGreaterThan(5);
+    expect(Date.now()).toBe(T0);
+    expect(accounts.routes()).toEqual(['decay-index', 'commit']);
+    expect(accounts.calls.at(-1)?.body.awards).toEqual(COMMITTED);
+    expect(store.data.size).toBe(0);
+  });
+
+  test('a persisted state the validator cannot resume starts that replay again and still commits the same values', async () => {
+    const vars = { COLLECT_MS: '1', STEP_TICKS: '600' } as const;
+    await start(createValidator(store, accounts, assets, vars));
     setSystemTime(new Date(T0 + 1));
-    store.take();
-    await first.alarm();
-    expect((store.data.get('meta') as { tick: number }).tick).toBe(600);
-    // The isolate is gone; a new instance reads the same storage.
-    const second = createValidator(store, accounts, assets, {
-      COLLECT_MS: '1',
-      STEP_TICKS: '600'
-    });
-    await drain(store, second);
+    // Step into the re-simulation, then damage the persisted state.
+    for (;;) {
+      store.take();
+      await createValidator(store, accounts, assets, vars).alarm();
+      const meta = store.data.get('meta') as {
+        state: null | Uint8Array;
+        tick: number;
+      };
+      if (meta.tick > 0 && meta.state) {
+        meta.state = meta.state.slice(1);
+        break;
+      }
+    }
+    await drain(store, createValidator(store, accounts, assets, vars));
     expect(accounts.calls.at(-1)?.route).toBe('commit');
     expect(accounts.calls.at(-1)?.body.awards).toEqual(COMMITTED);
   });
@@ -473,13 +552,19 @@ describe('MatchValidator', () => {
     const fake = (verdicts: Map<number, Verdict>) => (): Resimulator => {
       let pending: null | Verdict = null;
       return {
-        /** Starts a ranked validation; the verdict when a check already failed, else `null`. */
-        begin: (_documents, replay) => {
+        build: buildOf(SIGNED),
+        /** Nothing is ever resumed: every step answers at once. */
+        export: () => new Uint8Array(0),
+        /** Starts a ranked validation; the verdict comes at the first step. */
+        open: (_documents, replay) => {
           pending = verdicts.get(replay.length) ?? null;
           return null;
         },
-        build: buildOf(SIGNED),
-        /** Re-simulates at most `budget` more ticks; the verdict once the match ends. */
+        /** Never re-simulating. */
+        simulating: () => false,
+        /** One unit per step. */
+        spent: () => 1,
+        /** The verdict mapped to the replay. */
         step: () => pending,
         /** The last tick simulated. */
         tick: () => 90

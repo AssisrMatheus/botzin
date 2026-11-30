@@ -69,8 +69,15 @@ level 3 after about 107 more, badge 9 after about 190 more.
    room and returns the players to the room list.
 3. A new `MatchValidator` Durable Object, named by the match id, receives the replay, re-simulates it with the
    released validator WASM as fast as the sim runs, never in real time (owner, 2026-11-30): ticks run back to back
-   with no wall-clock pacing, and the only reason to split the work is the 30 s CPU budget each incoming request or
-   alarm gets, so a long match continues in the next step at once (`setAlarm(now)`) from its last checkpoint. It
+   with no wall-clock pacing. The only reason to split the work is the CPU limit of an invocation: on Workers Free
+   (the plan this project runs on, owner) 10 ms per request or alarm, not the 30 s of Workers Paid (amended T-530,
+   2026-11-30). Each step does at most `STEP_TICKS` (1 200) units of work, one unit being one re-simulated tick and the
+   document hashes, the checkpoint signatures and the creation of the match counted in the same unit from their
+   measured cost; a 1 200-unit step is about 4.2 ms in workerd, 6.1 to 6.9 ms with its storage writes. After every step
+   the validator's whole state (phase, cursors, running digests, the sim's `MatchState`: about 3.8 KB) is persisted,
+   and the next step starts at once (`setAlarm(now)`), in the same instance or, after an eviction, in a fresh one
+   resumed from that state. A 10-minute match is about 68 steps per replay; the free plan's 100 000 rows written per
+   day (two per step) allow about 350 such matches a day ([match validator](../specs/networking/match-validator.md#requests-per-match)). It
    computes the awards from its own final state with `packages/progression`, and asks the accounts
    worker to **commit** them, replacing the pending values, or to **roll back** on an invalid verdict. It then deletes
    its storage.

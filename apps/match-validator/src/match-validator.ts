@@ -19,10 +19,11 @@ import { type Outcome, type Resimulator, resimulator } from './resimulator.ts';
 
 /**
  * One `MatchValidator` Durable Object per ranked match, named by its match id (ADR 0062 section 4 step 3, INV-NET-006,
- * T-528). It keeps the replays the seats reported in its SQLite-backed storage, re-simulates them with
- * `botzin_validator.wasm` back to back with no wall-clock pacing, awards from its own final state with the ADR 0062
- * table, asks the account worker to commit (or to roll back on an invalid verdict, a void, or a timeout), then deletes
- * its storage.
+ * T-528, T-530). It keeps the replays the seats reported in its SQLite-backed storage, re-simulates them with
+ * `botzin_validator.wasm` in steps of bounded CPU, back to back with no wall-clock pacing, persisting the validator's
+ * whole state after every step so an evicted instance resumes where the last step ended, awards from its own final
+ * state with the ADR 0062 table, asks the account worker to commit (or to roll back on an invalid verdict, a void, or a
+ * timeout), then deletes its storage.
  */
 // spec: docs/specs/networking/match-validator.md
 
@@ -41,22 +42,27 @@ export type ValidatorEnv = {
   COLLECT_MS?: string;
   /** After this long past the timeout a settlement that still fails is dropped (ms). */
   GIVE_UP_MS?: string;
+  /** The step budget right after an instance recreated a match from the persisted state (units). */
+  RESUME_TICKS?: string;
   /** Wait before trying an unreachable service again (ms). */
   RETRY_MS?: string;
-  /** Most ticks one request or alarm re-simulates: sized to about 20 s of CPU, never a pacing value. */
+  /** Most work one request or alarm does, in units of one re-simulated tick: a CPU budget, never a pacing value. */
   STEP_TICKS?: string;
   /** Safety net for a stuck validation: past it the awards are rolled back (ms). */
   TIMEOUT_MS?: string;
 };
 
 /** The defaults of the tunables. */
+// spec: docs/specs/networking/match-validator.md#tunables
 export const DEFAULTS = {
   COLLECT_MS: 15_000,
   GIVE_UP_MS: 3_600_000,
+  // Recreating the match costs about 6 to 7 ms (13 ms on deadcolony), so the step that follows it is small.
+  RESUME_TICKS: 300,
   RETRY_MS: 30_000,
-  // Measured about 20 µs per tick under Bun (`match-validator.test.ts`), so 20 s of CPU is about a million ticks; this
-  // keeps a wide margin and is still far above the replay cap of 65 536 ticks: every match re-simulates in one step.
-  STEP_TICKS: 600_000,
+  // Workers Free gives 10 ms of CPU per invocation, alarms included. A unit costs at most about 3.4 µs warm and 5.6 µs
+  // in a cold isolate (`work/t-530/step-timing.md`), so 1 200 units are about 4 ms warm and 7 ms cold.
+  STEP_TICKS: 1200,
   TIMEOUT_MS: 600_000
 } as const;
 
@@ -90,11 +96,18 @@ type Meta = {
   phase: 'collecting' | 'settling' | 'validating';
   /** The seat of each stored replay, in arrival order. */
   reports: number[];
-  /** Validations restarted from tick 0 because the instance lost its memory (an evicted isolate). */
+  /** Validations started again from the beginning because a persisted state could not be resumed. */
   restarts: number;
+  /** Instances that resumed a validation from the persisted state (an evicted isolate). */
+  resumes: number;
   seats: RankedSeat[];
   startedAt: number;
-  /** The last tick simulated of the replay being validated (the position; the sim state lives in the instance). */
+  /**
+   * The validator's whole state after the last step of the replay being validated (`Validation::export`), or `null`
+   * before its first step: an instance that lost its memory resumes from it (T-530).
+   */
+  state: null | Uint8Array;
+  /** The last tick simulated of the replay being validated. */
   tick: number;
   verdicts: Kept[];
   voided: boolean;
@@ -289,39 +302,6 @@ export class MatchValidator {
         }));
   }
 
-  /** Starts re-simulating stored replay `index` on a fresh validator instance; its verdict when a check fails at once. */
-  private async begin(index: number) {
-    const replay = replayOf(
-      await this.state.storage.get(`replay/${String(index)}`)
-    );
-    const sim = (this.modules.resimulator ?? resimulator)(
-      this.modules.validator
-    );
-    const build = replay ? replayBuild(replay) : null;
-    if (!replay || !build)
-      return {
-        code: 1,
-        outcome: null,
-        report: 'INVALID tick=0 malformed replay',
-        tick: 0
-      };
-    if (build.sim !== sim.build)
-      return {
-        code: 4,
-        outcome: null,
-        report: 'INVALID tick=0 unknown sim build',
-        tick: 0
-      };
-    if (!this.env.ASSETS)
-      throw new DocumentsUnavailableError('no assets bound');
-    const verdict = sim.begin(
-      await fetchDocuments(this.env.ASSETS, build),
-      replay
-    );
-    if (!verdict) this.running = { index, sim };
-    return verdict;
-  }
-
   /** What to do once every stored replay has a verdict. */
   private decide(meta: Meta): Decision {
     const [primary, ...others] = meta.verdicts;
@@ -364,6 +344,49 @@ export class MatchValidator {
     this.running = null;
     await this.state.storage.deleteAlarm();
     await this.state.storage.deleteAll();
+  }
+
+  /**
+   * Opens stored replay `index` on a fresh validator instance, from `state` when an earlier step persisted one: its
+   * verdict when a check fails at once, else `null` with the instance kept running. A state the validator cannot resume
+   * is dropped and the replay opened again from the beginning.
+   */
+  private async open(index: number, meta: Meta) {
+    const replay = replayOf(
+      await this.state.storage.get(`replay/${String(index)}`)
+    );
+    const sim = (this.modules.resimulator ?? resimulator)(
+      this.modules.validator
+    );
+    const build = replay ? replayBuild(replay) : null;
+    if (!replay || !build)
+      return {
+        code: 1,
+        outcome: null,
+        report: 'INVALID tick=0 malformed replay',
+        tick: 0
+      };
+    if (build.sim !== sim.build)
+      return {
+        code: 4,
+        outcome: null,
+        report: 'INVALID tick=0 unknown sim build',
+        tick: 0
+      };
+    if (!this.env.ASSETS)
+      throw new DocumentsUnavailableError('no assets bound');
+    const documents = await fetchDocuments(this.env.ASSETS, build);
+    let verdict = sim.open(documents, replay, meta.state);
+    if (verdict === 'not-resumed') {
+      meta.restarts += 1;
+      meta.state = null;
+      meta.tick = 0;
+      verdict = sim.open(documents, replay, null);
+    } else if (meta.state) meta.resumes += 1;
+    if (verdict === 'not-resumed')
+      throw new Error('a fresh open cannot fail to resume');
+    if (!verdict) this.running = { index, sim };
+    return verdict;
   }
 
   /** A later seat's replay, kept while the reports are being collected. */
@@ -437,8 +460,10 @@ export class MatchValidator {
       phase: 'collecting',
       reports: [body.seat],
       restarts: 0,
+      resumes: 0,
       seats: body.seats,
       startedAt: now,
+      state: null,
       tick: 0,
       verdicts: [],
       voided: false
@@ -452,32 +477,42 @@ export class MatchValidator {
   }
 
   /**
-   * Re-simulates the stored replays in order, back to back, within one step of `STEP_TICKS` ticks: as many replays and
-   * ticks as the budget allows, so a short match finishes in this one call. Moves to `settling` with a decision once
-   * every replay has a verdict.
+   * Validates the stored replays in order within one step of `STEP_TICKS` units of work (one unit is one re-simulated
+   * tick; the checks and the creation of the match are counted in the same unit), carried from one replay to the next.
+   * An instance without the running validation (a fresh one, or an evicted isolate) opens it again from the state the
+   * last step persisted; after recreating a match that way the step is `RESUME_TICKS` at most. When work remains, the
+   * whole validator state is kept in `meta.state` (the caller persists `meta`). Moves to `settling` with a decision
+   * once every replay has a verdict.
    */
+  // spec: docs/specs/networking/match-validator.md#re-simulation
   private async validate(meta: Meta) {
     let budget = tunable(this.env.STEP_TICKS, DEFAULTS.STEP_TICKS);
     while (meta.verdicts.length < meta.reports.length) {
+      // A replay that would start with nothing left of the budget starts in the next step.
+      if (budget <= 0) return;
       const index = meta.verdicts.length;
       let verdict = null;
       if (this.running?.index !== index) {
-        // A fresh start, or this instance lost the match's memory: begin again from tick 0 (same verdict, determinism).
-        if (meta.tick > 0) meta.restarts += 1;
-        meta.tick = 0;
-        verdict = await this.begin(index);
+        verdict = await this.open(index, meta);
+        if (!verdict && this.running?.sim.simulating() && meta.state)
+          budget = Math.min(
+            budget,
+            tunable(this.env.RESUME_TICKS, DEFAULTS.RESUME_TICKS)
+          );
       }
       if (!verdict) {
-        if (budget <= 0) return;
         const sim = this.running?.sim;
         if (!sim) return;
-        const before = sim.tick();
         verdict = sim.step(budget);
+        budget -= sim.spent();
         meta.tick = sim.tick();
-        budget -= meta.tick - before;
-        if (!verdict) return;
+        if (!verdict) {
+          meta.state = sim.export();
+          return;
+        }
       }
       this.running = null;
+      meta.state = null;
       meta.tick = 0;
       meta.verdicts.push({
         code: verdict.code,

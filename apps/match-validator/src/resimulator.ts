@@ -1,22 +1,28 @@
 /**
- * The stepped validator of `botzin_validator.wasm` (`packages/validator/src/entry.rs`, T-528): `begin` makes the checks
- * that need no simulation and starts the match, each `step` re-simulates at most a budget of ticks back to back (no
- * pacing: the sim runs as fast as it can), and the verdict carries the outcome the awards come from. One instance per
- * Durable Object: the stepped match lives in the instance's memory between steps.
+ * The stepped validator of `botzin_validator.wasm` (`packages/validator/src/entry.rs`, T-528, T-530): `open` decodes the
+ * replay (from the start, or from a state an earlier step persisted), each `step` does at most a budget of work in units
+ * of one re-simulated tick (the document hashes, the signatures, the creation of the match, the ticks; no pacing: the
+ * sim runs as fast as it can), `export` writes the whole resumable state for the Durable Object to persist, and the
+ * verdict carries the outcome the awards come from. One instance per Durable Object.
  */
 // spec: docs/specs/networking/match-validator.md#re-simulation
 
 /** The exports this module reads. */
 type Exports = {
   readonly botzin_validator_alloc: (length: number) => number;
-  readonly botzin_validator_begin: (...arguments_: number[]) => number;
   readonly botzin_validator_build_len: () => number;
   readonly botzin_validator_build_ptr: () => number;
   readonly botzin_validator_dealloc: (pointer: number, length: number) => void;
+  readonly botzin_validator_export: () => number;
+  readonly botzin_validator_open: (...arguments_: number[]) => number;
   readonly botzin_validator_outcome_len: () => number;
   readonly botzin_validator_outcome_ptr: () => number;
   readonly botzin_validator_report_len: () => number;
   readonly botzin_validator_report_ptr: () => number;
+  readonly botzin_validator_simulating: () => number;
+  readonly botzin_validator_spent: () => number;
+  readonly botzin_validator_state_len: () => number;
+  readonly botzin_validator_state_ptr: () => number;
   readonly botzin_validator_step: (budget: number) => number;
   readonly botzin_validator_tick: () => number;
   readonly memory: WebAssembly.Memory;
@@ -24,6 +30,9 @@ type Exports = {
 
 /** What the stepped calls return while ticks remain. */
 const RUNNING = 0xff_ff_ff_ff;
+
+/** What `open` returns when a persisted state cannot be resumed (`entry.rs` `NOT_RESUMED`). */
+const NOT_RESUMED = 22;
 
 /** The three derived documents and the manifest that names them. */
 export type Documents = {
@@ -60,11 +69,24 @@ export type OutcomeSeat = {
 
 /** A stepped re-simulation over one validator instance. */
 export type Resimulator = {
-  /** Starts a ranked validation; the verdict when a check already failed, else `null`. */
-  begin(documents: Documents, replay: Uint8Array): null | Verdict;
   /** The sim build the validator embeds: a replay must name it. */
   readonly build: string;
-  /** Re-simulates at most `budget` more ticks; the verdict once the match ends, else `null`. */
+  /** The whole resumable state of the running validation (a copy), to persist after a step. */
+  export(): Uint8Array;
+  /**
+   * Opens a ranked validation from the start (`state` null) or from a persisted state: `null` when it runs, its verdict
+   * when a header check already failed, `'not-resumed'` when the state cannot be resumed (open again without it).
+   */
+  open(
+    documents: Documents,
+    replay: Uint8Array,
+    state: null | Uint8Array
+  ): 'not-resumed' | null | Verdict;
+  /** Whether the match is created (a resume in the re-simulation recreated it, the costliest open). */
+  simulating(): boolean;
+  /** Units of work the last step spent (one unit is one re-simulated tick). */
+  spent(): number;
+  /** Does at most `budget` more units of work; the verdict once the match ends, else `null`. */
   step(budget: number): null | Verdict;
   /** The last tick simulated. */
   tick(): number;
@@ -106,33 +128,48 @@ export const resimulator = (module: WebAssembly.Module): Resimulator => {
       tick: exported.botzin_validator_tick()
     };
   };
+  /** Copies `bytes` into a fresh buffer of the instance. */
+  const put = (bytes: Uint8Array) => {
+    const pointer = exported.botzin_validator_alloc(bytes.length);
+    new Uint8Array(exported.memory.buffer, pointer, bytes.length).set(bytes);
+    return [pointer, bytes.length] as const;
+  };
   return {
-    /** Starts a ranked validation; the verdict when a check already failed, else `null`. */
-    begin(documents, replay) {
+    build: text(
+      exported.botzin_validator_build_ptr(),
+      exported.botzin_validator_build_len()
+    ),
+    /** The whole resumable state of the running validation (a copy). */
+    export() {
+      if (exported.botzin_validator_export() !== 0)
+        throw new Error('no validation state to export');
+      return new Uint8Array(
+        exported.memory.buffer,
+        exported.botzin_validator_state_ptr(),
+        exported.botzin_validator_state_len()
+      ).slice();
+    },
+    /** Opens a ranked validation, fresh or from `state`. */
+    open(documents, replay, state) {
       const buffers = [
         documents.manifest,
         documents.content,
         documents.terrain,
         documents.shapes,
-        replay
-      ].map((bytes) => {
-        const pointer = exported.botzin_validator_alloc(bytes.length);
-        new Uint8Array(exported.memory.buffer, pointer, bytes.length).set(
-          bytes
-        );
-        return [pointer, bytes.length] as const;
-      });
-      const raw = exported.botzin_validator_begin(1, ...buffers.flat());
-      // The match owns what it needs once created.
+        replay,
+        state ?? new Uint8Array(0)
+      ].map((bytes) => put(bytes));
+      const raw = exported.botzin_validator_open(1, ...buffers.flat()) >>> 0;
+      // The validator keeps copies of what it still needs.
       for (const [pointer, length] of buffers)
         exported.botzin_validator_dealloc(pointer, length);
-      return verdict(raw);
+      return raw === NOT_RESUMED && state ? 'not-resumed' : verdict(raw);
     },
-    build: text(
-      exported.botzin_validator_build_ptr(),
-      exported.botzin_validator_build_len()
-    ),
-    /** Re-simulates at most `budget` more ticks; the verdict once the match ends. */
+    /** Whether the match is created. */
+    simulating: () => exported.botzin_validator_simulating() !== 0,
+    /** Units of work the last step spent. */
+    spent: () => exported.botzin_validator_spent(),
+    /** Does at most `budget` more units of work; the verdict once the match ends. */
     step: (budget) => verdict(exported.botzin_validator_step(budget)),
     /** The last tick simulated. */
     tick: () => exported.botzin_validator_tick()

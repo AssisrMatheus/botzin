@@ -21,8 +21,9 @@
   "vars": {
     "COLLECT_MS": "15000",
     "GIVE_UP_MS": "3600000",
+    "RESUME_TICKS": "300",
     "RETRY_MS": "30000",
-    "STEP_TICKS": "600000",
+    "STEP_TICKS": "1200",
     "TIMEOUT_MS": "600000"
   },
   // Reached only through the directory worker's VALIDATOR service binding.
