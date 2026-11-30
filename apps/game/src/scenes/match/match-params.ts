@@ -192,9 +192,14 @@ export const bindMatchLevers = (binder: EngineLevers) => [
     zenithShade: cell(modernLookParams, 'zenithShade')
   }),
   binder.bind(gradeLevers, {
+    contrast: cell(gradeParams, 'contrast'),
     enabled: cell(gradeParams, 'enabled'),
     lut: cell(gradeParams, 'lut'),
-    strength: cell(gradeParams, 'strength')
+    saturation: cell(gradeParams, 'saturation'),
+    strength: cell(gradeParams, 'strength'),
+    tint: cell(gradeParams, 'tint'),
+    tintScale: cell(gradeParams, 'tintScale'),
+    warmth: cell(gradeParams, 'warmth')
   }),
   bindLensLevers(binder),
   // T-160: the radar; it reads `radarParams` each frame.

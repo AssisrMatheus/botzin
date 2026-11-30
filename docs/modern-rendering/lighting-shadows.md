@@ -612,7 +612,9 @@ same synchronization scope`), the buffer stayed black and no event light reached
 - **Outdoor panels** add one steady light per placement at High and Ultra Shadow quality. The light uses the face
   bounds and its [recorded texture glow](emissives.md#outdoor-panel).
 - **Transparents** (particles, water) take no local light; the light buffer is published as the frame input
-  `localLights` and the static emitters as `pipeline.localLights.statics()` for probe GI and the fog volume.
+  `localLights`, the full static emitters as `pipeline.localLights.statics()` for probe GI, and the non-sign static
+  emitters (`!isSignEmitter`, excluding `shape-material:*` advertising panels, T-517 Part F) as
+  `pipeline.localLights.volumeStatics()` for the fog volume.
 
 ### Measured (T-463)
 
@@ -688,6 +690,35 @@ Budget share (proposal, [`frame.md`](frame.md)): shadow maps and their sampling 
 - **Light pool exhaustion.** More simultaneous events than lights: the steal rule must prefer the dimmest light, and
   an explosion must never lose its light to a muzzle flash.
 
+## Terrain diffuse lighting (T-517)
+
+Under real-time lighting (`lighting.model: "realtime"`), terrain (`packages/terrain-view/src/terrain-material.ts`) uses
+`TerrainLambertModel`, a diffuse-only `PhongLightingModel(false)` matching shapes and interiors with no GGX specular
+lobe, no dielectric Fresnel sheen and no PMREM environment lookup, while honouring the lighting seam's `getSunTerm`
+(cloud shadows). `TerrainMaterial` subclasses `MeshStandardNodeMaterial` so existing material checks keep their
+contract; the Classic baked terrain path (`scene-lighting.ts` `applyTerrainLightmap`) stays untouched and byte-identical.
+
+## Stylized direct lighting (T-517)
+
+`RealtimeLambertModel` (`apps/game/src/render-kit/stack/realtime-lambert.ts`) adds three restrained, authored Modern
+shading terms over diffuse Lambert without hard toon bands or outlines:
+
+- **Soft wrapped terminator on shapes:** shapes (not interiors or terrain) use `clamp((N.L + shapeWrap) / (1 + shapeWrap))`
+  (default `reflections.shapeWrap` 0.08) multiplied by the DTS zero-normal mask (`dtsDiffuse`).
+- **Metal and glass sun highlight:** on the directional sun light only, classes with `specStrength > 0`
+  (`plated-metal`, `painted-metal`, `painted-structure`, `glass`) add a tight Blinn-Phong lobe
+  (`pow(N.H, 2^(8 * (1 - specRoughness) + 1)) * specStrength * reflections.sunSpecGain`), multiplied by `N.L`, the
+  shadowed sun colour, `dtsDiffuse`, an albedo-luminance cavity mask (`smoothstep(cavityMin, cavityMax, luma)`) on
+  metals (unmasked on `glass`) and a 50 % albedo tint on metals (neutral on `glass`). Zero direct specular on terrain,
+  `matte`, `worn-metal` or `env-mapped`.
+- **Lit-side-only bot rim:** bot body materials (`player`, `bot_g202`) add a subtle Fresnel rim
+  (`pow(1 - N.V, botRimPower) * smoothstep(0, 0.35, N.L) * sunVisibility * dtsDiffuse * ambientOcclusion * botRimStrength`,
+  defaults 3.5 and 0.14) tinted by the map's sky irradiance hue. Shaded backsides and shadowed areas receive zero rim.
+- **Sun visibility sharing:** `RealtimeLambertModel.direct` writes the sun's combined visibility ratio (`lightColor`
+  over unshadowed `baseColorNode`, including cascades, contact shadows, micro-shadow, static sun shadow and cloud
+  shadows) to the TSL property `sunVisibility` so `material-reflection.ts` occludes environment reflections in shadow
+  without extra shadow-map taps.
+
 ## Oracle additions
 
 Beyond the shared oracles in [`frame.md`](frame.md):
@@ -726,3 +757,5 @@ Beyond the shared oracles in [`frame.md`](frame.md):
 - `apps/game/src/render-kit/stack/pipeline.ts` `setLocalLights` and the light buffer's draw in the frame
 - `apps/game/src/scenes/match/world.ts` placing the map's static emitters
 - `apps/game/src/scenes/match/validation/features/lights.ts` the `lights` feature scene and its frame check
+- `packages/terrain-view/src/terrain-material.ts` diffuse-only real-time terrain material (`TerrainLambertModel`, T-517)
+- `apps/game/src/render-kit/stack/realtime-lambert.ts` stylized real-time direct lighting (`RealtimeLambertModel`, T-517)

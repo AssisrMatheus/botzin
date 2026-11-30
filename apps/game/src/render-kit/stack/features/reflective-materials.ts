@@ -21,67 +21,84 @@ export const REFLECTIVE_CLASSES = [
 /** One class. */
 export type ReflectiveClass = (typeof REFLECTIVE_CLASSES)[number];
 
-/** One row: how much the class reflects (scales the Fresnel term) and how blurred (the sky cube's mip fraction). */
+/** One row: environment reflection amount/roughness and stylized direct sun specular parameters. */
 export type ReflectiveRow = {
   readonly amount: number;
   /** Why: what the texture shows, which decides the value. */
   readonly reason: string;
   readonly roughness: number;
+  /** Roughness of the stylized direct sun highlight (T-517); unused when `specStrength === 0`. */
+  readonly specRoughness: number;
+  /** Peak direct sun highlight strength (T-517); > 0 on metal classes and glass only. */
+  readonly specStrength: number;
 };
 
 /**
- * The authored Modern table (look values, reviewed against the textures; not the original's data). Amounts multiply a
- * Schlick Fresnel at F0 0.04, so head-on a `painted-metal` surface adds under 1 % of the sky and at grazing angles 15 %:
- * nothing reads as chrome. T-467 retune (owner, 2026-11-20: reflections support the hand-painted look): plated metal
- * broad and rough (0.35, 0.55; was 0.30, 0.25), painted metal and the bots a soft sheen (0.15, 0.5; was 0.25, 0.35),
- * painted structures and the env-mapped hint duller (0.10, 0.65 and 0.15, 0.45); glass and worn metal unchanged. Every
- * term also takes 70 % of the albedo's hue (`reflections.albedoTint`), so a reflection keeps the paint's colour.
+ * The authored Modern table (look values, reviewed against the textures; not the original's data). T-517 retune:
+ * paired with Lagarde roughness-attenuated Fresnel, albedo cavity occlusion and specular AO/shadow occlusion so
+ * hand-painted albedo dominates and scuffed plates or bots never read as chrome or plastic. Direct sun specular is
+ * gated strictly to the metal classes (`plated-metal`, `painted-metal`, `painted-structure`) and `glass`; screen-space
+ * reflections at `ultra` run only on classes at or below {@link SSR_MAX_ROUGHNESS} (`glass`).
  */
 // spec: docs/modern-rendering/reflections.md#reflective-materials
 export const REFLECTIVE_TABLE: Readonly<
   Record<ReflectiveClass, ReflectiveRow>
 > = {
   'env-mapped': {
-    amount: 0.15,
+    amount: 0.06,
     reason:
-      'the original leaves environment mapping on (no NeverEnvMap): the whale skin and one bot debris skin; a wet or painted sheen',
-    roughness: 0.45
+      'the original leaves environment mapping on (no NeverEnvMap): the whale skin and one bot debris skin; subtle rough sheen',
+    roughness: 0.6,
+    specRoughness: 1,
+    specStrength: 0
   },
   glass: {
-    amount: 0.6,
+    amount: 0.3,
     reason:
-      'window panes drawn in the interiors (WIND-OW*, WINDOWS_METAL_GREEN): smooth glass, transparency untouched',
-    roughness: 0.05
+      'window panes drawn in the interiors (WIND-OW*, WINDOWS_METAL_GREEN): smooth glass, transparency untouched, only SSR class at ultra',
+    roughness: 0.15,
+    specRoughness: 0.12,
+    specStrength: 0.3
   },
   matte: {
     amount: 0,
     reason:
       'rock, wood, bones, foliage, brick, concrete, terrain and effects: hand-painted diffuse',
-    roughness: 1
+    roughness: 1,
+    specRoughness: 1,
+    specStrength: 0
   },
   'painted-metal': {
-    amount: 0.15,
+    amount: 0.06,
     reason:
-      'the bots, their weapons, drones and pickups: clean painted metal panels with bare metal trim (BTZ01 sheet, botg2 sheet)',
-    roughness: 0.5
+      'the bots, their weapons, drones and pickups: painted metal panels with restrained satin highlight and soft sky tint (T-517)',
+    roughness: 0.75,
+    specRoughness: 0.55,
+    specStrength: 0.08
   },
   'painted-structure': {
-    amount: 0.1,
+    amount: 0.03,
     reason:
-      'painted pipes, platforms and containers: dull paint over metal, scuffed',
-    roughness: 0.65
+      'painted pipes, platforms and containers: dull scuffed paint over metal with a whisper of sun highlight (T-517)',
+    roughness: 0.85,
+    specRoughness: 0.75,
+    specStrength: 0.03
   },
   'plated-metal': {
-    amount: 0.35,
+    amount: 0.55,
     reason:
-      'station panels and floor or wall plates (metalplate*, MET*WALL*, station): smooth plates, rivets',
-    roughness: 0.55
+      'station panels and floor or wall plates (metalplate*, MET*WALL*, station): scuffed steel plates, cavity-masked rough satin, no SSR (T-517)',
+    roughness: 0.6,
+    specRoughness: 0.5,
+    specStrength: 0.1
   },
   'worn-metal': {
-    amount: 0.02,
+    amount: 0.01,
     reason:
-      'rusted or weathered metal (ironbridge, steelship, RUSTY_PLATES, CRUSTDOOR2, metal rods): matte but for a faint, rough sky tint (owner: worn metal matte or nearly so)',
-    roughness: 0.95
+      'rusted or weathered metal (ironbridge, steelship, RUSTY_PLATES, CRUSTDOOR2, metal rods): matte but for a faint rough sky tint (T-517)',
+    roughness: 0.95,
+    specRoughness: 1,
+    specStrength: 0
   }
 };
 
@@ -206,3 +223,25 @@ export const reflectiveClassOf = (
 
 /** The Fresnel F0 of the reflective materials (dielectric paint and glass: 0.04). */
 export const MATERIAL_F0 = 0.04;
+
+/** Maximum class roughness that takes screen-space reflections at `ultra` (T-517: glass only, never rough plates or bots). */
+// spec: docs/modern-rendering/reflections.md#reflective-materials
+export const SSR_MAX_ROUGHNESS = 0.2;
+
+/** Whether a reflective material class takes screen-space reflections at `ultra` (`roughness <= SSR_MAX_ROUGHNESS`). */
+// spec: docs/modern-rendering/reflections.md#reflective-materials
+export const classMarchesScreen = (cls: ReflectiveClass) =>
+  cls !== 'matte' && REFLECTIVE_TABLE[cls].roughness <= SSR_MAX_ROUGHNESS;
+
+/** Whether a reflective material class applies the albedo-luminance cavity mask (`glass` keeps dark tinted panes reflective). */
+// spec: docs/modern-rendering/reflections.md#reflective-materials
+export const classCavityMasked = (cls: ReflectiveClass) =>
+  cls !== 'matte' && cls !== 'glass';
+
+/** Bot body material names (`tableName` form) that take the subtle lit-side sky-tinted rim (T-517). */
+const BOT_MATERIALS: ReadonlySet<string> = new Set(['bot_g202', 'player']);
+
+/** Whether a material belongs to a bot body (`player`, `bot_g202`; T-517). */
+// spec: docs/modern-rendering/lighting-shadows.md#stylized-direct-lighting-t-517
+export const isBotMaterial = (name: string) =>
+  BOT_MATERIALS.has(tableName(name));

@@ -5,6 +5,8 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Modern look pass](2026-11-29-modern-look-pass.md) covers T-517: bloom, particles, shading, liquids and per-map grades of the Modern preset, and what still differs from Classic.
+
 [Rollback correction smoothing](2026-11-28-rollback-correction-smoothing.md) covers T-516: corrections that slide instead of snapping, and the high-ping test knobs.
 [Account reset and Turnstile](2026-11-28-account-reset-turnstile.md) covers the live account service, reset e-mails and Turnstile.
 [Optional accounts](2026-11-28-optional-accounts.md) covers the login screen, guest play and account-owned profiles.

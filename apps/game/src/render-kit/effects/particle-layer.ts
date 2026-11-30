@@ -297,6 +297,7 @@ export const createParticleLayer = ({
   // ignores it (it lives in `userData`, outside three's material cache key).
   markModernParticle(material, {
     blend: useInverseAlpha ? 'inverse-alpha' : 'additive',
+    ...(emission === undefined ? {} : { emission }),
     /** The layer's live record count now. */
     count: () => geometry.instanceCount,
     ...(spray === undefined

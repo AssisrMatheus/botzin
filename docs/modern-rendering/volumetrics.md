@@ -435,10 +435,12 @@ features/volumetrics/`; wiring in `pipeline.ts` (`setVolumetrics`, `volumetrics`
     baked once per level) at the cell point plus the drawn wind's travel (`skyFrame`), repeating every
     `volumetrics.noiseScale` (90 m). Mean 1, so the fog's density is kept on average; it drifts slowly, so the history
     follows it.
-  - **Placed lamps** (`ultra`, `fog.volumeLamps`): the pipeline hands the volume T-463's static emitters each frame
-    (`setLamps( localLights.statics() )`: lava, hot rock), at most 16, unshadowed, with the local lights' own falloff
-    (r187 `getDistanceAttenuation` at `localLights.decay`) and gain (`localLights.gain`) times `volumetrics.lampScatter`
-    (6), a Henyey-Greenstein lobe of `g` 0.3, weighted by the cell's extinction. Explosion and projectile lights are
+  - **Placed lamps** (`ultra`, `fog.volumeLamps`): the pipeline hands the volume T-463's non-sign static emitters each
+    frame (`setLamps( localLights.volumeStatics() )`: lava, hot rock, and real lamps; self-lit advertising signs
+    `shape-material:*` are excluded by `isSignEmitter`, T-517 Part F, so signs never cast a fog glow wider than
+    themselves), at most 16, unshadowed, with the local lights' own falloff (r187 `getDistanceAttenuation` at
+    `localLights.decay`) and gain (`localLights.gain`) times `volumetrics.lampScatter` (1.5, T-517 Part F; was 6), a
+    Henyey-Greenstein lobe of `g` 0.3, weighted by the cell's extinction. Explosion and projectile lights are
     **not** injected: the tiers table assigns lamps only, and "Lights" above keeps short lights out of the history.
 - **Applying it** (`world-fog-layers-node.ts`, evaluator `volume`). The scene fog node reads the integrated volume at
   the fragment's projection in the volume's camera (`lookup`): a cubic B-spline over x and y in four trilinear taps

@@ -17,9 +17,11 @@ import {
   If,
   instanceIndex,
   max,
+  min,
   normalize,
   positionGeometry,
   select,
+  sRGBTransferEOTF,
   storage,
   uniform,
   varying,
@@ -33,6 +35,7 @@ import {
   InstancedBufferGeometry,
   Mesh,
   MeshBasicNodeMaterial,
+  type Node,
   StorageBufferAttribute,
   type WebGPURenderer
 } from 'three/webgpu';
@@ -49,16 +52,36 @@ export const EMBERS_PER_LAYER = 1024;
 /** The live values every ember system reads (written once a frame by the feature). */
 export const emberUniforms = {
   dt: uniform(0),
+  emissiveCap: uniform(particleTuning.emberEmissiveCap),
+  emissiveGain: uniform(particleTuning.emberEmissiveGain),
   frame: uniform(0),
   gravity: uniform(particleTuning.emberGravity),
   life: uniform(particleTuning.emberLife),
+  maxPixels: uniform(particleTuning.emberMaxPixels),
+  maxSize: uniform(particleTuning.emberMaxSize),
+  pixelAngle: uniform(0.001),
+  rate: uniform(particleTuning.emberRate),
   size: uniform(particleTuning.emberSize),
   speed: uniform(particleTuning.emberSpeed)
 };
 
-/** Creates the sparks of one additive layer at a pool size (a multiple of 64). */
-export const createEmbers = (mark: ParticleMark, count: number) => {
-  // pos.xyz + age, vel.xyz + life, tint.rgb + size: three vec4 per spark; life 0 starts every spark dead.
+/** Warm tint applied to decoded source fire colours so neutral/white cores never spawn pure white sparks (T-517). */
+const EMBER_WARM_TINT = [1, 0.72, 0.35] as const;
+
+/** Minimum source particle alpha required to spawn an ember slot (T-517). */
+const MIN_SOURCE_ALPHA = 0.05;
+
+/** Maximum spawn offset around the source particle centre, metres (T-517). */
+const MAX_SPAWN_OFFSET = 1.5;
+
+/** Creates the sparks of one additive fire layer at a pool size (a multiple of 64). */
+// spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
+export const createEmbers = (
+  mark: ParticleMark,
+  count: number,
+  soft?: Node<'float'>
+) => {
+  // pos.xyz + age, vel.xyz + life, tint.rgb + radius: three vec4 per spark; life 0 starts every spark dead.
   const position = new StorageBufferAttribute(new Float32Array(count * 4), 4);
   const motion = new StorageBufferAttribute(new Float32Array(count * 4), 4);
   const look = new StorageBufferAttribute(new Float32Array(count * 4), 4);
@@ -83,36 +106,48 @@ export const createEmbers = (mark: ParticleMark, count: number) => {
     const draw = (n: number) => hash(key.add(n));
 
     If(age.greaterThanEqual(m.w), () => {
-      If(live.greaterThan(0).and(draw(0).lessThan(u.dt.mul(6))), () => {
-        // A hashed live record: its centre (Torque x, y, z to scene x, z, -y), size and tint.
+      If(live.greaterThan(0).and(draw(0).lessThan(u.dt.mul(u.rate))), () => {
+        // A hashed live record: its centre (Torque x, y, z to scene x, z, -y), size, sRGB tint and alpha.
         const at = floor(draw(1).mul(live)).mul(mark.stride);
-        const centre = vec3(
-          records.element(at),
-          records.element(at.add(2)),
-          records.element(at.add(1)).negate()
-        );
-        const size = records.element(at.add(3));
-        const direction = normalize(
-          vec3(
-            draw(2).mul(2).sub(1),
-            draw(3).mul(1.2).add(0.2),
-            draw(4).mul(2).sub(1)
-          )
-        );
-        const speed = u.speed.mul(draw(5).mul(0.7).add(0.3));
+        const sourceAlpha = records.element(at.add(7)).clamp(0, 1);
 
-        p.assign(vec4(centre.add(direction.mul(size.mul(0.3))), 0));
-        m.assign(
-          vec4(direction.mul(speed), u.life.mul(draw(6).mul(0.6).add(0.4)))
-        );
-        c.assign(
-          vec4(
-            records.element(at.add(4)),
-            records.element(at.add(5)),
-            records.element(at.add(6)),
-            size.mul(u.size)
-          )
-        );
+        If(sourceAlpha.greaterThan(MIN_SOURCE_ALPHA), () => {
+          const centre = vec3(
+            records.element(at),
+            records.element(at.add(2)),
+            records.element(at.add(1)).negate()
+          );
+          const size = records.element(at.add(3));
+          const direction = normalize(
+            vec3(
+              draw(2).mul(2).sub(1),
+              draw(3).mul(1.2).add(0.2),
+              draw(4).mul(2).sub(1)
+            )
+          );
+          const speed = u.speed.mul(draw(5).mul(0.7).add(0.3));
+          // Decode sRGB source tint, weight by source alpha, and warm neutral cores so sparks never read pure white (T-517).
+          const linearRgb = sRGBTransferEOTF(
+            vec3(
+              records.element(at.add(4)),
+              records.element(at.add(5)),
+              records.element(at.add(6))
+            ).clamp(0, 1)
+          ) as Node<'vec3'>;
+          const emberRgb = linearRgb
+            .mul(vec3(...EMBER_WARM_TINT))
+            .mul(sourceAlpha);
+          const emberRadius = min(size.mul(u.size), u.maxSize);
+          const spawnOffset = min(size.mul(0.3), float(MAX_SPAWN_OFFSET));
+
+          p.assign(vec4(centre.add(direction.mul(spawnOffset)), 0));
+          m.assign(
+            vec4(direction.mul(speed), u.life.mul(draw(6).mul(0.6).add(0.4)))
+          );
+          c.assign(vec4(emberRgb, emberRadius));
+        }).Else(() => {
+          p.w.assign(age);
+        });
       }).Else(() => {
         p.w.assign(age);
       });
@@ -158,27 +193,40 @@ export const createEmbers = (mark: ParticleMark, count: number) => {
     sm.xyz.div(max(speed, 1e-3)),
     vec3(0, 1, 0)
   );
-  const width = select(alive, sc.w.mul(0.5), float(0));
-  // The streak is the spark's motion over 1/30 s, at least its width.
-  const length = max(speed.mul(1 / 30), sc.w);
-  const side = normalize(cross(sp.xyz.sub(cameraPosition), direction));
+  const toCamera = sp.xyz.sub(cameraPosition);
+  const distance = toCamera.length();
+  // Cap radius in both world units (sc.w <= emberMaxSize) and screen pixels (T-517).
+  const maxWorldByPixels = distance.mul(u.pixelAngle).mul(u.maxPixels);
+  const radius = select(alive, min(sc.w, maxWorldByPixels), float(0));
+  // Streak along velocity over 1/45 s, bounded to at most 6x its radius so near sparks stay crisp.
+  const length = min(max(speed.mul(1 / 45), radius.mul(2)), radius.mul(6));
+  const crossVec = cross(toCamera, direction);
+  const crossLen = crossVec.length();
+  const side = select(
+    crossLen.greaterThan(1e-4),
+    crossVec.div(max(crossLen, 1e-4)),
+    vec3(1, 0, 0)
+  );
   const corner = positionGeometry.xy;
   const material = new MeshBasicNodeMaterial();
 
   material.positionNode = sp.xyz
     .add(direction.mul(corner.y.mul(length).mul(0.5)))
-    .add(side.mul(corner.x.mul(width)));
+    .add(side.mul(corner.x.mul(radius)));
 
   // The fragment stage has no instance index: the spark's colour and fade cross as varyings (as `particle-layer.ts`).
   const shade = varying(vec4(sc.xyz, fade));
-  // A round spark: the quad's corner distance fades it to nothing at the edge.
+  // A soft radial core with depth soft fade against opaque geometry (T-517).
   const round = float(1).sub(positionGeometry.xy.length()).max(0);
-  const colour = shade.xyz.mul(shade.w).mul(shade.w).mul(round);
+  const softFactor = soft ?? float(1);
+  const mask = round.mul(round).mul(softFactor);
+  const colour = shade.xyz.mul(shade.w).mul(mask);
 
-  material.colorNode = vec4(colour, shade.w.mul(round));
-  // Bloom input: the emissive output's emitted colour (`emissive-output.ts`), written into MRT `emissive` by the pass
-  // that owns the attachment (a spark is fire light, linear already); nothing while bloom is off.
-  markEmittedColour(material, colour);
+  material.colorNode = vec4(colour, shade.w.mul(round).mul(softFactor));
+  // Bloom input: scaled and capped per channel so no single ember can become a bloom firefly (T-517).
+  const emitted = min(colour.mul(u.emissiveGain), vec3(u.emissiveCap));
+
+  markEmittedColour(material, emitted);
   material.transparent = true;
   material.blending = AdditiveBlending;
   material.depthWrite = false;

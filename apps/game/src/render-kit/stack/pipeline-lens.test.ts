@@ -104,6 +104,7 @@ describe('the output and lens stages in the pipeline', () => {
         'dof',
         'motion-blur',
         'output',
+        'grade',
         'lens'
       ]);
       expect(pipeline.describe().lens).toEqual(FULL);
@@ -112,6 +113,7 @@ describe('the output and lens stages in the pipeline', () => {
       // Depth of field reads the scene pass's own texture (no copy); motion blur and the lens copy their input.
       expect(pipeline.ownedResources()).toMatchObject({
         dof: DOF_TARGETS.bokeh,
+        grade: 1,
         lens: 1,
         'motion-blur': 1
       });
@@ -135,6 +137,7 @@ describe('the output and lens stages in the pipeline', () => {
         'dof',
         'motion-blur',
         'output',
+        'grade',
         'lens'
       ]);
 

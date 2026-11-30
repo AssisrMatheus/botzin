@@ -52,7 +52,7 @@ The sink adds, once the tick-0 snapshot exists:
 
 - **The layout** (`poses.ts`, pure), from the map's own data: the first bot of the snapshot, the mission's
   `Sun.azimuth`, the first liquid block and the ground under each point (a vertical ray over the session's terrain and
-  statics, raised to a liquid surface above it). Named poses `bot` (on the sun's side of the bot, looking at its chest),
+  statics, raised to a liquid surface above it). Named poses `bot` (on the sun's side of the bot, looking at its chest; when the bot stands below a liquid surface, as on world_3, the eye stays under that surface beside it, T-517),
   `emitter`, `liquid` (from above the bot at the nearest point of the liquid block, at least 25 m out), `sky` (from the
   bot's head towards the sun, over the horizon), `overview` (60 m out and 45 m up), `fx` (the static effects) and
   `sunward` (T-450 fix wave, the light shafts: 1.8 m over the ground looking toward the sun past the map's tall

@@ -6,6 +6,7 @@ import type { Material, Node, StorageBufferAttribute } from 'three/webgpu';
 // record buffer and stride (`particle-layer.ts`: centre at 0..2 in Torque axes, size at 3, tint at 4..7) and its live
 // count. Imports no three.js value, so the effects can depend on it without pulling the feature in.
 // spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
+import type { EmissionClass } from '../emissive/emissive-decisions.ts';
 import type { PlayerSprayShape } from './player-spray.ts';
 
 /** What the Modern particle path reads of one layer. */
@@ -13,6 +14,11 @@ export type ParticleMark = {
   readonly blend: 'additive' | 'inverse-alpha';
   /** The live record count now (the layer's instance count). */
   readonly count: () => number;
+  /**
+   * The emission class of the layer's particle datablock (`particleEmissionOf`, the one table in
+   * `emissive-decisions.ts`), as the layer was built with it: the extra GPU particles attach to `fire` only (T-517).
+   */
+  readonly emission?: EmissionClass;
   /** The layer's record buffer (Torque axes). */
   readonly records: StorageBufferAttribute;
   /** Authored player-water role and its untextured particle tint, before the Modern silhouette. */

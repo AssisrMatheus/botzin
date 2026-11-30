@@ -480,6 +480,10 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
       clockCell[0] = state.seconds;
       frame += 1;
       toSun.copy(sun.position).normalize();
+      // T-517 Part G: a map whose look keeps the Classic painted sky box shows it under the clouds instead of the
+      // atmosphere (the atmosphere still lights the clouds and fills the sky cube).
+      if (classic !== undefined) classic.box = activeLook.classicSkyBox;
+      sky.setOnScreen(!activeLook.classicSkyBox);
       sky.frame(toSun, skyLookParams.turbidity);
       writeLevers();
       bakeIfChanged();

@@ -17,7 +17,6 @@ import {
   type Node,
   RedFormat,
   RepeatWrapping,
-  type TextureNode,
   Vector2,
   Vector3,
   type WebGPURenderer
@@ -28,14 +27,12 @@ import type { FrameInputs } from '../../frame-setup.ts';
 
 import { activeLook } from '../../modern-look.ts';
 import {
-  createFoamPattern,
   createRippleField,
   createWaveCascades,
   RIPPLE_STAMPS
 } from './liquid-compute.ts';
 import {
   CLASSIC_LIQUIDS,
-  hexColour,
   liquidLookValue,
   type LiquidPlan,
   liquidPlan,
@@ -47,14 +44,13 @@ import {
 } from './liquid-params.ts';
 import {
   createLiquidUniforms,
-  createSurfaceHook
+  createSurfaceHook,
+  createWaterGridGeometry,
+  waterGridCentreSpacing
 } from './liquid-surface-nodes.ts';
 
 /** The metric depth texture's size (water.md "The metric depth texture": 512 x 512 half floats). */
 const BED_SIZE = 512;
-
-/** Cells per tile of the baked foam pattern (water.md lever `foamCells`, research/foam.md). */
-const FOAM_CELLS = 8;
 
 /** What the feature reads and draws with. */
 export type LiquidsContext = {
@@ -132,10 +128,9 @@ const createInstance = (
   plan: LiquidPlan,
   surfaces: readonly LiquidSurface[]
 ) => {
-  const { camera, inputs, renderer, sun } = context;
-  // T-461 fix: the FFT cascades and the ripple field feed only the water and acid hooks (lava reads neither),
-  // so a map whose blocks are all lava (world_4) builds and runs neither: its 0.4 ms of water compute was spent for
-  // nothing.
+  const { camera, renderer, sun } = context;
+  // T-461 fix: the FFT cascades and the ripple field feed only the water and acid hooks (lava uses a slow analytic
+  // swell), so a map whose blocks are all lava (world_4) builds and runs neither: its 0.4 ms of water compute is saved.
   const waves = surfaces.some((surface) => surfaceReadsWaves(surface, plan));
   const cascades =
     plan.fft === null || !waves
@@ -149,11 +144,13 @@ const createInstance = (
     plan.ripples === null || !waves
       ? undefined
       : createRippleField(plan.ripples);
-  const foam = createFoamPattern(FOAM_CELLS);
+  const grid =
+    plan.gridQuads === null || !waves
+      ? undefined
+      : createWaterGridGeometry(plan.gridQuads);
+  const gridSnap =
+    plan.gridQuads === null ? 1 : waterGridCentreSpacing(plan.gridQuads);
   const u = createLiquidUniforms();
-  const depth = plan.refraction
-    ? (inputs.get('prePassDepth') as TextureNode | undefined)
-    : undefined;
   const spectrumLast: number[] = [];
 
   if (cascades !== undefined && spectrumChanged(liquidTuning, spectrumLast))
@@ -169,9 +166,8 @@ const createInstance = (
         : createSurfaceHook(surface, {
             bed,
             cascades,
-            depth,
             drift,
-            pattern: foam.pattern,
+            ...(grid === undefined ? {} : { grid }),
             plan,
             ripples,
             u
@@ -181,52 +177,19 @@ const createInstance = (
 
     return { bed, drift, hook, surface };
   });
-  let baked = false;
   let frames = 0;
   // The water's clock (`[0]`, seconds) and the last frame's time (`[1]`, -1 before the first) in typed-array cells: a
   // double stored in a closure variable is a new heap number per frame (T-466).
   const clock = new Float64Array([0, -1]);
-  /** The colour lever strings last parsed. */
-  const parsed = { acidTint: '', scatter: '' };
   let stepsRun = 0;
   let stampsTaken = 0;
-  const colour: [number, number, number] = [0, 0, 0];
   const at = new Vector3();
 
   /** Copies the tuning and the sun into the uniforms (once a frame; nothing allocated). */
   const writeUniforms = (dt: number) => {
     const tuning = liquidTuning;
 
-    u.absorption.value.set(
-      tuning.absorptionR,
-      tuning.absorptionG,
-      tuning.absorptionB
-    );
-    // The colour levers are strings: parsed only when they change (a parse made strings every frame, T-466).
-    if (tuning.scatter !== parsed.scatter) {
-      parsed.scatter = tuning.scatter;
-      hexColour(tuning.scatter, colour);
-      u.scatter.value.set(colour[0], colour[1], colour[2]);
-    }
-    if (tuning.acidTint !== parsed.acidTint) {
-      parsed.acidTint = tuning.acidTint;
-      hexColour(tuning.acidTint, colour);
-      u.acidTint.value.set(colour[0], colour[1], colour[2]);
-    }
-    setIfChanged(u.acidAbsorption, tuning.acidAbsorption);
-    setIfChanged(u.acidGlow, tuning.acidGlow);
     setIfChanged(u.acidViscosity, tuning.acidViscosity);
-    setIfChanged(u.causticDepth, tuning.causticDepth);
-    setIfChanged(u.causticStrength, tuning.causticStrength);
-    setIfChanged(u.foamBrightness, tuning.foamBrightness);
-    setIfChanged(u.foamCore, tuning.foamCore);
-    setIfChanged(u.foamEdge, tuning.foamEdge);
-    setIfChanged(u.foamScale, tuning.foamScale);
-    setIfChanged(u.foamShallowDepth, tuning.foamShallowDepth);
-    setIfChanged(
-      u.shoreFoam,
-      liquidLookValue(tuning.shoreFoam, activeLook.liquids.shoreFoam)
-    );
     setIfChanged(
       u.shoreWaveHeight,
       liquidLookValue(
@@ -234,38 +197,29 @@ const createInstance = (
         activeLook.liquids.shoreWaveHeight
       )
     );
-    setIfChanged(u.foamShoreBand, tuning.foamShoreBand);
-    setIfChanged(u.foamShoreSpacing, tuning.foamShoreSpacing);
-    setIfChanged(u.foamStrandWidth, tuning.foamStrandWidth);
-    setIfChanged(u.foamStrength, tuning.foamStrength);
-    setIfChanged(
-      u.openWaterFoam,
-      liquidLookValue(tuning.openWaterFoam, activeLook.liquids.openWaterFoam)
-    );
     setIfChanged(u.heightScale, tuning.heightScale);
-    setIfChanged(u.lavaCrack, tuning.lavaCrack);
-    setIfChanged(u.lavaFlow, tuning.lavaFlow);
     setIfChanged(u.lavaGlow, tuning.lavaGlow);
-    setIfChanged(u.lavaScale, tuning.lavaScale);
+    setIfChanged(u.lavaWaveScale, tuning.lavaWaveScale);
     setIfChanged(u.lowSlope, tuning.lowSlope);
-    setIfChanged(u.phaseG, tuning.phaseG);
-    setIfChanged(u.refractionScale, tuning.refractionScale);
     setIfChanged(u.roughnessBase, tuning.roughnessBase);
-    setIfChanged(u.shoreFade, tuning.shoreFade);
+    setIfChanged(u.waveGlint, tuning.waveGlint);
+    setIfChanged(u.waveGlintRoughness, tuning.waveGlintRoughness);
+    setIfChanged(u.waveSlopeShade, tuning.waveSlopeShade);
     u.time.value = clock[0] ?? 0;
     setIfChanged(u.windCos, Math.cos(tuning.windAngle));
     setIfChanged(u.windSin, Math.sin(tuning.windAngle));
-    // The real-time sun: toward the light, its colour times intensity; the ambient and fallback sky follow it.
+    // The real-time sun: toward the light, its colour times intensity.
     u.sunDirection.value.copy(sun.position).normalize();
     u.sunColour.value
       .set(sun.color.r, sun.color.g, sun.color.b)
       .multiplyScalar(sun.intensity);
-    u.ambient.value.copy(u.sunColour.value).multiplyScalar(0.25);
     setIfChanged(u.sunIntensity, Math.max(sun.intensity, 1e-3));
-    u.sky.value
-      .set(0.45, 0.6, 0.85)
-      .lerp(u.sunColour.value, 0.25)
-      .multiplyScalar(0.9);
+
+    if (grid !== undefined) {
+      camera.getWorldPosition(at);
+      u.gridCenter.value.x = Math.round(at.x / gridSnap) * gridSnap;
+      u.gridCenter.value.y = Math.round(at.z / gridSnap) * gridSnap;
+    }
 
     if (cascades !== undefined) {
       cascades.uniforms.lambda.value = tuning.choppiness;
@@ -292,9 +246,8 @@ const createInstance = (
   return {
     /** The FFT cascades, for the feature scene's check (GPU against the CPU reference). */
     cascades,
-    /** Whether the frame input the hooks were built over is still the frame's (a frame change rebuilds them). */
-    depthIsCurrent: () =>
-      !plan.refraction || inputs.get('prePassDepth') === depth,
+    /** Whether the frame input the hooks were built over is still the frame's (always true without refraction). */
+    depthIsCurrent: () => true,
     /** The built pieces and their sizes. */
     describe: () => ({
       cascades:
@@ -307,18 +260,17 @@ const createInstance = (
               roundRobin: cascades.roundRobin
             },
       caustics: plan.caustics,
-      depthSource: depth === undefined ? 'bed' : 'pre-pass',
+      depthSource: 'bed',
       foam: plan.foam,
       frames,
+      gridQuads: grid === undefined ? null : plan.gridQuads,
       level: setup.level,
-      openWaterFoam: u.openWaterFoam.value,
       refraction: plan.refraction,
       ripples:
         ripples === undefined
           ? null
           : { size: ripples.size, stamps: stampsTaken, steps: stepsRun },
       seconds: clock[0] ?? 0,
-      shoreFoam: u.shoreFoam.value,
       shoreWaveHeight: u.shoreWaveHeight.value,
       surfaces: parts.map((part) => ({
         kind: part.surface.kind,
@@ -333,11 +285,11 @@ const createInstance = (
     /** Frees every texture, buffer and node (the hooks are taken off first by whoever replaces them). */
     dispose: () => {
       for (const part of parts) part.bed?.dispose();
+      grid?.dispose();
       cascades?.dispose();
       ripples?.dispose();
-      foam.dispose();
     },
-    /** The once-a-frame work, before the scene pass: the bake, the spectrum, the cascades, the ripples, the uniforms. */
+    /** The once-a-frame work, before the scene pass: the spectrum, the cascades, the ripples, the uniforms. */
     frame: () => {
       const now = performance.now();
       const lastNow = clock[1] ?? -1;
@@ -353,10 +305,6 @@ const createInstance = (
 
       frames += 1;
       writeUniforms(dt);
-      if (!baked) {
-        foam.bake(renderer);
-        baked = true;
-      }
 
       if (cascades !== undefined) {
         if (spectrumChanged(liquidTuning, spectrumLast))
@@ -377,11 +325,11 @@ const createInstance = (
         );
       }
     },
-    /** Render resources owned: the cascades' four textures and two buffers, the ripple buffer, the foam, the beds. */
+    /** Render resources owned: the cascades' four textures and two buffers, the ripple buffer, the grid, the beds. */
     ownedResources: () =>
       (cascades === undefined ? 0 : 6) +
       (ripples === undefined ? 0 : 1) +
-      1 +
+      (grid === undefined ? 0 : 1) +
       parts.filter((part) => part.bed !== undefined).length,
     /** Adds a ripple stamp (scene axes, metres); `false` without ripples or when the frame's stamps are full. */
     stamp: (x: number, z: number, radius: number, strength: number) =>

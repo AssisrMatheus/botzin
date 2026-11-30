@@ -28,6 +28,8 @@ export type LiquidSetup = {
   readonly caustics: boolean;
   /** `water.fftSize`; `null` without a live FFT. */
   readonly fftSize: null | number;
+  /** `water.gridQuads`: camera-following warped grid subdivisions per axis (`medium`..`ultra`), or `null` for Classic mesh. */
+  readonly gridQuads: null | number;
   /** `water.level`. */
   readonly level: LiquidLevel;
   /** `water.rippleWindow` texels; `null` without ripples. */
@@ -40,6 +42,7 @@ export const CLASSIC_LIQUIDS: LiquidSetup = {
   cascades: 0,
   caustics: false,
   fftSize: null,
+  gridQuads: null,
   level: 'classic',
   rippleWindow: null
 };
@@ -78,6 +81,7 @@ export const liquidSetupOf = (
     ),
     caustics: params['water.caustics'] === true,
     fftSize: count(params['water.fftSize']),
+    gridQuads: count(params['water.gridQuads']),
     level,
     rippleWindow: count(params['water.rippleWindow'])
   };
@@ -89,7 +93,7 @@ export type LiquidPlan = {
   readonly caustics: boolean;
   /** Live FFT cascades (`null`: no FFT, Low's analytic normals). */
   readonly fft: null | {
-    /** Cascades whose heights move the Classic grid's vertices (the longest two, Decision 7). */
+    /** Cascades whose heights move the surface vertices (2 on Classic grid, up to 4 on fine grid). */
     readonly heightCascades: number;
     /** Tile lengths, one per cascade. */
     readonly lengths: readonly number[];
@@ -99,6 +103,8 @@ export type LiquidPlan = {
   };
   /** Foam quality: none, the crest history and shore filaments, or additional shore wisps and detail. */
   readonly foam: 'layers' | 'none' | 'single';
+  /** Camera-following warped grid quads per axis (T-517 Part F, water.md section 6), or `null` to keep Classic mesh. */
+  readonly gridQuads: null | number;
   /** Acid and lava on the Modern model. */
   readonly modernAcidLava: boolean;
   /** Refraction of the scene behind with depth absorption and scatter (Medium and up). */
@@ -116,25 +122,22 @@ export const liquidPlan = (setup: LiquidSetup): LiquidPlan => {
     setup.level === 'medium' ||
     setup.level === 'high' ||
     setup.level === 'ultra';
+  const gridQuads = live ? setup.gridQuads : null;
 
   return {
-    caustics: setup.caustics && live,
+    caustics: false,
     fft: live
       ? {
-          heightCascades: Math.min(2, setup.cascades),
+          heightCascades: Math.min(gridQuads === null ? 2 : 4, setup.cascades),
           lengths: CASCADE_LENGTHS.slice(0, setup.cascades),
           n: setup.fftSize ?? (setup.level === 'medium' ? 128 : 256),
           roundRobin: setup.level === 'medium'
         }
       : null,
-    foam:
-      setup.level === 'high' || setup.level === 'ultra'
-        ? 'layers'
-        : setup.level === 'medium'
-          ? 'single'
-          : 'none',
+    foam: 'none',
+    gridQuads,
     modernAcidLava: setup.level !== 'classic' && setup.acidLava === 'modern',
-    refraction: live,
+    refraction: false,
     ripples: live ? setup.rippleWindow : null,
     surface: setup.level !== 'classic'
   };
@@ -145,6 +148,7 @@ export const sameLiquids = (left: LiquidSetup, right: LiquidSetup) =>
   left.level === right.level &&
   left.cascades === right.cascades &&
   left.fftSize === right.fftSize &&
+  left.gridQuads === right.gridQuads &&
   left.rippleWindow === right.rippleWindow &&
   left.caustics === right.caustics &&
   left.acidLava === right.acidLava;
@@ -289,12 +293,16 @@ export const liquidLevers = defineLevers(
       number: [0.25, 0, 4, 0.01]
     },
     lavaGlow: {
-      cite: 'lava: emissive strength of the molten cracks, the emissive output bloom and the local lights read (T-461 look value; T-467 round 4: 1.6, at 2.5 the bloom of the cracks filled the plates orange)',
-      number: [1.6, 0, 10, 0.05]
+      cite: 'T-517: emissive strength of the bright texels in the original lavapool texture (MRT emissive and bloom; 0 = off)',
+      number: [1.4, 0, 10, 0.05]
     },
     lavaScale: {
       cite: 'lava: metres across a crust plate (owner, T-450 final validator: large irregular plates of several metres; was 40 m a tile of the baked cell pattern, which read as a net; T-467 round 4: 9, about half the plates split in two finer ones, so plates run 4 to 9 m); look value',
       number: [9, 1, 40, 0.1]
+    },
+    lavaWaveScale: {
+      cite: 'T-517: slow viscous swell height of lava as a share of water wave height (~0.25); 0 = flat',
+      number: [0.25, 0, 1, 0.01]
     },
     lowSlope: {
       cite: 'Low: slope amplitude of the four analytic wave trains that animate its normal (water.md section 12, the cheap path)',
@@ -359,6 +367,18 @@ export const liquidLevers = defineLevers(
     timeScale: {
       cite: 'multiplies the liquids clock (waves, ripples, flow, lava); 0 freezes them for a frame comparison (T-461)',
       number: [1, 0, 4, 0.01]
+    },
+    waveGlint: {
+      cite: 'T-517: tightly capped sun glint added over the Classic surface (off on lava and murky swamp water; 0 = off)',
+      number: [0.14, 0, 0.5, 0.01]
+    },
+    waveGlintRoughness: {
+      cite: 'T-517: minimum GGX roughness of the capped sun glint so distant water never sparkles into a white sheet',
+      number: [0.22, 0.08, 0.6, 0.01]
+    },
+    waveSlopeShade: {
+      cite: 'T-517: subtle ±slope shading from the wave normal over the Classic surface (hue unchanged; 0 = flat Classic)',
+      number: [0.08, 0, 0.25, 0.01]
     },
     windAngle: {
       cite: 'radians the waves travel toward in scene xz (a render-side lever until the sim frame carries the wind, T-450 scope)',

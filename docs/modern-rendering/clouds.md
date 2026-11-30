@@ -1865,6 +1865,17 @@ memory`) found a Clouds level change leaving GPU memory behind; all of it is fre
    SH and the sun colour's change with height from its transmittance, both anchored to the mission's `Sun.color` and
    `Sun.ambient` ([`time-of-day-weather.md`](time-of-day-weather.md), sections 1.3, 1.4 and 2.3).
 
+### The Classic sky box under the Modern clouds (T-517 Part G)
+
+A map look may keep the mission's painted sky box on screen under the Modern clouds (`MapLook.classicSkyBox`;
+world_1's sunset, world_5's night with its moon, iceland's pink haze, metalworld_2's green): the atmosphere then draws
+nowhere on screen (`setOnScreen(false)`) but still lights the clouds and fills the sky cube, the box takes no Modern fog
+above the horizon band (`SKY_AFFECT_SCALE`, as the Classic sky takes only its bans there), and while a Modern grade is
+mounted its colour goes through the same inverse grade and curve as the liquid surfaces (`sky.ts` `syncBoxColour`,
+[`water.md`](water.md#surface-colour-through-the-modern-output-t-517-part-g)), so it displays as Classic shows it. The
+atmosphere's blue read as another place on those maps (sky hue 71 to 150 degrees from the clean Classic frame,
+`work/look-pass/validate/`); with the box, world_1's sky band is within 1.4 degrees (`work/look-pass/g/final-hues.txt`).
+
 ## Covers
 
 - `apps/game/src/render-kit/stack/features/clouds/clouds-math.ts` the cloud map, lighting, wind, horizon and shell rules
@@ -1875,6 +1886,7 @@ memory`) found a Clouds level change leaving GPU memory behind; all of it is fre
 - `apps/game/src/render-kit/stack/features/clouds/sky-sh.ts` the sky's SH over the cube
 - `apps/game/src/render-kit/stack/features/clouds/clouds.ts` the feature: sky, bake, dome, shadow, cube, per-frame state
 - `apps/game/src/render-kit/stack/features/clouds/modern-sky.ts` the `@pmndrs/sky` sky under the clouds
+- `apps/game/src/render-kit/stack/sky.ts` the Classic box's colour through the Modern output while a map look shows it (T-517 Part G)
 - `apps/game/src/render-kit/stack/features/clouds/sky-time-math.ts` the anchored sun colour and ambient
 - `apps/game/src/render-kit/stack/realtime-lambert.ts` the `getSunTerm` hook
 - `apps/game/e2e/modern-sky-check.ts` the frame checks

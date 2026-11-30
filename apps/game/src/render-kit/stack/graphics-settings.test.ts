@@ -23,11 +23,11 @@ const fakeTarget = () => {
 
   return {
     calls,
-    /** Records the switch; refuses a bloom strength of 1.5 to test the rollback. */
+    /** Records the switch; refuses Bloom intensity 1.5 (strength 1.5 times the preset's 0.5, T-517) to test the rollback. */
     setFeatures: (features: { readonly bloom?: { strength: number } }) => {
       calls.push(features);
 
-      return features.bloom?.strength === 1.5
+      return features.bloom?.strength === 0.75
         ? new Error('refused by the pipeline')
         : undefined;
     }
@@ -93,7 +93,8 @@ describe('the graphics settings of a render stack', () => {
 
     expect(settings.set('bloomIntensity', 0.8)).toEqual([]);
     expect(target.calls.at(-1)).toEqual({
-      bloom: { radius: 0.5, strength: 0.8, threshold: 0 }
+      // T-517: the setting scales the preset's strength 0.5.
+      bloom: { radius: 0.3, strength: 0.4, threshold: 0.9 }
     });
     expect(settings.toJSON().id).toBe('modern');
     expect(settings.set('bloomIntensity', 'classic')).toEqual([]);

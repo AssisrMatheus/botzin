@@ -1163,7 +1163,8 @@ describe('the Modern switch', () => {
         expect(world.graphics.get('particleQuality')).toBe('high');
         expect(world.graphics.get('shadowQuality')).toBe('classic');
         expect(features).toEqual([
-          { bloom: { radius: 0.5, strength: 1, threshold: 0 } }
+          // T-517: Bloom intensity 1 resolves to the Modern preset's accent values.
+          { bloom: { radius: 0.3, strength: 0.5, threshold: 0.9 } }
         ]);
         expect(events).toContain('shadows.enabled:false');
       } finally {

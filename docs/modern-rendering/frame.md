@@ -138,7 +138,10 @@ Notes:
 
 One extra traversal of the scene that writes depth and view-space normals with every object's **own material**, so
 alpha-tested foliage and skinned bots match the scene pass exactly. `pass.transparent = false` keeps the transparent
-list out (`three-pass` `PassNode.js:305`, applied at `:922`, r187). The MRT names `normalView` as `output`, which is the wiring the AO
+list out (`three-pass` `PassNode.js:305`, applied at `:922`, r187). The MRT names `normalView` as `output`, mirrored
+across the view plane when it faces away (`n - 2 min(dot(n, v), 0) v`, normalised, `v` = `positionViewDirection`; T-517 Part F: crossed-card foliage
+such as `tree.glb` interpolates opposing vertex normals across quad diagonals, which otherwise drives r187's GTAO
+horizon clamp to 0 and blacks out foliage corners), which is the wiring the AO
 node documents (`three-gtao` `GTAONode.js:15-42`). Whether the material's lighting is still compiled into the
 pre-pass shaders and merely unused is not established (`HYPOTHESIS`). If it is, the pre-pass gets an empty light
 set through `pass.lighting` (`three-pass` `PassNode.js:315`, applied at `:925-927`, r187), so no shadow map is sampled

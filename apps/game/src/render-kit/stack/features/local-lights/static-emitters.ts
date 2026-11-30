@@ -223,7 +223,18 @@ const SHAPE_GLOWS: Readonly<Partial<Record<string, Glow>>> = {
   }
 };
 
-/** Turns a shape material's recorded glow and world-space bounds into a steady light. */
+/**
+ * A self-lit sign's light (T-517 Part F look values): cutoff over the face diagonal, and intensity over the texture's
+ * lit share, independent of the face's area so a 45 m panel tints only the structure beside it.
+ */
+// spec: docs/modern-rendering/emissives.md#outdoor-panel
+export const SIGN_LIGHT = { gain: 2, reach: 0.55 } as const;
+
+/** Whether a static emitter comes from a self-lit shape sign (excluded from fog-volume lamp scatter, T-517 Part F). */
+export const isSignEmitter = (source: string) =>
+  source.startsWith('shape-material:');
+
+/** Turns a shape material's recorded glow and world-space bounds into a restrained local light around the panel frame. */
 // spec: docs/modern-rendering/emissives.md#outdoor-panel
 export const shapeEmitterOf = (
   source: string,
@@ -234,12 +245,14 @@ export const shapeEmitterOf = (
 
   if (glow === undefined || span <= 0) return undefined;
 
-  const radius = span / 2;
-
+  // T-517 Part F: under linear 1/d local-light decay (`localLights.decay = 1`), area-scaled `pi * r^2 * share`
+  // (~124 at span 45 m) cast an unshadowed green floodlight across world_1, iceland and world_5 at high/ultra only.
+  // Keep a floating sign's light tight to its own frame so nearby structure catches a subtle tint without dyeing bots
+  // or terrain.
   return {
     colour: glow.colour,
-    cutoff: span * STATIC_EMITTER_LAYOUT.reach,
-    intensity: Math.PI * radius * radius * glow.share,
+    cutoff: span * SIGN_LIGHT.reach,
+    intensity: glow.share * SIGN_LIGHT.gain,
     position,
     source
   };

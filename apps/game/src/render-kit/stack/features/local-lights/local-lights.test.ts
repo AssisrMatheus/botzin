@@ -228,4 +228,31 @@ describe('the local lights in the pipeline', () => {
     pipeline.dispose();
     lighting.dispose();
   });
+
+  // spec: docs/modern-rendering/emissives.md#outdoor-panel
+  test('volumeStatics excludes self-lit sign emitters while keeping real lamps and lava (T-517 Part F)', () => {
+    const { lighting, pipeline, settings } = stage();
+    const panel = shapeEmitterOf(
+      'shape-material:scene/outdoor.glb#advertise',
+      [1, 2, 3],
+      45
+    );
+    const lava = {
+      colour: [1, 0.35, 0] as const,
+      cutoff: 48,
+      intensity: 1,
+      position: [16, 12, -16] as const,
+      source: 'liquid:Lava:~/data/textures/lavapool'
+    };
+
+    expect(panel).toBeDefined();
+    settings.set('shadowQuality', 'ultra');
+    pipeline.localLights.setStatics(
+      panel === undefined ? [lava] : [panel, lava]
+    );
+    expect(pipeline.localLights.statics()).toHaveLength(2);
+    expect(pipeline.localLights.volumeStatics()).toEqual([lava]);
+    pipeline.dispose();
+    lighting.dispose();
+  });
 });

@@ -242,20 +242,25 @@ describe('Liquid quality setup (water.md oracle 4, quality-tiers.md "Liquids")',
 
     expect(low.fft).toBeNull();
     expect(low.refraction).toBe(false);
+    expect(low.foam).toBe('none');
     expect(low.modernAcidLava).toBe(true);
     expect(medium.fft?.roundRobin).toBe(true);
     expect(medium.fft?.n).toBe(128);
     expect(medium.fft?.lengths).toEqual([250, 59, 13.9]);
     expect(medium.fft?.heightCascades).toBe(2);
     expect(medium.ripples).toBe(256);
-    expect(medium.foam).toBe('single');
+    expect(medium.refraction).toBe(false);
+    expect(medium.foam).toBe('none');
     expect(high.fft?.roundRobin).toBe(false);
     expect(high.fft?.lengths.length).toBe(4);
     expect(high.caustics).toBe(false);
-    expect(high.foam).toBe('layers');
+    expect(high.refraction).toBe(false);
+    expect(high.foam).toBe('none');
     expect(ultra.fft?.lengths.length).toBe(7);
     expect(ultra.ripples).toBe(1024);
-    expect(ultra.caustics).toBe(true);
+    expect(ultra.caustics).toBe(false);
+    expect(ultra.refraction).toBe(false);
+    expect(ultra.foam).toBe('none');
   });
 
   test('setups compare by value', () => {

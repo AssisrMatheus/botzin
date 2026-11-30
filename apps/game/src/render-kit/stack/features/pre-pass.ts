@@ -6,7 +6,7 @@
 // spec: docs/modern-rendering/frame.md#the-pre-pass
 import type { Camera, Renderer, Scene } from 'three/webgpu';
 
-import { mrt, normalView, pass, vec4 } from 'three/tsl';
+import { mrt, normalView, pass, positionViewDirection, vec4 } from 'three/tsl';
 
 import type { FeatureInstance, GraphicsFeature } from './feature.ts';
 
@@ -30,9 +30,17 @@ export const prePassFeature = {
   ) => {
     let scale = params.scale;
     const prePass = pass(scene, camera, { samples: 0 });
-    // MRT `output` is the view normal: the wiring the AO node documents (r187 `GTAONode.js` header). Its alpha marks
-    // the opaque pixels the `ultra` reflection march marches (T-459, `material-reflection.ts`; 0 everywhere else).
-    const normals = mrt({ output: vec4(normalView, reflectiveMarker) });
+    // MRT `output` is the view normal: the wiring the AO node documents (r187 `GTAONode.js` header). A normal facing
+    // away from the viewer is mirrored across the view plane (its toward-camera component made positive, the lateral
+    // part kept), so shared-vertex crossed cards (`tree.glb` `copa-Detail-0` has opposing corner normals) never feed
+    // GTAO a hemisphere into the surface (T-517 Part F: swamp tree black patch), and a smooth silhouette's slightly
+    // away-facing normal only tips back to the view plane instead of turning round. Its alpha marks the opaque pixels
+    // the `ultra` reflection march marches (T-459, `material-reflection.ts`; 0 everywhere else).
+    const away = normalView.dot(positionViewDirection).min(0);
+    const facingNormal = normalView
+      .sub(positionViewDirection.mul(away.mul(2)))
+      .normalize();
+    const normals = mrt({ output: vec4(facingNormal, reflectiveMarker) });
 
     prePass.name = 'pre-pass';
     // The opaque list only (r187 `PassNode.js:305` `transparent`, applied at `:922`).

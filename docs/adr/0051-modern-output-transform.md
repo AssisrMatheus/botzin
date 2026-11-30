@@ -118,3 +118,88 @@ two constants:
 Rejected: lowering `tone.midOut` or raising `tone.contrast` to darken the frame. The curve already matches the
 reference's within 0.01; bending it would hide the scene-side lifts instead of removing them, and would crush the
 hand-painted texture in the dark half that the reference keeps.
+
+## Amendment 2 (T-517, 2026-11-29): Khronos PBR Neutral, unclamped HDR and per-map procedural grade
+
+**Status:** Proposed (re-analyst, T-517 Part A); needs the independent review and owner sign-off with the rest of this
+ADR.
+
+### Context
+
+Two defects traced to the output path in T-517 (`work/look-pass/proposal.md` section 1):
+
+1. **Pre-output clamp in the additive composite.** `additive-pass.ts` encoded linear HDR to sRGB, clamped to `[0, 1]`,
+   added the additive particle buffer, and decoded back to linear before bloom and tone mapping. Under `realtime`
+   lighting, any lit surface or highlight above 1 was hard-clipped before the output transform ever saw it, while
+   dense additive particle stacks saturated into wide flat colour rims.
+2. **Midtone lift and early clipping under Lottes.** The Amendment 1 Lottes curve lifts mid-grey (0.18 -> ~0.66) and
+   clips at `whitePoint = 1`, which washed snow texture on `iceland` (p50 228, p99 254, local contrast 12.05) and
+   flattened midtone colour saturation across bright maps (`world_5` sat 0.250, `metalworld_2` sat 0.264) while still
+   requiring a per-map grade to preserve each mission's mood without global saturation distortion.
+
+### Decision
+
+1. **Unclamped linear HDR additive composite (`additive-pass.ts`, `additive-composite.ts`).** When
+   `lighting.model === 'realtime'`, `composite` keeps `scene.rgb` unclamped linear HDR and adds the light the
+   original's per-channel clip gives the particles, `L(min(1, E(clamp(scene)) + S)) - L(E(clamp(scene)))`, plus a
+   neutral lift of up to `emissive.additiveCore` (1.5) where every channel of that sum clips, so the white-hot core
+   reads white through the curve's shoulder over the original's core area and the edges keep the original's hues (T-517
+   Part G; the first Amendment 2 build added a hue-kept knee of the sum, which read lavender on dense blue stacks:
+   `work/look-pass/validate/fx-world_5.jpg`). When `lighting.model === 'baked'` (Classic), `composite` runs the
+   unchanged `L(min(1, E(scene) + S))` path so all-classic frames stay byte-identical.
+2. **Khronos PBR Neutral output transform (`output-transform.ts`, `tone-params.ts`).** Under `realtime` lighting, the
+   Modern `output` stage replaces Lottes with three.js r187's Khronos PBR Neutral (`neutralToneMapping`,
+   `ToneMappingFunctions.js:173-200`):
+   - **Exposure:** `0.85 * 2^exposureBias` (no auto-exposure).
+   - **Saturation:** Rec. 709 luminance mix at `1.05 * outputSaturation`.
+   - **Shadow-anchor contrast:** one pre-curve power pivoted about `0.18` (`pow(max(c / 0.18, 1e-7), contrast) * 0.18`)
+     at `contrast = 1.04 * mapContrast`.
+   - **Tone curve:** `neutralToneMapping(contrasted, 1)` (linear up to `0.04` toe, 1:1 hue-preserving midtones up to
+     `0.76`, smooth desaturation shoulder to `1.0` with no early hard clip), followed by sRGB encode.
+   - **Debug comparison & CPU twin:** `tone.enabled` + `tone.curve` (`neutral`, `painterly`, `agx`, `aces`, `reinhard`,
+     `none`) remain available in debug builds; `tone-params.ts` exports `neutralTone` and updates `modernTone` as the
+     CPU twin pinned by `tone-params.test.ts`.
+3. **Bounded per-map procedural 32x32x32 LUT grade in the `display` slot (`output-transform.ts`, `modern-look.ts`,
+   `pipeline.ts`).** Replaces Decision 3's empty grade slot with one procedural 32x32x32 RGBA8 `Data3DTexture` mounted
+   in the `display` slot (`order: 0`, after sRGB encode, before `lens`) whenever `output === 'modern'`. Each shipped
+   map supplies an authored `MapGrade` row in `MAP_LOOKS` (`whiteBalance`, `shadowTint`, `highlightTint`, `saturation`,
+   `contrast`, `strength`), clamped in code to `GRADE_LIMITS` (WB offset `±0.06`, shadow/highlight tints `±0.035`,
+   S-contrast `±0.10`, saturation `0.7..1.3`) so a grade can refine mood without rewriting a map's identity. One
+   preallocated `Uint8Array(32^3 * 4)` and one `Data3DTexture` are reused and rebaked only when the map or a `grade`
+   lever changes (zero per-frame allocation). The canned `warm`/`cool`/`sunset`/`teal-orange`/`muted` presets are
+   removed; the debug `.cube` loader (`match.loadLut` + `grade.lut = 'custom'`) is kept.
+
+4. **Liquid surfaces leave the curve and the grade as Classic shows them (T-517 Part G, `liquid-output.ts`).** The
+   water, acid and lava colour hooks hand the curve and the grade the colour they turn back into the Classic surface's
+   display: the Classic surface, encoded as Classic shows it, through the mounted grade's inverse 32^3 table (baked
+   beside the forward one by fixed-point iteration) and the curve's exact inverse (`modernOutputInverse`). The owner's
+   rule (2026-11-29: water surfaces the same as the original at every level) holds through the per-map grade, which
+   keeps its mood elsewhere.
+
+### Measured comparison: Lottes (Amendment 1) vs Neutral + map grade (Amendment 2)
+
+Real GPU (`nvidia/ampere`, `high=false`, `1280x720`, `ultra`, `bot` pose, `frame-compare look` crop `26,43,896,640`,
+0 WebGPU/console errors; `work/look-pass/a/lottes-cmp/` vs `work/look-pass/a/ultra/`,
+`work/look-pass/a/sheets/lottes-vs-neutral.jpg`; run records under `work/runs/0876599f-0bff7ff8d46782bb/`):
+
+| Map            | Variant                         | p1  | p5  | p50 | p95 | p99 | Mean  | Sat.  | Local contrast | Below 32 |
+| -------------- | ------------------------------- | --- | --- | --- | --- | --- | ----- | ----- | -------------- | -------- |
+| `iceland`      | Lottes (Amd 1, no grade)        | 60  | 120 | 228 | 253 | 254 | 216.8 | 0.101 | 12.05          | 0.002    |
+| `iceland`      | **Neutral + map grade (Amd 2)** | 36  | 113 | 196 | 236 | 239 | 189.3 | 0.134 | 19.31          | 0.008    |
+| `world_5`      | Lottes (Amd 1, no grade)        | 112 | 151 | 204 | 252 | 254 | 205.4 | 0.250 | 3.87           | 0.000    |
+| `world_5`      | **Neutral + map grade (Amd 2)** | 89  | 118 | 185 | 242 | 244 | 185.2 | 0.345 | 4.77           | 0.001    |
+| `metalworld_2` | Lottes (Amd 1, no grade)        | 35  | 43  | 155 | 176 | 196 | 136.0 | 0.264 | 7.84           | 0.004    |
+| `metalworld_2` | **Neutral + map grade (Amd 2)** | 15  | 22  | 124 | 148 | 172 | 105.2 | 0.422 | 7.97           | 0.122    |
+
+Across all three maps, Neutral removes the p95/p99 252-254 highlight ceiling, increases texture local contrast on
+`iceland` by +60 % (`12.05 -> 19.31`) while unbleaching the bot, lifts clean colour saturation (`world_5`
+`0.250 -> 0.345`, `metalworld_2` `0.264 -> 0.422`) without hue skew, and caps whole-frame 255 clipping at `0.008 %`
+across all 28 ultra+medium sink frames.
+
+### Consequences
+
+- Classic (`baked` lighting) stays byte-identical (`feature:caster` `front`/`side`/`top` `cmp`-identical before and
+  after).
+- Two 32x32x32 RGBA8 textures (the grade and its inverse, 128 KB each) are allocated per Modern pipeline and disposed
+  with it; zero per-frame allocation.
+- `tone.curve = 'painterly'` stays available in debug builds for side-by-side owner inspection against Lottes.

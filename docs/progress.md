@@ -393,3 +393,8 @@ push` copies a checked release into each app's git-ignored `public/assets/`; eac
   `?jitter=` and `?loss=`. Recorded real-sim frames at 300 ms round trip: 120 jerky frames raw, 34 smoothed.
   Validator `work/t-516/validator.md` (FAIL on one untested yaw path, fixed and the mutant killed). No two-browser
   match was run.
+- 2026-11-29: **T-517 built, open.** Modern look pass (owner: Modern "looks a bit like slop"): unclamped HDR composite,
+  Khronos PBR Neutral and a bounded grade per map (ADR 0051 Amendment 2, Proposed), normalised thresholded bloom,
+  fire-only embers, diffuse terrain, occluded roughness-aware reflections, original liquid surfaces at every level.
+  Validator FAIL on hue and liquid means; part G fixed most; no second pass yet. Handoff:
+  `handoff/2026-11-29-modern-look-pass.md`.

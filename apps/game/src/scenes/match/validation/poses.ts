@@ -71,6 +71,11 @@ export type SinkLayoutInputs = Readonly<{
   sunElevation?: number;
   /** The tall static shape the `sunward` pose looks past at the sun (see {@link SunwardCaster}), when the map has one. */
   sunwardCaster?: SunwardCaster;
+  /**
+   * The terrain/static height under `(x, y)` without liquid surfaces (`NaN` where there is none). When the bot spawns
+   * submerged below `liquid.surfaceZ` (e.g. world_3), the `bot` pose sits under water beside the bot using this ground.
+   */
+  terrainAt?: (x: number, y: number) => number;
 }>;
 
 /**
@@ -209,7 +214,8 @@ export const sinkLayout = ({
   liquid,
   sunAzimuth,
   sunElevation = 25,
-  sunwardCaster
+  sunwardCaster,
+  terrainAt
 }: SinkLayoutInputs): SinkLayout => {
   const [bx, by, bz] = bot.position;
   // The direction from the bot towards the sun, flat: the sun's azimuth is where the sun stands.
@@ -261,11 +267,27 @@ export const sinkLayout = ({
     bx + sx * 20 + rx * 8,
     by + sy * 20 + ry * 8
   ];
-  const botEye: Point = [
-    bx + sx * 7 + rx * 2,
-    by + sy * 7 + ry * 2,
-    above(bx + sx * 7 + rx * 2, by + sy * 7 + ry * 2, bz + 3)
-  ];
+  const botSubmerged =
+    liquid !== undefined &&
+    bx >= liquid.min[0] &&
+    bx <= liquid.max[0] &&
+    by >= liquid.min[1] &&
+    by <= liquid.max[1] &&
+    bz < liquid.surfaceZ;
+  const botEyeX = bx + sx * 7 + rx * 2;
+  const botEyeY = by + sy * 7 + ry * 2;
+  const botEyeZ = (() => {
+    if (liquid === undefined || terrainAt === undefined || !botSubmerged)
+      return above(botEyeX, botEyeY, bz + 3);
+
+    const floor = terrainAt(botEyeX, botEyeY);
+    const wanted = Math.min(bz + 3, liquid.surfaceZ - EYE_CLEARANCE);
+
+    return Number.isFinite(floor)
+      ? Math.max(wanted, floor + EYE_CLEARANCE)
+      : wanted;
+  })();
+  const botEye: Point = [botEyeX, botEyeY, botEyeZ];
   const [ex, ey, ez] = emitter;
   const emitterEye: Point = [
     ex + sx * 12 - rx * 4,

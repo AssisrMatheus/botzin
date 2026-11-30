@@ -44,6 +44,7 @@ import {
 } from 'three/webgpu';
 
 import type { PipelineStage } from '../../pipeline.ts';
+import type { EmissionClass } from '../emissive/emissive-decisions.ts';
 import type { LocalLightSink } from '../local-lights/pool.ts';
 
 import {
@@ -184,6 +185,7 @@ export const createParticles = (context: ParticlesContext) => {
   const kept = new Map<Material, Kept>();
   let seen = new WeakSet<Material>();
   const embers = new Map<ParticleMark, Embers>();
+  const emberClasses = new Map<ParticleMark, 'none' | EmissionClass>();
   /** Runs one ember layer's frame (made once: a `for...of` over the map made an iterator per frame, T-466). */
   const frameEmber = (made: { frame: (renderer: WebGPURenderer) => void }) => {
     made.frame(renderer);
@@ -316,14 +318,31 @@ export const createParticles = (context: ParticlesContext) => {
     nodeMaterial.colorNode = vec4(rgb, alpha);
     material.needsUpdate = true;
 
-    if (setup.gpuExtra > 0 && mark.blend === 'additive' && !embers.has(mark)) {
+    const emission = mark.emission;
+
+    // Embers attach strictly to additive `fire` layers, never smoke, mist, bubbles, plumes or trails (T-517).
+    if (
+      setup.gpuExtra > 0 &&
+      mark.blend === 'additive' &&
+      emission === 'fire' &&
+      !embers.has(mark)
+    ) {
       const count = Math.max(
         64,
         ((emberCount(setup.gpuExtra) / 16 / 64) | 0) * 64
       );
-      const made = createEmbers(mark, Math.min(EMBERS_PER_LAYER, count));
+      const emberSoft =
+        depth !== undefined && setup.soft > 0
+          ? softFade(depth).mul(4).min(1)
+          : undefined;
+      const made = createEmbers(
+        mark,
+        Math.min(EMBERS_PER_LAYER, count),
+        emberSoft
+      );
 
       embers.set(mark, made);
+      emberClasses.set(mark, emission);
       scene.add(made.mesh);
     }
   };
@@ -386,6 +405,7 @@ export const createParticles = (context: ParticlesContext) => {
     }
 
     embers.clear();
+    emberClasses.clear();
     for (const part of [composite, splashes]) {
       if (part === undefined) continue;
       for (const mesh of 'meshes' in part ? part.meshes : [part.mesh])
@@ -577,20 +597,29 @@ export const createParticles = (context: ParticlesContext) => {
       };
     },
     /** What the level built now. */
-    describe: () => ({
-      dressed: kept.size,
-      embers: [...embers.values()].reduce((sum, made) => sum + made.count, 0),
-      flash: frameValues.y,
-      flashMap: flashMap?.size ?? 0,
-      level: setup.level,
-      // A map without `Precipitation` attaches no host: its weather builds no rain at any level.
-      rain: rain === undefined ? 'none' : setup.rain,
-      snow: snow.size,
-      softDepth: depth !== undefined && setup.soft > 0,
-      splashes: splashes === undefined ? 0 : setup.splashes,
-      storm,
-      weatherStage: stageBuilt
-    }),
+    describe: () => {
+      const embersByClass = { fire: 0, none: 0, plume: 0, smoke: 0, trail: 0 };
+
+      for (const [mark, made] of embers) {
+        embersByClass[emberClasses.get(mark) ?? 'none'] += made.count;
+      }
+
+      return {
+        dressed: kept.size,
+        embers: [...embers.values()].reduce((sum, made) => sum + made.count, 0),
+        embersByClass,
+        flash: frameValues.y,
+        flashMap: flashMap?.size ?? 0,
+        level: setup.level,
+        // A map without `Precipitation` attaches no host: its weather builds no rain at any level.
+        rain: rain === undefined ? 'none' : setup.rain,
+        snow: snow.size,
+        softDepth: depth !== undefined && setup.soft > 0,
+        splashes: splashes === undefined ? 0 : setup.splashes,
+        storm,
+        weatherStage: stageBuilt
+      };
+    },
     /** Frees what this part created. */
     dispose: () => {
       undress();
@@ -739,8 +768,17 @@ export const createParticles = (context: ParticlesContext) => {
       );
       setIfChanged(emberUniforms.dt, dt);
       emberUniforms.frame.value = (emberUniforms.frame.value + 1) % 65_536;
+      setIfChanged(emberUniforms.emissiveCap, particleTuning.emberEmissiveCap);
+      setIfChanged(
+        emberUniforms.emissiveGain,
+        particleTuning.emberEmissiveGain
+      );
       setIfChanged(emberUniforms.gravity, particleTuning.emberGravity);
       setIfChanged(emberUniforms.life, particleTuning.emberLife);
+      setIfChanged(emberUniforms.maxPixels, particleTuning.emberMaxPixels);
+      setIfChanged(emberUniforms.maxSize, particleTuning.emberMaxSize);
+      setIfChanged(emberUniforms.pixelAngle, pixelAngle.value);
+      setIfChanged(emberUniforms.rate, particleTuning.emberRate);
       setIfChanged(emberUniforms.size, particleTuning.emberSize);
       setIfChanged(emberUniforms.speed, particleTuning.emberSpeed);
 

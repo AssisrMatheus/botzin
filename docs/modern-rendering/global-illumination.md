@@ -141,7 +141,10 @@ mission's, its shape the Modern sky's.
   times its elevation sine, a one-number stand-in for the ground bounce.
 - **Model.** `ambient.model`: `hemisphere` (two colours blended by the normal's up component) or `sh` (the nine
   coefficients). Both are evaluated per fragment in the lighting model as irradiance, so the existing AO and GI
-  contexts scale them.
+  contexts scale them. Every Modern level ships `sh` since T-517 Part F: `hemisphere` at `low` lost a storm sky's bright-horizon
+  fill on slopes and bots (swamp terrain luma 24 at `low` against 38 at `medium`, bot 39 against 62,
+  `work/look-pass/f/attrib1/`), and the nine-term sum costs nine multiply-adds a fragment; `hemisphere` stays a
+  lever value.
 - **Why not just the mission's constant.** A constant lights the underside of a ledge as brightly as its top; a
   direction is what makes unshadowed sides of props read as round. On `high` and `ultra` the probe GI replaces this
   term entirely, as in the reference, where the material's own hemisphere ambient is switched off and the probes
@@ -755,16 +758,20 @@ it by less than 30 % over the sky ambient alone), no pop (after a `sky.sunIntens
 dominates there and the point lies inside one probe spacing, the near field the screen-space bounce covers; it moved
 0.007 at `high`.
 
-**The Modern sky at the load bake (T-450 wave-B fix).** With Clouds quality above `classic` the probe rays' sky comes
-from the clouds' `skySH`, which is empty until the sky cube is whole (six faces, one a frame, after a bake). The load
-bake read it empty: `level = upTarget / max( up, 0.0001 )` times nothing put a black sky into every probe, and nothing
-rebaked them afterwards, so at GI quality `ultra` with any Clouds level iceland's snow drew black under TRAA (luma 19
-without it); a manual rebake gave the right frame. The bake now always uploads the Classic sky coefficients and the
-`skySH` kernel overwrites them only when the SH's up irradiance is above zero; the pipeline reads the clouds' SH
-projection count every 16 frames (`clouds.describe().shRuns`) and the ambient turns a new one into a `SkyLook` event,
-which rebakes the probes over the Modern sky (`work/t-450/fix-a/ice2.log` before, `allultra2-sheet.png` after). The
-ambient's `retire` also called a three.js node's `dispose` detached from it, which threw from the frame on an AO level
-change (`this.dispatchEvent is not a function`); it is now called on the node.
+**The Modern sky at the load bake (T-450 wave-B fix; T-517 Part F SH anchor fix).** With Clouds quality above `classic`
+the probe rays' sky comes from the clouds' `skySH`, which is empty until the sky cube is whole (six faces, one a frame,
+after a bake). The load bake read it empty: `level = upTarget / max( up, 0.0001 )` times nothing put a black sky into
+every probe, and nothing rebaked them afterwards, so at GI quality `ultra` with any Clouds level iceland's snow drew
+black under TRAA (luma 19 without it); a manual rebake gave the right frame. The bake now always uploads the Classic
+sky coefficients and the `skySH` kernel overwrites them only when the SH's up irradiance is above zero; the pipeline
+reads the clouds' SH projection count every 16 frames (`clouds.describe().shRuns`) and the ambient turns a new one into
+a `SkyLook` event, which rebakes the probes over the Modern sky (`work/t-450/fix-a/ice2.log` before, `allultra2-sheet.png`
+after). T-517 Part F also fixed `bz_probeSkyFromSh` multiplying `$SH[k]` by `BASIS[k] * FOLD[k]` instead of `FOLD[k]`
+(since `FOLD[k]` already equals `BAND_CONVOLUTION[k] * BASIS[k]`, matching `ambient.ts`'s `skySH` evaluation, the extra
+`BASIS[k]` factor made `up` 3.545x too small and flooded probe GI sky light ~3.5x brighter than `low`/`medium`); with
+the exact 1x sky anchor restored, `gi.intensity` returns to `1` and `iceland`/`metalworld_2`/`world_5` `probeGain`
+return to `1`. The ambient's `retire` also called a three.js node's `dispose` detached from it, which threw from the
+frame on an AO level change (`this.dispatchEvent is not a function`); it is now called on the node.
 
 **Not built:** static and event lights at the hits (entry 16, the local-lights phase's light list), the clouds' mean
 transmittance, the transparents' per-vertex read (section 3 "Transparents": water and particles take the sky ambient),

@@ -558,6 +558,12 @@ export const createWater = ({
     const emissiveView = material as unknown as {
       emissiveNode?: Node | undefined;
     };
+    const nextGeometry = liquidHook?.geometry ?? geometry;
+
+    if (mesh.geometry !== nextGeometry) {
+      mesh.geometry = nextGeometry;
+      mesh.frustumCulled = liquidHook?.geometry === undefined;
+    }
 
     if (
       colour !== material.colorNode ||
@@ -662,6 +668,7 @@ export const createWater = ({
     /** The Modern liquid hook's surface (T-461): `setLiquid( undefined )` is the Classic material exactly. */
     liquid: {
       bedHeight,
+      distortGridScale: params.distortGridScale,
       flow,
       kind,
       name: params.name,

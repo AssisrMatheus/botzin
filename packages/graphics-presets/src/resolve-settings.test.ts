@@ -50,11 +50,15 @@ describe('the settings resolver', () => {
     const result = resolved({ bloomIntensity: 1 });
 
     expect(result.id).toBe('modern');
+    // T-517: intensity 1 is the preset's own tasteful strength; the setting scales around it.
     expect(result.preset.features.bloom).toEqual({
-      radius: 0.5,
-      strength: 1,
-      threshold: 0
+      radius: 0.3,
+      strength: 0.5,
+      threshold: 0.9
     });
+    expect(
+      resolved({ bloomIntensity: 2 }).preset.features.bloom?.strength
+    ).toBe(1);
     expect(result.preset.lighting).toEqual(classicData.lighting as never);
     expect(result.preset.render).toEqual(classicData.render);
     expect(result.report).toEqual([]);

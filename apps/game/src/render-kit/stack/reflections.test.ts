@@ -19,6 +19,7 @@ import {
   type Vec3
 } from './features/reflection-march.ts';
 import {
+  albedoCavity,
   CLASSIC_REFLECTIONS,
   classTuning,
   reflectionLevers,
@@ -26,15 +27,20 @@ import {
   reflectionSetupOf,
   reflectionsNeedRebuild,
   reflectionTuning,
+  roughnessFresnel,
   sameReflections,
-  schlickFresnel
+  schlickFresnel,
+  specularOcclusion
 } from './features/reflection-params.ts';
 import {
+  classCavityMasked,
+  classMarchesScreen,
   MATERIAL_F0,
   NEVER_ENV_MAP,
   REFLECTIVE_CLASSES,
   REFLECTIVE_TABLE,
-  reflectiveClassOf
+  reflectiveClassOf,
+  SSR_MAX_ROUGHNESS
 } from './features/reflective-materials.ts';
 
 /** The resolver's parameters for one Reflection quality level, every other setting Classic. */
@@ -62,7 +68,7 @@ describe('the Reflection quality levels (quality-tiers.md, "Reflections")', () =
       maxSteps: null,
       planarScale: null,
       scale: null,
-      skyCubeSize: 32,
+      skyCubeSize: 64,
       skySource: 'classic',
       technique: 'sky'
     });
@@ -571,5 +577,33 @@ describe('the reflective materials (reflections.md, "Reflective materials")', ()
     expect(
       classTuning({ ...reflectionTuning, materialAmount: 0 }, 'glass').amount
     ).toBe(0);
+  });
+
+  test('T-517: roughness-attenuated Fresnel, albedo cavity mask, specular AO and glass-only SSR march', () => {
+    // Roughness-attenuated Fresnel caps grazing reflectance at max(1 - roughness, F0).
+    expect(roughnessFresnel(0, MATERIAL_F0, 0.8)).toBeCloseTo(0.2, 6);
+    expect(roughnessFresnel(0, MATERIAL_F0, 0.95)).toBeCloseTo(0.05, 6);
+    expect(roughnessFresnel(0, MATERIAL_F0, 0.99)).toBeCloseTo(MATERIAL_F0, 6);
+    expect(roughnessFresnel(1, MATERIAL_F0, 0.5)).toBeCloseTo(MATERIAL_F0, 6);
+    expect(roughnessFresnel(0, MATERIAL_F0, 0)).toBeCloseTo(1, 6);
+
+    // Albedo cavity mask kills dark painted seams/rivets and rises smoothly across midtones.
+    expect(albedoCavity(0.03)).toBe(0);
+    expect(albedoCavity(0.06)).toBe(0);
+    expect(albedoCavity(0.35)).toBe(1);
+    expect(albedoCavity(0.2)).toBeGreaterThan(0.3);
+    expect(albedoCavity(0.2)).toBeLessThan(0.7);
+
+    // Lagarde specular AO preserves unoccluded surfaces and darkens occluded crevices.
+    expect(specularOcclusion(0.5, 1, 0.5)).toBeCloseTo(1, 6);
+    expect(specularOcclusion(0.5, 0, 0.5)).toBeCloseTo(0, 4);
+    expect(specularOcclusion(0.2, 0.4, 0.75)).toBeLessThan(0.5);
+
+    // Only classes at or below SSR_MAX_ROUGHNESS (0.20) take screen-space reflections at ultra: glass only.
+    expect(SSR_MAX_ROUGHNESS).toBe(0.2);
+    expect(REFLECTIVE_CLASSES.filter(classMarchesScreen)).toEqual(['glass']);
+    expect(classCavityMasked('glass')).toBe(false);
+    expect(classCavityMasked('plated-metal')).toBe(true);
+    expect(classCavityMasked('painted-metal')).toBe(true);
   });
 });

@@ -337,7 +337,8 @@ export const composeSink = async (
           }
         }),
     sunAzimuth: mapEnvironment.sun.azimuth,
-    sunElevation: mapEnvironment.sun.elevation
+    sunElevation: mapEnvironment.sun.elevation,
+    terrainAt
   };
   const layout: SinkLayout = sinkLayout(layoutInputs);
   /**

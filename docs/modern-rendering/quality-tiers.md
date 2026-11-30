@@ -67,7 +67,7 @@ quality, Render scale into Target resolution and Dynamic resolution.
 | Dropdown | Liquid quality (`liquidQuality`)             | water level, wave cascades, FFT size, ripples, grid, caustics; acid and lava                                     | the original's water, acid and lava                          | the [`water.md`](water.md) levels; acid and lava Modern from low                                                        | `classic`                        | T-461               |
 | Dropdown | Reflection quality (`reflectionQuality`)     | the water reflection technique, scale, steps, planar, sky cube                                                   | the original's water reflection                              | sky cube; screen march; pyramid march; pyramid march + planar                                                           | `classic`                        | T-459               |
 | Dropdown | AO quality (`aoQuality`)                     | `ao.kind`, scale, samples, multi-bounce                                                                          | off                                                          | off; SSAO 8; GTAO 16; GTAO 32 (SSAO when AA is not temporal)                                                            | `classic`                        | T-458               |
-| Dropdown | GI quality (`giQuality`)                     | ambient model, terrain sky visibility, probe GI                                                                  | the mission Sun's flat ambient and the baked lightmap        | hemisphere; SH + sky visibility; + probes 8 m; + probes 4 m                                                             | `classic`                        | T-458, T-464        |
+| Dropdown | GI quality (`giQuality`)                     | ambient model, terrain sky visibility, probe GI                                                                  | the mission Sun's flat ambient and the baked lightmap        | SH + sky visibility 16 rays (T-517 Part F, was hemisphere); SH + sky visibility; + probes 8 m; + probes 4 m             | `classic`                        | T-458, T-464        |
 | Dropdown | Volumetrics quality (`volumetricsQuality`)   | fog model and evaluator, layers, fog volume, light shafts, volumetric shadow                                     | the original's fog and bans                                  | closed-form layers; march + shafts; fog volume; larger volume with lamps and noise                                      | **every level**                  | T-455, T-462        |
 | Dropdown | Clouds quality (`cloudsQuality`)             | the cloud technique (owner, 2026-11-20: its own setting)                                                         | the map's painted skybox and the original's cloud layers     | baked cloud layer; layer march; slab map; per-pixel cloud march                                                         | `classic`, `low`, `medium`       | T-460               |
 | Dropdown | Particle quality (`particleQuality`)         | extra GPU particles, rain technique and counts, splashes, ripple stamps, puddles, lightning flash                | the original's emitters and precipitation                    | the "Particles and weather" table                                                                                       | **every level** (as built below) | T-465               |
@@ -160,20 +160,20 @@ Local lights belong to Shadow quality: both are direct light, and a shadowed loc
 
 ### GI and AO ([`global-illumination.md`](global-illumination.md), [`ambient-occlusion.md`](ambient-occlusion.md)), two settings
 
-| Parameter                       | `classic` | `low`        | `medium` | `high`   | `ultra`           |
-| ------------------------------- | --------- | ------------ | -------- | -------- | ----------------- |
-| `ambient.model`                 | `classic` | `hemisphere` | `sh`     | `sh`     | `sh`              |
-| `skyVisibility.enabled`         | no        | yes          | yes      | yes      | yes               |
-| `skyVisibility.resolution`      | —         | 1            | 1        | 2        | 2                 |
-| `skyVisibility.rays`            | —         | 16           | 32       | 32       | 64                |
-| `skyVisibility.bend`            | —         | 0            | 0.5      | 1        | 1                 |
-| `gi.kind`                       | —         | —            | —        | `probes` | `probes`          |
-| `gi.probeSpacing` (m) x layers  | —         | —            | —        | 8 x 3    | 4 x 3             |
-| `gi.raysPerProbe`, `gi.storage` | —         | —            | —        | 64, `sh` | 128, `octahedral` |
-| `gi.bounces`                    | —         | —            | —        | 2        | 3                 |
-| `ao.kind`                       | —         | —            | `ssao`   | `gtao`   | `gtao`            |
-| `ao.scale`, `ao.samples`        | —         | —            | 0.5, 8   | 0.5, 16  | 0.5, 32           |
-| `ao.multiBounce`                | no        | no           | yes      | yes      | yes               |
+| Parameter                       | `classic` | `low` | `medium` | `high`   | `ultra`           |
+| ------------------------------- | --------- | ----- | -------- | -------- | ----------------- |
+| `ambient.model`                 | `classic` | `sh`  | `sh`     | `sh`     | `sh`              |
+| `skyVisibility.enabled`         | no        | yes   | yes      | yes      | yes               |
+| `skyVisibility.resolution`      | —         | 1     | 1        | 2        | 2                 |
+| `skyVisibility.rays`            | —         | 16    | 32       | 32       | 64                |
+| `skyVisibility.bend`            | —         | 0     | 0.5      | 1        | 1                 |
+| `gi.kind`                       | —         | —     | —        | `probes` | `probes`          |
+| `gi.probeSpacing` (m) x layers  | —         | —     | —        | 8 x 3    | 4 x 3             |
+| `gi.raysPerProbe`, `gi.storage` | —         | —     | —        | 64, `sh` | 128, `octahedral` |
+| `gi.bounces`                    | —         | —     | —        | 2        | 3                 |
+| `ao.kind`                       | —         | —     | `ssao`   | `gtao`   | `gtao`            |
+| `ao.scale`, `ao.samples`        | —         | —     | 0.5, 8   | 0.5, 16  | 0.5, 32           |
+| `ao.multiBounce`                | no        | no    | yes      | yes      | yes               |
 
 The `ao.*` rows are AO quality, the others GI quality. The screen-space bounce (`probes+ssgi`) is a T-464 lever, not a
 level, until it is measured inside the all-max budget: `gi.bounce` (off by default) over the probes on `high` and
@@ -251,17 +251,19 @@ shadows on the real-time sun and the `skyCube` frame input; `high` and `ultra` a
 | `water.waveCascades` | 0         | 2        | 3        | 4        | 7        |
 | `water.fftSize`      | —         | 128      | 128      | 256      | 256      |
 | `water.rippleWindow` | —         | —        | 256      | 512      | 1024     |
-| `water.gridQuads`    | —         | —        | —        | 256      | 384      |
-| `water.caustics`     | no        | no       | no       | no       | yes      |
+| `water.gridQuads`    | —         | —        | 128      | 256      | 256      |
+| `water.caustics`     | no        | no       | no       | no       | no       |
 | `liquids.acidLava`   | `classic` | `modern` | `modern` | `modern` | `modern` |
 
 `water.level` selects the row of [`water.md`](water.md), "Levels"; the other rows are that page's per-level numbers
 the resolver's rules read. `—` for the grid is the Classic plane or grid.
 
-**As built (T-461)** ([`water.md`](water.md#liquids-as-built-t-461)): every level draws. `water.gridQuads` is not read
-yet (High and Ultra move the Classic grid with the two longest cascades), and `low` animates its normal analytically
-instead of the baked loop (`water.waveCascades` and `water.fftSize` unused there). From `medium` up the water reads the
-scene depth, so the resolver derives the pre-pass at scale 0.5 for those levels (`derive`, "Shared inputs").
+**As built (T-461, T-517 Part E/F)** ([`water.md`](water.md#liquids-as-built-t-461)): every level draws. From `medium`
+to `ultra`, `water.gridQuads` (128, 256, 256) builds the shared camera-following warped water grid and swaps it onto
+water and acid meshes (restoring the Classic grid when turned off), with mission-driven wave trains plus FFT
+displacement; `low` animates its normal analytically on the Classic mesh (`water.waveCascades` and `water.fftSize`
+unused there). From `medium` up the water reads the scene depth, so the resolver derives the pre-pass at scale 0.5 for
+those levels (`derive`, "Shared inputs").
 
 ### Particles and weather ([`time-of-day-weather.md`](time-of-day-weather.md)), Particle quality
 

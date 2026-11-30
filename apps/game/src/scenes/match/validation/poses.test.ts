@@ -52,6 +52,31 @@ describe('the sink layout', () => {
     expect(layout.explosion[2]).toBe(10);
   });
 
+  // T-517 Part E: on a submerged map (world_3), the `bot` pose sits under water beside the bot instead of above surfaceZ.
+  test('the bot pose stays under water beside a submerged bot when terrainAt is given', () => {
+    const layout = sinkLayout({
+      bot: { position: [0, 0, 10], yaw: 0 },
+      emitter: [20, 0, 10],
+      /** Liquid surface at z = 30 above the underwater floor at z = 10. */
+      groundAt: () => 30,
+      liquid: { max: [100, 100], min: [-100, -100], surfaceZ: 30 },
+      sunAzimuth: 0,
+      terrainAt: flat
+    });
+    const bot = parseDevCamera(layout.poses.bot);
+    const sky = parseDevCamera(layout.poses.sky);
+
+    expect(bot).not.toBeInstanceOf(Error);
+    if (!(bot instanceof Error)) {
+      expect(bot.position[2]).toBe(13);
+      expect(bot.position[2]).toBeLessThan(30);
+    }
+    expect(sky).not.toBeInstanceOf(Error);
+    if (!(sky instanceof Error)) {
+      expect(sky.position[2]).toBeGreaterThan(30);
+    }
+  });
+
   test('eyes stay above the ground and the liquid pose looks at the nearest point of the block, at least 25 m out', () => {
     const layout = sinkLayout({
       bot: { position: [0, 0, 10], yaw: 0 },

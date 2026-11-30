@@ -4,7 +4,7 @@
 // material holds the very same node objects as before. The reflection hook (T-459, `liquid-reflection.ts`) composes
 // inside it. Types only.
 // spec: docs/modern-rendering/water.md#7-material-hooks-on-the-classic-water-material
-import type { Node } from 'three/webgpu';
+import type { BufferGeometry, Node } from 'three/webgpu';
 
 import type { LiquidReflection } from './liquid-reflection.ts';
 
@@ -34,6 +34,8 @@ export type LiquidHook = {
   ) => Node<'vec4'>;
   /** The emissive output (lava's cracks, acid's glow) the MRT `emissive` attachment and bloom read; unset: none. */
   readonly emissive?: (classic: LiquidClassicNodes) => Node<'vec3'>;
+  /** Optional finer camera-following grid geometry (T-517 Part F, water.md section 6); unset keeps the Classic mesh. */
+  readonly geometry?: BufferGeometry;
   /** The vertex position (scene axes); unset keeps the Classic one. */
   readonly position?: (classic: LiquidClassicNodes) => Node<'vec3'>;
 };
@@ -49,6 +51,8 @@ export type LiquidSurface = {
    */
   readonly bedHeight:
     ((x: number, y: number) => number | undefined) | undefined;
+  /** Mission `DistortGridScale` (spatial scale of the block's surface waves; optional for test fixtures). */
+  readonly distortGridScale?: number;
   /** `FlowAngle` (degrees) and `FlowRate`, live (the inspector moves them). */
   readonly flow: { readonly angle: number; readonly rate: number };
   /** The block's kind. */

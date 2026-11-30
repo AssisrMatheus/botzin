@@ -120,7 +120,7 @@ export const giLevers = defineLevers(
       number: [512, 64, 2048, 32]
     },
     intensity: {
-      cite: 'scale of the probe irradiance (`gi.intensity`, look value, global-illumination.md "Parameters"); live',
+      cite: 'scale of the probe irradiance (`gi.intensity`, look value, global-illumination.md "Parameters"). T-517 Part F: 1 (with `skyFromSh` fixed to exact 1x sky anchor, probes match `low`/`medium` ambient on open ground); live',
       number: [1, 0, 2, 0.05]
     },
     layerBottom: {

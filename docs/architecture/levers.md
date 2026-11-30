@@ -71,24 +71,34 @@ for levers.
   (`HYPOTHESIS`-free but fragile: a `MatchEngine.inspector` getter would replace it).
 - Oracle: `bun run e2e/run.ts --mode levers` (`apps/game/e2e/levers.ts`), Bun tests in `packages/levers/src`.
 
-## Modern look development: tone and grade (2026-11-10)
+## Modern look development: tone and grade (2026-11-10, updated T-517)
 
-Two lever groups try a tone curve and a colour grade on the **Modern** output. Since ADR 0051 (T-457) the `tone`
-group's exposure, saturation and shape are also the values of the shipped Modern curve, which runs whenever the frame is
-lit by the real-time model; `tone.enabled` and `tone.curve` replace it with a comparison curve, and the `grade` group
-adds a LUT, both off by default. Classic (the baked lighting model) never builds them, even with the levers on. Schema: `apps/game/src/render-kit/stack/features/tone-params.ts`; the nodes:
-`apps/game/src/render-kit/stack/features/tone-grade.ts`, loaded by `await import()` behind `DEBUG_BUILD` in the match scene (`scenes/match/`).
+Two lever groups tune the **Modern** output transform and per-map display grade. Since ADR 0051 Amendment 2 (T-517), the
+shipped Modern output runs Khronos PBR Neutral (`neutralToneMapping`) with `tone.exposure` (0.85), `tone.saturation`
+(1.05) and a gentle 0.18-pivoted shadow-anchor `tone.contrast` (1.04), followed in the `display` slot by a bounded
+mission-anchored procedural 32x32x32 LUT per map (`output-transform.ts`). `tone.enabled` and `tone.curve` swap in a
+comparison curve in debug builds (`tone-grade.ts`), and `grade.lut = custom` selects a `.cube` file loaded with
+`match.loadLut`. Classic (the baked lighting model) never builds either stage, even with the levers on. Schema:
+`apps/game/src/render-kit/stack/features/tone-params.ts`; shipped nodes:
+`apps/game/src/render-kit/stack/features/output-transform.ts`; debug comparison & `.cube` loader:
+`apps/game/src/render-kit/stack/features/tone-grade.ts` (loaded by `await import()` behind `DEBUG_BUILD` in
+`scenes/match/world.ts`).
 
-| Lever                                                              | Values                                                                | What it does                                                                                      |
-| ------------------------------------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `tone.enabled`                                                     | boolean                                                               | Replaces the Modern curve with `tone.curve`, inside the `output` stage (a graph rebuild)          |
-| `tone.curve`                                                       | `painterly`, `agx`, `aces`, `neutral`, `reinhard`, `none`             | `painterly` is the Lottes curve shaped like the reference's; the others are three.js r187's; live |
-| `tone.exposure`                                                    | 0.05 to 8                                                             | Scene multiplier before the curve                                                                 |
-| `tone.saturation`                                                  | 0 to 2                                                                | Mix against luminance before the curve                                                            |
-| `tone.contrast`, `tone.shoulder`, `tone.midOut`, `tone.whitePoint` | Lottes shape                                                          | Defaults fitted to the reference curve (mid grey 0.18 shows at about 0.69)                        |
-| `grade.enabled`                                                    | boolean                                                               | Adds a 3D-LUT stage in the `display` slot, after the encode (a graph rebuild)                     |
-| `grade.lut`                                                        | `neutral`, `warm`, `cool`, `sunset`, `teal-orange`, `muted`, `custom` | Procedural 32x32x32 tables, or the one `match.loadLut` loaded; live                               |
-| `grade.strength`                                                   | 0 to 1                                                                | Mix between the ungraded and graded image; live                                                   |
+| Lever                                             | Values                                                    | What it does                                                                                                  |
+| ------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `tone.enabled`                                    | boolean (`false`)                                         | Debug override: replaces shipped Neutral with `tone.curve` inside the `output` stage (a graph rebuild)        |
+| `tone.curve`                                      | `neutral`, `painterly`, `agx`, `aces`, `reinhard`, `none` | `neutral` is Khronos PBR Neutral (shipped, ADR 0051 Amendment 2); `painterly` is the former Lottes fit; live  |
+| `tone.exposure`                                   | 0.05 to 8 (`0.85`)                                        | Base scene multiplier before the curve (scaled per map by `activeLook.exposureBias`)                          |
+| `tone.saturation`                                 | 0 to 2 (`1.05`)                                           | Mix against Rec. 709 luminance before the curve                                                               |
+| `tone.contrast`                                   | 0.5 to 2.5 (`1.04`)                                       | Pre-curve shadow-anchor contrast pivoted about 0.18 linear (also Lottes `a` when comparing `painterly`)       |
+| `tone.shoulder`, `tone.midOut`, `tone.whitePoint` | Lottes shape (`1.48`, `0.43`, `1`)                        | Debug `painterly` comparison shape only                                                                       |
+| `grade.enabled`                                   | boolean (`true`)                                          | Applies the shipped per-map procedural 32x32x32 LUT in the `display` slot (off sets mix strength to 0); live  |
+| `grade.lut`                                       | `map`, `custom` (`map`)                                   | `map` bakes the active map's bounded grade row into one reused `Data3DTexture`; `custom` uses `match.loadLut` |
+| `grade.strength`                                  | 0 to 1 (`1`)                                              | Scales the map row's LUT mix strength (`lut3D` intensity); live                                               |
+| `grade.warmth`, `grade.tint`                      | -0.06 to 0.06 (`0`)                                       | Additive R/B and G white-balance offsets over the map row (clamped within +-0.06); rebakes in place           |
+| `grade.tintScale`                                 | 0 to 2 (`1`)                                              | Scales the map row's shadow and highlight split-tints (each channel clamped within +-0.035); rebakes in place |
+| `grade.saturation`                                | 0.7 to 1.3 (`1`)                                          | Scales the map row's display LUT saturation; rebakes in place                                                 |
+| `grade.contrast`                                  | -0.10 to 0.10 (`0`)                                       | Additive display S-contrast offset over the map row (clamped within +-0.10); rebakes in place                 |
 
 The grade sits after the encode because a LUT is authored on displayed images (a graded screenshot, a `.cube` from
 an editor) and indexes display-referred 0-1 values; it is also where the reference grades
@@ -99,12 +109,12 @@ an editor) and indexes display-referred 0-1 values; it is also where the referen
 await window.botzin.levers.setMany({
   'tone.enabled': true,
   'tone.curve': 'painterly',
-  'tone.exposure': 0.8
+  'tone.exposure': 0.5
 });
 await window.botzin.levers.setMany({
   'grade.enabled': true,
-  'grade.lut': 'sunset',
-  'grade.strength': 0.7
+  'grade.warmth': 0.02,
+  'grade.strength': 0.8
 });
 await window.botzin.match.loadLut('/luts/my-grade.cube'); // any .cube URL; selects `grade.lut = custom`
 ```
@@ -167,7 +177,7 @@ against the drawing buffer) and `staticShare` (0.5, the static emitters' slots a
 a level change); the lights read them each frame
 ([`modern-rendering/lighting-shadows.md`](../modern-rendering/lighting-shadows.md#local-lights-as-built-t-463)). The
 group `emissive` (T-463, bound with `graphics`) holds `gain` (1, the HDR scale of a self-lit texel or an emitting
-particle's colour), `lavaGain` (4, the lava's self-lit mark), and the per-source gains of the weapons' effects `effectGain` (2), `trailGain` (0.6), `smokeGain` (0), `smokeSceneGain` (0.45), `plumeGain` (0.3), the additive sum's `additiveKnee` (0.3), `additiveThreshold` (0.35) and `additiveGain` (1), with the bloom input's soft `knee` (4) (T-463, owner 2026-11-20); `localLights.flashRadius` (6) is the radius of an explosion light with none in its datablock
+particle's colour), `lavaGain` (4, the lava's self-lit mark), and the per-source gains of the weapons' effects `effectGain` (1.2), `trailGain` (0.6), `smokeGain` (0), `smokeSceneGain` (0.45), `plumeGain` (0.3), the additive sum's `additiveCore` (1.5, the white lift where every channel clips), `additiveThreshold` (0.25) and `additiveGain` (2), with the bloom input's soft `knee` (8) (T-463, owner 2026-11-20; retuned T-517); `localLights.flashRadius` (6) is the radius of an explosion light with none in its datablock
 ([`modern-rendering/emissives.md`](../modern-rendering/emissives.md#emissive-pass-as-built-t-463)). The sink adds `sink.projectile`, `sink.explosion`, `sink.weapon`, `sink.explosionPeriod` and `sink.explosionPhase` (its static weapon effects, T-463). The `lights` feature
 scene adds `lightsScene.explode`, `lightsScene.explosionPhase` and `lightsScene.projectileSpeed`. T-463 adds the
 `frame.view` views `emissive` (the scene pass's emissive attachment), `localLights` (the light buffer) and

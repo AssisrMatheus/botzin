@@ -11,16 +11,13 @@
 // encoded colour (`particle-layer.ts`, `encodedAdditive` = 1).
 //
 // Modern (T-463, emissives.md "Weapons' projectiles and explosions"): the sum is the particles' bloom input as well
-// (`bloomInput`: its linear light over a threshold, no second target), and the composite may compress the sum's
-// luminance before it is added (`additiveKnee`, hue-preserving), so stacked fire keeps its orange body instead of
-// clipping per channel to white. At 0 (every Classic mix) the composite is the original's `min(1, d + S)` exactly.
+// (`bloomInput`: the white core's linear light over a threshold, no second target), and the composite adds the light
+// the original's clip gives the particles to the unclamped linear HDR scene, with a small white lift at the core
+// (`additive-composite.ts`, T-517 Part G). Classic (every Classic mix) composites the original's `min(1, d + S)`.
 import {
-  float,
-  luminance,
   max,
-  mix,
+  min,
   pass,
-  select,
   smoothstep,
   sRGBTransferEOTF,
   sRGBTransferOETF,
@@ -37,10 +34,38 @@ import {
   Vector2
 } from 'three/webgpu';
 
+import {
+  type CompositeOps,
+  modernAdditiveComposite
+} from './additive-composite.ts';
 import { emissionTuningNodes } from './emissive/emissive-output.ts';
 
 /** The camera layer the additive particle layers draw on while the accumulation is on (the scene pass sees layer 0). */
 export const ADDITIVE_LAYER = 7;
+
+/** The composite's operations as TSL nodes (the shader side of `modernAdditiveComposite`). */
+const TSL_OPS: CompositeOps<Node<'vec3'>, Node<'float'>> = {
+  /** Per-channel sum. */
+  add: (a, b) => a.add(b),
+  /** Clamps each channel to `[0, 1]`. */
+  clamp01: (a) => a.clamp(0, 1),
+  /** The sRGB decode per channel. */
+  decode: (a) => sRGBTransferEOTF(a) as Node<'vec3'>,
+  /** The sRGB encode per channel. */
+  encode: (a) => sRGBTransferOETF(a) as Node<'vec3'>,
+  /** Per-channel minimum with 1. */
+  min1: (a) => a.min(1),
+  /** The smallest channel. */
+  minChannel: (a) => min(a.x, min(a.y, a.z)),
+  /** A product of scalars. */
+  scale: (a, b) => a.mul(b),
+  /** Hermite step between two edges. */
+  smoothstep: (low, high, x) => smoothstep(low, high, x),
+  /** A triple of one value. */
+  splat: (a) => vec3(a),
+  /** Per-channel difference. */
+  sub: (a, b) => a.sub(b)
+};
 
 /** Creates the additive particles' pass and composite; the caller owns and disposes it. */
 export const createAdditivePass = ({
@@ -132,57 +157,53 @@ export const createAdditivePass = ({
   let disposed = false;
   const tuning = emissionTuningNodes();
 
-  /**
-   * The Modern knee of the encoded sum (T-463): below `knee` the sum is unchanged; above, its luminance rolls off towards
-   * 1 and its chroma is kept (the colour is scaled, not clipped per channel); a very dense core turns towards white over
-   * 4 to 16 knees, as an overexposed fire core does. `knee` 0 returns the sum as it is.
-   */
-  const kneed = (encodedSum: Node<'vec3'>): Node<'vec3'> => {
-    const knee = tuning.additiveKnee;
-    const lum = luminance(encodedSum);
-    const over = max(lum.sub(knee), 0);
-    const room = float(1).sub(knee).max(1e-3);
-    const rolled = knee.add(
-      room.mul(float(1).sub(over.div(room).negate().exp()))
-    );
-    const scaled = encodedSum.mul(rolled.div(lum.max(1e-4)));
-    const core = smoothstep(knee.mul(8), knee.mul(32), lum).mul(0.35);
-    const kneedSum = mix(scaled, vec3(rolled), core);
-
-    return select(
-      knee.greaterThan(0).and(lum.greaterThan(knee)),
-      kneedSum,
-      encodedSum
-    );
-  };
-
   return {
     /**
-     * The particles' bloom input (T-463): the linear light of the kneed sum over `emissive.additiveThreshold`, times
-     * `emissive.additiveGain`; read by bloom beside the scene pass's `emissive` attachment. No second target.
+     * The particles' bloom input (T-463, T-517 Part G): the linear light of the clipped sum (`min(1, S)`, the original's
+     * per-channel clip) weighted by how white it is (its smallest channel from 0.6 to 1), over
+     * `emissive.additiveThreshold`, times `emissive.additiveGain`. Only the white-hot core glows, tightly; a coloured
+     * skirt (the blue bolt trail, an orange fire edge) adds none, so a dense stack cannot tint the frame. No second
+     * target.
      */
     // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
     bloomInput: (): Node<'vec4'> => {
-      const light = sRGBTransferEOTF(kneed(sum.rgb).min(1)) as Node<'vec3'>;
+      const clipped = sum.rgb.min(1);
+      const whiteness = smoothstep(
+        0.6,
+        1,
+        min(clipped.x, min(clipped.y, clipped.z))
+      );
+      const light = (sRGBTransferEOTF(clipped) as Node<'vec3'>).mul(whiteness);
       const over = max(light.sub(tuning.additiveThreshold), 0).mul(
         tuning.additiveGain
       );
 
       return vec4(over, 1);
     },
-    /** The scene colour with the particles' encoded sum added as the original's framebuffer adds it. */
-    composite: (previous: Node) => {
+    /**
+     * Composites the particles' additive sum onto the scene colour. Baked (Classic) keeps the original's exact 8-bit
+     * encoded add `L(min(1, E(scene) + S))` (ADR 0022). Real-time (Modern) adds the light that clip gives the particles
+     * to the unclamped linear HDR scene, with a small white lift where every channel clips
+     * (`modernAdditiveComposite`, T-517 Part G, ADR 0051 Amendment 2).
+     */
+    composite: (previous: Node, realtime = false) => {
       const scene = previous as Node<'vec4'>;
-      const encoded = sRGBTransferOETF(scene.rgb.clamp(0, 1)) as Node<'vec3'>;
 
-      const total = encoded.add(kneed(sum.rgb));
-      // Modern: past 1 the colour is scaled down by its largest channel, so the hue survives; Classic clips per channel.
-      const capped = select(
-        tuning.additiveKnee.greaterThan(0),
-        total.div(max(total.x, max(total.y, total.z)).max(1)),
-        total.min(1)
-      );
-      const added = sRGBTransferEOTF(capped) as Node<'vec3'>;
+      if (realtime) {
+        const lit = modernAdditiveComposite(
+          TSL_OPS,
+          scene.rgb,
+          sum.rgb,
+          tuning.additiveCore
+        );
+
+        return vec4(lit, scene.a) as Node;
+      }
+
+      const encoded = sRGBTransferOETF(scene.rgb.clamp(0, 1)) as Node<'vec3'>;
+      const added = sRGBTransferEOTF(
+        encoded.add(sum.rgb).min(1)
+      ) as Node<'vec3'>;
 
       return vec4(added, scene.a) as Node;
     },

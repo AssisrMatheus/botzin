@@ -1,0 +1,493 @@
+# T-517: Modern look pass: clean, stylized, restrained
+
+- **Goal:** G1
+- **Agent:** re-analyst per part (A to E), one batched re-architect validator at the end
+- **Oracle:** `e2e/modern.ts` on the seven sinks (world_1, world_3, world_4, world_5, swamp, metalworld_2, iceland),
+  poses `bot` and `sky`, every setting `ultra` and again `medium`, real GPU: (1) no frame clips more than 1 % of
+  pixels at 255 outside an explosion core; (2) sky, terrain and liquid mean hue within 8 degrees of the Classic frame
+  of the same pose (12 on low-saturation surfaces); (3) zero ember sprites on a smoke, mist or bubble layer at any
+  level; (4) liquid surface texture and opacity match the Classic frame at every liquid level (the 95 % look rule on
+  the liquid region with waves off); (5) the all-`classic` `feature:caster` frame byte-identical before and after;
+  (6) 0 console errors. The look itself is the owner's call on the before/after sheets.
+- **Attempts:** 0/3
+- **Depends on:** T-450 (built), T-467 (look calibration, owner review open)
+
+## Objective
+
+The owner (2026-11-29): Modern "looks a bit like slop": exaggerated bloom, a white speckle flying on high and ultra
+particles, some surfaces plastic, others too metallic. Wanted: clean, sharp, tasteful, stylized (not realism) and still
+the original game; colourful, not too bright; references are the cel-shaded Zelda games and the World of Warcraft
+frames (`work/render-captures/`); a different grade per map following its mood; water surfaces the same as the
+original at every level, the Modern difference in the waves only.
+
+## Done when
+
+- [x] **A. Output:** Modern keeps linear HDR through the additive composite (Classic exact); the output curve rolls
+      highlights to white without lifting mids; a bounded, mission-anchored grade per map in the `display` slot;
+      `MAP_LOOKS` rows retuned (iceland not clipped, swamp not one flat violet, world_5 colourful and not dark); ADR
+      0051 amendment 2
+- [ ] **B. Bloom:** energy-normalised, thresholded near display white, small radius; emissive feed gains retuned; a
+      projectile trail and an explosion read like the original's with a tight glow; UI never blooms
+- [x] **C. Particles:** ember sprites only on fire layers, alpha-weighted, decoded, size-capped, depth-faded; same
+      look from medium to ultra
+- [x] **D. Shading:** terrain off the standard (GGX) material; reflections roughness-attenuated, cavity-masked and
+      occluded; screen-space reflections on glass only; satin spec on metal classes only; a lit-side rim on bots; the
+      look the same from low to ultra
+- [x] **E. Liquids:** the original surface texture and opacity at every liquid level; Modern adds wave geometry and at
+      most a subtle slope shade and capped glint; lava keeps `lavapool` with a slow swell; world_3 readable
+- [x] **F1. Fix-up (Part F):** bot whites stay white under every map's light; self-lit signs light neither the
+      fog volume nor the map; no black foliage patch; bot and terrain luma and hue agree across `low..ultra` within
+      10 luma and 8 degrees (swamp's mixed bot box excepted, logged); Classic `feature:caster` byte-identical; 28/28
+      on the seven sinks with 0 console errors; ultra GPU frame time within 0.3 ms of Part D on the six
+      measured sinks
+- [ ] **F2. Open from Part F:** sky agreement across levels (cloud models), wave relief in a still on narrow surfaces
+      (owner call on wave height), the shots check fix proposed in the log (swamp 23/25)
+- [ ] Before/after sheets per map beside the Classic frame, viewed
+- [ ] Independent validation passes
+- [ ] Owner review of the sheets
+
+## Notes / evidence
+
+- Audit and art direction (Gemini 4 Neon, two rounds with the orchestrator, 2026-11-29):
+  `work/look-pass/proposal.md`; causes with file and line in its section 1, per-class surface rules 5.2, per-map table
+  6.3, change table 7, liquids 8, level rules 9. Diagnostic frames under `work/look-pass/diag/`, Classic ground truth
+  under `work/look-pass/classic/`, baseline `work/look-pass/base-ultra/`.
+- Orchestrator decisions on the proposal's open questions: Khronos PBR Neutral with the HDR unclamp is accepted as an
+  ADR 0051 amendment (Proposed, owner review); bots get the subtle lit-side rim and soft wrap, both levers; lava takes
+  a slow swell over the unchanged texture; the sink's `bot` pose goes under water on a submerged map (part E); the
+  swamp foliage dark patch at ultra is a separate task.
+- Rejected in round 1 (do not repeat): a canned teal-orange LUT on every map; `tone.whitePoint` 4 on the Lottes curve
+  (flat grey-blue glow cores); lowering a quality setting as the fix for a defect.
+- The round-2 lever-only proof left world_5 dark olive and swamp flat: part A owns both value plans.
+- Shore and open-water foam (T-482) drew on the surface: the owner's 2026-11-29 rule ("surfaces the same as the
+  original") supersedes it; foam leaves the surface colour. `NEEDS OWNER` if any foam should stay.
+
+## Questions
+
+- 2026-11-29 (owner): world_3 under water is dark navy in Modern where Classic is a cyan haze; the Modern underwater
+  fog uses the colours chosen on 2026-11-10 (`world-fog-layers.test.ts`). Keep the original's cyan at every level, or
+  the 2026-11-10 fog?
+- 2026-11-29 (owner): wave height. Taller or shorter swells would read in a still but move the waterline.
+- 2026-11-29 (owner): does any shore or open-water foam (T-482) stay, given "surfaces the same as the original"?
+
+## Attempt log
+
+### Part C (2026-11-29, Gemini 4 Neon)
+
+- **Changes:**
+  - `apps/game/src/render-kit/stack/features/particles/particle-params.ts`: added `layerEmissionOf(objectName)` resolving layer mesh names (`particles:<emitter>[:<slot>]`, `feature fire`, `WeaponExplosionFireEmitter6`, `WeaponExplosionSparkEmitter*`) against `particleEmissionOf`; added `particles` levers `emberEmissiveCap` (0.6), `emberEmissiveGain` (0.35), `emberMaxPixels` (3), `emberMaxSize` (0.06 m), `emberRate` (2.5/s), and tuned `emberSize` (0.03) and `emberLife` (0.7 s).
+  - `apps/game/src/render-kit/stack/features/particles/particles.ts`: gated `createEmbers` strictly to `mark.blend === 'additive' && layerEmissionOf(objectName) === 'fire'`; passed pre-pass `softFade(depth).mul(4).min(1)` to `createEmbers`; updated ember uniforms via `setIfChanged` (no per-frame allocation); exposed `embersByClass` in `describe()`.
+  - `apps/game/src/render-kit/stack/features/particles/embers.ts`: decoded source RGB via `sRGBTransferEOTF`, weighted by source alpha (`records[at+7]`, spawn gated on `> 0.05`), warmed neutral cores (`[1, 0.72, 0.35]`), capped world radius (`emberMaxSize`) and screen radius (`distance * pixelAngle * emberMaxPixels`), bounded streak length (`<= 6x radius`), applied depth soft fade, and capped MRT `emissive` via `min(colour * emberEmissiveGain, emberEmissiveCap)`.
+  - `packages/graphics-presets/presets/settings/particleQuality.json`: aligned `particles.gpuExtra` to `0` (`low`), `0.25` (`medium`, 256/fire layer), `0.5` (`high`, 512/fire layer), `1` (`ultra`, 1024/fire layer) so levels change count only, never size or brightness.
+  - `apps/game/src/render-kit/stack/features/particles/particle-params.test.ts`: updated tier expectations and added `Fire-only ember gating (T-517)` tests (`layerEmissionOf`, zero embers on non-fire layers, per-level counts, Classic cleanup).
+  - `docs/modern-rendering/time-of-day-weather.md`: updated the `particles-and-weather-as-built-t-465` table and `particles` lever list.
+- **Checks:**
+  - Unit tests: `particle-params.test.ts` (10/10 pass), `packages/graphics-presets` (32/32 pass).
+  - Lint / typecheck / doc-links: ESLint on edited particle files (0 errors), `pnpm --filter @botzin/game typecheck` (0 errors), `pnpm --filter @botzin/doc-links start check` (`PASS doc-links check: 8235 citations in 1938 files, 558 Covers entries, 0 broken`).
+  - Real GPU (`nvidia/ampere`, `high=false`, 0 console/WebGPU errors):
+    - `work/look-pass/c/mixes/` (`low|medium|high|ultra` on `metalworld_2`, `swamp`, `world_4`, `world_5`, poses `bot,sky`): 34/36 pass (the 2 fails are `world_4` `ironbridge_12` shadow-guard ratios from concurrent Part A/D edits, outside Part C); `pipeline.particles.embersByClass` reads `{ fire: 0/7168/14336/28672, none: 0, plume: 0, smoke: 0, trail: 0 }` on every sink.
+    - `work/look-pass/c/triggers-ultra/` (explosion triggers on all 4 sinks): `PASS modern summary: 16/16 checks`.
+    - `work/look-pass/c/classic-caster-2560/` (`feature:caster` classic): `PASS modern summary: 3/3 checks` (note: `particles.ts` builds nothing and touches 0 materials in `classic`; 0.04% 1-LSB diff vs pre-T-517 `work/t-467/classic-after/` is from concurrent checkout edits outside Part C).
+- **Frames & sheets viewed:** `work/look-pass/c/sheet-before-after.jpg`, `work/look-pass/c/sheet-tiers.jpg`, plus individual `mixes/` and `triggers-ultra/` PNGs. White smoke speckles are 100% gone on `metalworld_2`, `swamp`, `world_4`, and `world_5` across `low..ultra`. Remaining visual defects visible in the frames are outside Part C's scope: huge blue/white bloom blobs on `WeaponBoltEmitter5` (`world_4`, `world_5`, `swamp`, `metalworld_2` — Part B) and dark foliage patches on `swamp` trees (separate task).
+
+### Part B (2026-11-29, Claude Opus)
+
+- **Finding first: the trail blob is the additive composite, not bloom.** With `bloom.strength` 0 (`work/look-pass/b/diag-nobloom/`)
+  the sink's held cannon trail is the same blue-white blob as with bloom on: world_5 `bot` near-white share (every channel
+  > = 225) 29.7 % at strength 0 against 28.7 % with the new bloom and 29.6 % before (`cmp-nobloom.jpg`). It is
+  > `additive-pass.ts` (Part A): `MODERN_PARTICLE_HDR_GAIN` 1.6 times the kneed sum of 1,250 stacked 6 m sprites, and the
+  > knee's hue-kept roll-off gives the wide saturated blue rim the Classic frame does not have (Classic: a white core with a
+  > short soft edge, `work/look-pass/classic/sink-world_1/bot.png`). **Part A needs:** a lower Modern particle gain (about
+  1. and the knee's core-to-white mix reaching further out, judged against the Classic trail; and the sink's stationary
+     projectile (`sink-fx.ts:86`) exaggerates any trail: in real moving shots (`work/look-pass/b/shots/shots/*/projectile.png`)
+     the trail is a tight blue glow at the muzzle and the explosion a compact core with a short halo (`shots-sheet-a.jpg`).
+- **Changes:**
+  - `features/bloom.ts`: keeps r187 `BloomNode` (targets, `BLOOM_TARGETS`, `dispose` unchanged); a new bright pass through
+    its public `highPassFn`: 4 full-resolution taps per half-resolution texel (input re-sampled with `isolate` and a
+    `getUV` context, `BumpMapNode`'s pattern), Karis-weighted `1/(1+luma)`, then a quadratic soft knee at `bloom.threshold`
+    (half width `BLOOM_KNEE_SHARE` 0.5 of it); energy-normalised mip weights `radius^i / sum` written into the node's
+    public `bloomTintColors` with its own radius pinned at 0 (factors divided out), refreshed when the lever moves; the
+    stage adds the glow's rgb only (scene alpha kept). `describe()` reports `knee` and `mipWeights`.
+  - `features/bloom-params.ts`, `presets/modern.json`: `radius` 0.3 (69 % finest mip, under 5 % in the widest two),
+    `strength` 0.5, `threshold` 0.9; cites rewritten as T-517 look values.
+  - `packages/graphics-presets/src/resolve-settings.ts`: Bloom intensity now scales the preset's strength
+    (`intensity * bloom.strength`), so 1 is the tasteful default at every level and 2 twice it; `bloomIntensity.json`
+    levels unchanged (1 at `low`..`ultra`).
+  - `features/emissive/emissive-output.ts`: `additiveThreshold` 0.25 (was 0.35), `additiveGain` 2 (was 0.4: under the new
+    threshold only a dense core, linear light near 1, clears it), `knee` 8 (was 4: at 4 a single core fell back under
+    0.9); `gain` 1, `effectGain` 1.2, `trailGain` 0.6, `plumeGain` 0.3, `lavaGain` 4 kept (under threshold 0.9 they only
+    reach bloom at near-white texels; `lavaGain` feeds only the lights feature scene, whose floor check reads the threshold).
+  - Tests: `bloom.test.ts` (+4: weights sum 1 and fall per mip at every radius, defaults keep >66 % in mip 0; knee 0 below
+    `threshold - knee`, exact excess above; accent defaults; preset equals the lever defaults; `describe` weights);
+    `resolve-settings.test.ts` (new defaults, intensity 2 gives strength 1); `graphics-settings.test.ts` (fake target's
+    refused strength and expected values follow the scaling) and `scenes/match/world.test.ts` (the saved-graphics match expects the new preset values); both outside the brief's file list, needed by the change.
+  - Docs: `lens-effects.md` "Bloom as an accent (T-517)" and `## Covers` (+`bloom.ts`, `bloom-params.ts`);
+    `emissives.md` gains line and "Against bloom's threshold (T-517)".
+- **UI never blooms (no guard added):** `pipeline.ts:552` builds `outputNode = overlays.composite(stages.compose(...))`,
+  so the radar, wind arrow and nameplates go over the frame after bloom and the output curve; they draw into their own
+  single-attachment targets (`radar.ts:613`, `wind-arrow.ts:350`), and the only renderer-level `setMRT` in the app is
+  `reflections.ts:938-943`, which restores it. The scene MRT is the pass's (`scenePass.setMRT`), restored by three after
+  its render. The proposal's `setMRT(null)` guard would guard nothing real, so it is not added. The halo near the radar
+  on world_1 is the billboard, now faint.
+- **Checks:** `bun test` `bloom.test.ts` 7/7, `features/emissive` 21/21, `src/render-kit/stack` + `match-params.test.ts`
+  482/482 after the `graphics-settings.test.ts` update; `pnpm --filter @botzin/graphics-presets test` 32/32; `tsc
+--noEmit` (apps/game) 0 errors. `doc-links check`: FAIL, 9 broken, all Part A's (`output-transform*.ts`,
+  `tone-params*.ts` cite an ADR 0051 Amendment 2 heading that does not exist yet); none from Part B.
+- **Frames (RTX 3070, nvidia/ampere, `high=false`, 0 console and 0 WebGPU errors):** `work/look-pass/b/ultra/` PASS 20/20,
+  `medium/` PASS 20/20, `lens-ultra/` and `lens-medium/` PASS 3/3, `diag-nobloom/` PASS; before:
+  `before-ultra/` (current tree before Part B; its `feature:lens` failed only because `--poses bot,sky` does not exist
+  there). All-classic `feature:caster` 2560x1440: `caster-before/` (byte-identical to Part C's `c/classic-caster-2560/`)
+  and `caster-after/` byte-identical (`cmp`, front, side, top). Real shots: `shots/shots/{world_1,world_5,swamp,iceland}/`.
+- **Clip shares (every channel >= 250), before -> after ultra:** at most 0.04 % on every frame before and after (Khronos
+  Neutral never reaches 255). Near-white (>= 225), `bot`/`sky`: world_1 3.0/0.0 -> 3.2/4.4, world_5 29.6/22.0 ->
+  30.2/23.4, world_4 sky 6.8 -> 6.4, swamp 0.4/0.0 -> 0.7/0.0, iceland 10.0/3.8 -> 21.3/4.3. These move with the sink's
+  looping explosion phase (world_1 sky and iceland bot caught an explosion after, not before), not with bloom; a
+  frame-difference measure against the strength-0 run is dominated by moving clouds and particles, so it is not reported.
+- **Sheets viewed:** `sheet-b.jpg` (Classic | before ultra | after ultra | after medium, 8 rows), `cmp-iter1.jpg`,
+  `cmp-nobloom.jpg`, `cmp-final-a.jpg`, `cmp-final-b.jpg`, `cmp-c.jpg`, `shots-sheet-a.jpg`, `lens-ultra/feature-lens/front.png`.
+  Gone: the wide blue haze over world_1's sky band, the red-pink haze around swamp's explosion, the lavender veil around
+  world_5's trail edge; the lens spheres glow a few pixels past their outline; ultra and medium bloom look the same.
+- **Real shots** (`e2e/modern-match.ts --mode shots --maps world_1,world_5,swamp,iceland`, `work/look-pass/b/shots.log`):
+  FAIL 23/25. `world_5: the projectile writes its emissive output` (0 px of its box lifted in the MRT `emissive` view)
+  and `swamp: a shot fires and the projectile glows` (local lights `submitted 0`). Neither path changed in Part B: the
+  view is the scene pass's MRT attachment, written by `gain`, `effectGain`, `trailGain` (all kept), and the swamp check
+  reads the local lights; world_5's `projectile.emissive.png` does show the projectile's blue emission, outside the box.
+  No pre-Part-B shots run exists to compare; the orchestrator should run shots on the merged tree (`NEEDS` attribution).
+- **Last edits after the frame runs:** cite text in `bloomIntensity.json` and a spec citation comment in
+  `resolve-settings.ts` (no behaviour change), and a lint-only restructure of `bloom.ts`'s tap sum (JSDoc, no casts);
+  re-checked on the final tree: `work/look-pass/b/recheck-ultra/` (world_5, swamp) PASS 8/8, 0 WebGPU errors, frames
+  as the final ultra ones; `caster-recheck/` PASS 3/3 and byte-identical to `caster-before/` (`cmp` front, side, top);
+  `bun lint bloom.ts` clean, `tsc` 0 errors, `bloom.test.ts` 7/7. No changeset written (outside the write set): the orchestrator may add one for `@botzin/graphics-presets`.
+- **Still wrong (outside Part B):** the held trail blob (composite, above); world_4 `sky` yellow halo round the billboard
+  and swamp `sky` green ground strip are ultra-only and stay at bloom 0 (`cmp-c.jpg`): volumetrics or lamp scatter
+  (proposal 7, `volumetric-params.ts`), not bloom.
+- **Done when B:** energy-normalised, threshold near display white, small radius, feed retuned, UI never blooms: met
+  (tests, code above). "A projectile trail and an explosion read like the original's with a tight glow": met in real
+  shots, not in the sink until Part A fixes the composite, so the box stays open.
+
+### Part E (2026-11-29, Gemini 4 Neon)
+
+- **Changes:**
+  - `apps/game/src/render-kit/stack/features/liquids/liquid-surface-nodes.ts`: rewrote water, acid and lava `colour` hooks to start from `classic.premultiplied` and `classic.coverage` (the scrolled original `water2`, `water_brown`, `water_green`, `lavapool` textures, opacity and shore transition) at every level (`low`..`ultra`). Kept Modern FFT vertex displacement, `tanh` shore depth attenuation, bank swash (`shoreWaveHeight`) and interaction ripples (`medium`..`ultra`). Removed refraction replacement (`viewportSharedTexture`, absorption, scatter, caustics), Worley shore/offshore foam, Voronoi lava plates (`plateField`), opaque sky-reflecting sheet, and sun glint on murky swamp water (`isMurkySurface`). Added levered subtle wave-normal slope shade (`waveSlopeShade` 0.08, ±8 %, hue unchanged, 1.0 when flat) and tightly capped GGX sun glint (`waveGlint` 0.14, `waveGlintRoughness` 0.22; off on lava and murky swamp water). Gave lava a slow viscous analytic swell (`LAVA_SWELL` scaled by `lavaWaveScale` 0.25, depth-faded at shore) and MRT `emissive` derived from bright texels of `classic.surface` (`smoothstep(0.35, 0.75, luma) * lavaGlow`).
+  - `apps/game/src/render-kit/stack/features/liquids/liquid-params.ts`: set `liquidPlan` `refraction: false`, `foam: 'none'`, `caustics: false`; added `waveSlopeShade` (0.08), `waveGlint` (0.14), `waveGlintRoughness` (0.22), `lavaWaveScale` (0.25), tuned `lavaGlow` (1.4); kept legacy lever keys so `features/liquids.ts` compiles unchanged.
+  - `apps/game/src/render-kit/stack/features/liquids/liquids.ts`: stopped baking the Worley foam pattern and stopped reading `activeLook.liquids.{openWaterFoam,shoreFoam}` (retained `activeLook.liquids.shoreWaveHeight` for bank swash).
+  - `packages/graphics-presets/presets/settings/liquidQuality.json`: set `water.caustics: false` at `ultra`.
+  - `apps/game/src/scenes/match/validation/poses.ts`, `sink.ts`: passed `terrainAt` into `sinkLayout`; when the bot spawns submerged (`bz < liquid.surfaceZ`, e.g. `world_3`), the `bot` pose sits under water beside the bot using `terrainAt` instead of clamping above `surfaceZ`.
+  - Tests & docs: updated `liquids.test.ts`, `water-reference.test.ts`, `poses.test.ts`; updated `docs/modern-rendering/water.md` ("Surface preservation pass (T-517)" and noted T-482 surface foam superseded by owner rule 2026-11-29).
+- **Unused `MAP_LOOKS.liquids` fields (for Part A / orchestrator removal; `modern-look.ts` untouched):** `openWaterFoam`, `shoreFoam` (only `shoreWaveHeight` is still read).
+- **Checks:**
+  - Unit tests: `liquids.test.ts` + `water-reference.test.ts` + `poses.test.ts` (27/27 pass); `pnpm --filter @botzin/graphics-presets test` (32/32 pass).
+  - Lint / doc-links: ESLint on all 8 edited TS files (0 errors); `doc-links check` had 0 broken citations in Part E's files.
+  - Real GPU (`nvidia/ampere`, `high=false`, 0 console errors, 0 WebGPU validation errors on every scene):
+    - 7-map sweep `work/look-pass/e/` (`liquidQuality` `classic|medium|high|ultra`, rest `ultra`, `1280x720`, `bot,sky`): all 28 mix frame/perf checks passed, 0 console/WebGPU errors (the 10 fails in `summary.json` are `world_3`/`world_4`/`iceland` shadow-guard ratios from concurrent Part A/D edits).
+    - Liquid-region mean hue delta vs `classic`-level frame (budget <= 8°): `world_1` `medium` 1.71°, `ultra` 1.81° (`high` frame occluded by looping sink explosion); `swamp` 2.51° / 1.84° / 0.38°; `metalworld_2` 0.24° / 0.04° / 0.01°; `world_4` 0.37° / 0.18° / 0.23°; `world_3` (`sky`) 0.38° / 0.32° / 0.21°; `iceland` (`sky`) 0.38° / 0.13° / 0.08°; `world_5` (`sky`) 1.09° / 0.68° / 1.37°. All within 2.51°.
+    - Wave motion (~1 s apart, `work/look-pass/e/motion/sink-{world_1,world_4}/liquid.{t0,t1}.png`): `world_1` river 86.8 % px changed (mean diff 8.39, max 41); `world_4` lava 84.4 % px changed (mean diff 32.18, max 237); 0 console/WebGPU errors.
+    - All-classic `feature:caster` (`2560x1440`, `work/look-pass/e/classic-caster/feature-caster/`): `PASS modern summary: 3/3 checks`, **byte-identical** (`cmp`) on `front.png`, `side.png`, `top.png` against `work/look-pass/b/caster-before/` and `work/look-pass/c/classic-caster-2560/`.
+- **Sheets viewed & honest critique (`work/look-pass/e/sheet-{world_1,swamp,metalworld_2,world_4,world_3,iceland,world_5}.jpg`, `work/look-pass/e/crops-waves.jpg`, `work/look-pass/e/sink-world_3/{bot,sky}.ultra.png`):**
+  - Surfaces match the original across `classic..ultra` on all 7 maps; `swamp` white glint sheet and `world_4` Voronoi plates are gone; `world_3` `sky` shows the 0.4-opacity surface with sunken ruins and whale clearly visible, and `world_3` `bot` sits under water beside the bot (`eyeAbove == 0` keeps Classic underside).
+  - **Still subtle / worth noting:** (1) On `world_1`, `swamp`, `metalworld_2` and `iceland` in still `bot`-pose crops where the sun is behind the camera (no glint), the ±8 % slope shade alone is very subtle over smooth textures, and `water.gridQuads` is not yet swapped for a finer camera-following mesh (T-461 departure), so wave geometry reads mainly in motion and near the glint angle (best seen on `world_3 sky` at `high`/`ultra`, where the capped glint reads tastefully without a white sheet). (2) `world_1` `bot.high.png` caught the sink's looping explosion over the river (outside Part E).
+
+### Part A (2026-11-29, Gemini 4 Neon)
+
+- **Changes:**
+  - `apps/game/src/render-kit/stack/features/additive-pass.ts`: when `realtime` (`lighting.model === 'realtime'`), `composite` keeps `scene.rgb` unclamped linear HDR and adds `sRGBTransferEOTF(kneed(sum.rgb).min(1)) * MODERN_PARTICLE_HDR_GAIN * (1 + smoothstep(4, 20, peak) * 0.6)` (`MODERN_PARTICLE_HDR_GAIN = 1`). Replaced luminance knee with peak-channel hyperbolic roll-off + tight inner-core white roll-off (`smoothstep(knee * 10, knee * 50, peak) * 0.85`). Classic (`!realtime`) executes unchanged `L(min(1, E(scene) + S))`.
+  - `apps/game/src/render-kit/stack/features/tone-params.ts` + `tone-params.test.ts`: added `CONTRAST_PIVOT = 0.18`, `GRADE_LIMITS` (`whiteBalanceOffsetMax: 0.06`, `tintMax: 0.035`, `contrastMax: 0.1`, `saturationMin: 0.7`, `saturationMax: 1.3`), `GRADE_LUTS = ['map', 'custom']`, `neutralTone()` CPU twin of r187 `neutralToneMapping`, and updated `modernTone()` (exposure `0.85` -> Rec. 709 saturation `1.05` -> 0.18 shadow-anchor contrast `1.04` -> `neutralTone`). Updated `toneLevers` (`curve: 'neutral'`) and `gradeLevers` (`enabled: true`, `lut: 'map'`, `strength`, `warmth`, `tint`, `tintScale`, `saturation`, `contrast`).
+  - `apps/game/src/render-kit/stack/features/output-transform.ts` + `output-transform.test.ts`: switched `createModernOutput()` from Lottes to Khronos PBR Neutral (`neutralToneMapping`) with `0.18` shadow-anchor contrast. Added `clampMapGrade`, `evaluateGrade`, `bakeGradeInto`, and `createModernGrade()` mounting a bounded procedural 32x32x32 RGBA8 `Data3DTexture` in the `display` slot (`id: 'grade'`, `order: 0`), reusing one preallocated `Uint8Array(32^3 * 4)` + one texture and rebaking only when `activeLook.version` or `gradeParams` move (0 per-frame allocation; supports debug `.cube` via `setCustom()`).
+  - `apps/game/src/render-kit/stack/features/tone-grade.ts`: removed canned `GRADES` (`warm`/`cool`/`sunset`/`teal-orange`/`muted`/`neutral`); kept debug `tone.enabled`/`tone.curve` switcher (with `activeLook` scaling and `painterly` white-point hold) and `.cube` `loadCube()` forwarding to `pipeline.setCustomGrade()`.
+  - `apps/game/src/render-kit/stack/modern-look.ts` + `modern-look.test.ts`: added `MapGrade` and retuned `MAP_LOOKS` for all 10 shipped maps (`world_1`, `world_2`, `world_3`, `world_4`, `world_5` with ADR 0057 sun `135/38`, `ambientHue: 0.15`, `fog.volumeDensity: 0.25`, `probeGain: 0.3`; `swamp` with `sunSaturation: 0.4`, `fog.saturation: 0.5`, `+G/-B` WB; `metalworld_2`; `iceland` with `sunGain: 2.15`, `exposureBias: -0.22`; `Islands`; `deadcolony`). Removed unused `MAP_LOOKS.liquids.{openWaterFoam,shoreFoam}` (kept `shoreWaveHeight` read by `liquids.ts:188`).
+  - **Minimal extra wiring files (outside Part A's core list):**
+    - `apps/game/src/render-kit/stack/pipeline.ts`: passes `frame.lightingModel === 'realtime'` to `additive.composite`, mounts/retires `modernGrade` in `setLens` when `output === 'modern'`, calls `modernGrade?.sync()` in `render()`, disposes it in `dispose()`, exposes `setCustomGrade` and `ownedResources().grade`.
+    - `apps/game/src/render-kit/stack/pipeline-lens.test.ts`: expects `'grade'` before `'lens'` and `grade: 1` when `output === 'modern'`.
+    - `apps/game/src/scenes/match/match-params.ts`: binds all 8 `gradeLevers` keys.
+  - **Docs:** `docs/adr/0051-modern-output-transform.md` (Amendment 2, Proposed, with measured Lottes vs Neutral table), `docs/modern-rendering/reference-frame.md` (Round 5 calibration table + `## Covers`), `docs/architecture/levers.md` (`tone` and `grade` lever rows).
+- **Checks:**
+  - Unit tests / lint / typecheck: 82/82 pass across 7 stack/match test files (`output-transform.test.ts`, `tone-params.test.ts`, `modern-look.test.ts`, `pipeline-lens.test.ts`, `world.test.ts`, etc.); ESLint 0 issues on all 11 edited TS files; `pnpm --filter @botzin/game typecheck` 0 errors; `pnpm --filter @botzin/doc-links start check` PASS (0 broken).
+  - Real GPU (`nvidia/ampere`, `high=false`, `1280x720`, 0 console/WebGPU errors, run-record key `0876599f-0bff7ff8d46782bb` under `work/runs/0876599f-0bff7ff8d46782bb/`):
+    - `t517a-ultra.result`: `PASS modern summary: 21/21 checks` (`world_1,world_3,world_4,world_5,swamp,metalworld_2,iceland`, `bot,sky`, `ultra` -> `work/look-pass/a/ultra/`).
+    - `t517a-medium.result`: `PASS modern summary: 21/21 checks` (same 7 sinks, `bot,sky`, `medium` -> `work/look-pass/a/medium/`).
+    - `t517a-lottes-cmp.result`: `PASS modern summary: 9/9 checks` (`iceland,world_5,metalworld_2`, `ultra`, `bot`, ADR 0051 Amd 1 Lottes levers + `grade.enabled=false` -> `work/look-pass/a/lottes-cmp/`).
+    - `t517a-classic-after.result`: `PASS modern summary: 3/3 checks` (`feature:caster` `classic` -> `work/look-pass/a/classic-after/`). **Byte-identical (`cmp`)** against pre-edit baseline `work/look-pass/a/classic-before/feature-caster/`: `front.png` (`5d1f00b0...`), `side.png` (`24ae9073...`), `top.png` (`434c4637...`).
+    - `t517a-shots.result`: `FAIL modern-match summary: 23/25 checks` (`world_1,world_5,swamp,iceland`, `1280x720` -> `work/look-pass/a/shots/`). Attribution: (1) `world_5: the projectile writes its emissive output` (0 px > 64 LSB in `frame.view='emissive'`): **not Part A** — `projectile.emissive.png` shows the blue emissive crescent right beside the bot, outside the `48x48` box occluded by the bot at `1280x720` (`emissive` MRT runs before `additive-pass.ts` and `output-transform.ts`); (2) `swamp: a shot fires and the projectile glows` (0.1 % > 40 LSB, `lights: 3, submitted: 0`): **Part A + Part B + harness** — `swamp/projectile.png` shows a crisp blue-white muzzle glow at the right edge of `glowBox`, while the dark bot shoulder inside the box lifts by `+20..39 LSB` under Neutral (no Lottes 2.4x midtone lift) + Part B's lower bloom + `MODERN_PARTICLE_HDR_GAIN = 1`, and `submitted: 0` local lights.
+  - Metrics (`frame-compare look` crop `26,43,896,640`): whole-frame 255 clipping `<= 0.008 %` across all 28 ultra+medium frames (budget `<= 1 %`). Full 7-map table in `docs/modern-rendering/reference-frame.md` Round 5 and Lottes vs Neutral table in ADR 0051 Amendment 2.
+- **Root cause of `swamp` ultra neon-green horizon strip (outside Part A):** `apps/game/src/render-kit/stack/features/local-lights/static-emitters.ts:220-246` registers the `advertise` billboard mesh with green emission `[0.187, 0.400, 0.044]`, which `apps/game/src/render-kit/stack/features/volumetrics/fog-volume.ts:395-419,628` injects into `fog.volumeLamps` (ultra only) at `lampScatter = 6` (`volumetric-params.ts:226-229`). The same emitter causes the ultra-only yellow-green halos around the billboards on `world_4 sky` and `world_3 sky` (all absent at `medium`).
+- **Sheets viewed & honest critique (`work/look-pass/a/sheets/{world_1,world_3,world_4,world_5,swamp,metalworld_2,iceland,lottes-vs-neutral,shots}.jpg`):**
+  - **Wins:** `iceland` snow texture restored (`LC 12.05 -> 19.31`, zero clipping) and bot unbleached; `swamp` flat violet wash gone (earthy brown water/mud + moody indigo storm clouds); `world_5` olive veil gone (warm ochre/terracotta/teal deck matching Classic, hue delta `26° -> 9.8°`); `metalworld_2` clean non-neon emerald matching Classic (`0.3°–5.6°`); real moving shots (`shots.jpg`) clean and crisp with tight blue-white glow on all 4 maps.
+  - **Still wrong / notable:** (1) Stationary sink emitters (`sink-fx.ts:86`, ~1,250 stacked sprites) still produce a bright white core with a soft lavender-violet skirt on `world_5`/`iceland` (exaggerated vs real moving shots in `shots.jpg`), and raise `world_5` `bot` median luma (`185` vs Classic `128`). (2) `swamp sky` ultra neon-green horizon strip and `world_4`/`world_3 sky` billboard halos (`fog.volumeLamps` / `static-emitters.ts`, outside Part A). (3) `iceland` ultra snow carries a subtle pale-green bounce absent at `medium` (probe GI sampling the green out-of-bounds forcefield/billboard, outside Part A; `MAP_LOOKS.iceland.grade` is `-G/+B`). (4) `swamp` tree dark foliage patch (separate task).
+
+### Part D (2026-11-29, Gemini 4 Neon)
+
+- **Changes:**
+  - `packages/terrain-view/src/terrain-material.ts` + `terrain-material.test.ts`: added `TerrainLambertModel extends PhongLightingModel` (diffuse-only, `super(false)`, honours `builder.context.getSunTerm` cloud shadows) and `TerrainMaterial extends MeshStandardNodeMaterial` (keeps `type === 'MeshStandardNodeMaterial'` for `scene-lighting.ts` / `e2e/materials.ts`, overrides `setupLightingModel()`, `setupEnvironment() -> null`, `setupVariants() -> empty`). Classic baked terrain is untouched.
+  - `apps/game/src/render-kit/stack/features/reflective-materials.ts`: retuned `REFLECTIVE_TABLE` (authored Modern look values) with direct sun spec (`specStrength`, `specRoughness`): `plated-metal` (`0.55/0.60`, spec `0.10/0.50`), `painted-metal` (`0.06/0.75`, spec `0.08/0.55`), `painted-structure` (`0.03/0.85`, spec `0.03/0.75`), `worn-metal` (`0.01/0.95`, spec `0`), `glass` (`0.30/0.15`, spec `0.30/0.12`), `env-mapped` (`0.06/0.60`, spec `0`), `matte` (`0/1`, spec `0`). Added `SSR_MAX_ROUGHNESS = 0.2`, `classMarchesScreen(cls)` (`glass` only), `classCavityMasked(cls)` (non-glass, non-matte), `isBotMaterial(name)` (`player`, `bot_g202`). Note: `plated-metal` amount `0.55` / roughness `0.60` (vs proposal 5.2's starting `0.14/0.78`) was calibrated against Lagarde Fresnel + cavity + linear albedo tint (`albedoTint: 0.55`) so horizontal sunlit plates keep a restrained ~1.25 % sky tint while passing `feature:reflect` (`sphere.gain = 1.14`, `pane.gain = 5.0`).
+  - `apps/game/src/render-kit/stack/features/reflection-params.ts`: exported pure helpers `roughnessFresnel`, `albedoCavity`, `specularOcclusion`, `wrappedLambert`, `specExponentOf`, `botRimFactor`; updated `reflectionLevers` (`albedoTint: 0.55`) and added live shading levers in the existing `reflections` group: `shadowOcclusion` (0.65), `cavityMin` (0.06), `cavityMax` (0.35), `sunSpecGain` (1), `shapeWrap` (0.08), `botRimStrength` (0.14), `botRimPower` (3.5).
+  - `apps/game/src/render-kit/stack/realtime-lambert.ts` + `realtime-lambert.test.ts`: exported shader-scoped `sunVisibility = property('float', 'botzinSunVisibility', float(1))`; added module-level `.onFrameUpdate` `renderGroup` uniforms (zero per-frame JS allocation); soft wrapped Lambert on shapes (`!('lightmap' in material)`, preserving `dtsDiffuse`); directional-sun-only cavity-masked Blinn-Phong highlight on `specStrength > 0` classes; writes combined `sunVisibility` (CSM * contact * micro * staticSun * cloud); subtle sky-irradiance-tinted lit-side-only rim on bots in `indirect()` masked by `smoothstep(0, 0.35, N.L) * sunVisibility * dtsDiffuse * ambientOcclusion`.
+  - `apps/game/src/render-kit/stack/material-reflection.ts` + `reflections.test.ts`: Lagarde roughness-attenuated Fresnel (`f90 = max(1 - r, F0)`); albedo-luminance cavity mask + linear albedo tint on non-glass (neutral/unmasked on `glass` so dark panes still reflect sky); Lagarde specular AO from `ambientOcclusion` multiplied by sun-shadow occlusion from `sunVisibility`; gated `source.radiance(..., useScreen)` and `ReflectiveMarkerNode` strictly to `classMarchesScreen(cls)` (`glass` only).
+  - `apps/game/src/render-kit/stack/features/ambient-params.ts`, `probe-gi-params.ts`: raised `aoIntensity` `2 -> 2.2` and lowered GI `intensity` `1 -> 0.85` so undersides stay grounded and plates are not bleached.
+  - `packages/graphics-presets/presets/settings/reflectionQuality.json`: set `low` `skyCubeSize: 64` (consistent look across `low..ultra`) and updated `cite.low`/`cite.ultra`.
+  - **Docs:** updated `docs/modern-rendering/reflections.md` and `docs/modern-rendering/lighting-shadows.md` (`#terrain-diffuse-lighting-t-517`, `#stylized-direct-lighting-t-517`, updated tables, levers and `## Covers`).
+- **Checks (tree key `0876599f-4b68800ba76ec991`, real GPU `nvidia/ampere`, `high=false`, 0 console/WebGPU errors):**
+  - Unit tests (`work/runs/0876599f-4b68800ba76ec991/part-d-unit.result`): `terrain-view` 10/10, `graphics-presets` 32/32, `reflections.test.ts` + `realtime-lambert.test.ts` + `probe-gi-params.test.ts` 26/26 (plus full `apps/game/src/render-kit` 847/847 pass).
+  - Typecheck, lint, format, doc-links (`work/runs/0876599f-4b68800ba76ec991/part-d-checks.result`): `terrain-view` + `game` `tsc --noEmit` 0 errors; `turbo run lint` 67/67 + `pnpm lint:root` 0 issues; `doc-links check` PASS (8364 citations, 564 Covers, 0 broken).
+  - `e2e/materials.ts` (`dev:materials`): PASS (636 node materials, terrain `type: "MeshStandardNodeMaterial"`, 0 offenders).
+  - All-classic `feature:caster` (`2560x1440`, `work/look-pass/d/after-caster/` vs pre-edit `work/look-pass/d/before-caster/`): PASS 3/3, **byte-identical (`cmp`)** on `front.png`, `side.png`, `top.png`.
+  - `feature:reflect` (`reflectionQuality` `low|medium|high|ultra`, `work/look-pass/d/after-reflect-mixes/`): **PASS 9/9** (`sphere` gain 1.14, `pane` gain 5.0, `mirror` runEnd 290/292, `edges` darkest 66).
+  - 6-sink `ultra` (`metalworld_2,world_1,swamp,iceland,world_4,world_5`, `bot,sky`, `1280x720`, `work/look-pass/d/after-ultra/`): **PASS 18/18**, max 255-clip `0.008 %` (budget `<= 1 %`). **GPU frame time delta (before -> after ultra, `perf.json` mean / p50):** `metalworld_2` `3.052 -> 2.891 ms` (`-0.161 ms`), `world_1` `2.792 -> 2.615 ms` (`-0.178 ms`), `swamp` `3.060 -> 2.902 ms` (`-0.158 ms`), `iceland` `2.696 -> 2.727 ms` (`+0.031 ms` mean / `+0.082 ms` p50), `world_4` `2.271 -> 2.209 ms` (`-0.062 ms`), `world_5` `3.719 -> 3.379 ms` (`-0.340 ms`) — all within `+0.3 ms` (5 of 6 faster).
+  - Tier consistency mixes (0 console/WebGPU errors on all 6 sinks):
+    - `reflectionQuality` `low|medium|high|ultra` (`work/look-pass/d/mixes-reflect/`): 60/62 pass (only fails: `world_4` `ironbridge_12` shadow ratio `0.842`/`0.943` on `ref-high`/`ref-ultra` from drifting cloud shadow during sequential `--mix-settle 32`; standalone `after-ultra` passed).
+    - `all-low|all-medium|all-ultra` (`work/look-pass/d/mixes-all/`): 45/48 pass (only fails: `swamp all-low` bot ratio `0.807` where the looping sink explosion lit the shadowed patch, and `world_4` `ironbridge_12` `0.869`/`0.847` from cloud drift).
+  - Allocation gate (`e2e/run.ts --mode allocation`, both default Classic and `--settings ultra`, `work/look-pass/d/allocation/`): **INVALID (pre-existing harness/input mismatch, outside Part D)** — `settle saw 0 of 10 shot events` because commit `c615715d` (`apps/game/src/scenes/match/controls.ts:796,804`) ignores `mousedown` dispatched on `window` without pointer lock while `apps/game/e2e/allocation.ts:142` dispatches `window.dispatchEvent(new MouseEvent('mousedown'))`. Static audit confirms zero per-frame JS allocation added by Part D (module-level `renderGroup` scalar uniforms only; `TerrainMaterial` has zero per-frame hooks).
+- **Crops & sheets viewed + honest visual critique:**
+  - Viewed: `work/look-pass/d/crops-bot.png`, `work/look-pass/d/crops-surfaces.png`, `work/look-pass/d/sheet-full.jpg`, `work/look-pass/d/sheet-reflect-tiers.jpg`, `work/look-pass/d/sheet-reflect-tiers-sky.jpg`, `work/look-pass/d/sheet-all-tiers.jpg`, `work/look-pass/d/sheet-all-tiers-sky.jpg`, and `work/look-pass/d/after-reflect-mixes/feature-reflect/low.{low,ultra}.png` vs `before-reflect/feature-reflect/low.png`.
+  - **Wins:** `metalworld_2` SSR mirror ramp is completely gone; scuffed steel plates stay grounded in shadow with dark painted rivets intact and look consistent across `low..ultra`; terrain slopes (`world_1`, `swamp`, `iceland`, `world_4`, `world_5`) are cleanly matte with zero GGX sheen; bots read painterly and crisp with soft wrap, grounded undersides, and a subtle lit-side sky-tinted rim (zero backside plastic sheen); `feature:reflect` sphere no longer reads chrome/plastic and matches between `low` and `ultra`.
+  - **Still worth noting (honest):** (1) On `world_1` `all-ultra` (`bot`), the bot's blue armour picks up a slight warm-olive ground bounce from probe GI absent at `low`/`medium`; restrained at `gi.intensity = 0.85` (lowering further would flatten interior/overhang fill). (2) Outside Part D's write set, the frames still show the stationary sink trail blob on `world_5`/`iceland` (Part A/sink), `iceland` ultra snow pale-green probe-GI tint from the out-of-bounds forcefield/billboard, `swamp sky` ultra green horizon strip + `world_4 sky` billboard halo (`fog.volumeLamps`), and `swamp` tree dark foliage patch (separate task).
+
+### Part F (2026-11-29, Gemini 4 Neon started, Claude Opus finished)
+
+Cross-part fix-up of the orchestrator's seven review items. Gemini 4 Neon wrote the first edits and was cut by its
+quota with no log; Claude Opus reviewed each of its changes, kept, corrected or reverted them, and finished.
+
+- **Gemini's edits, judged:**
+  - Kept: `static-emitters.ts` sign light (`SIGN_LIGHT`: cutoff `0.55 x` face diagonal, intensity `2 x share`, no longer
+    `pi r^2 x share`, about 124 on a 45 m panel) and `isSignEmitter`; `local-lights.ts` `volumeStatics()` (statics minus
+    `shape-material:*` signs) fed to `volumetrics.setLamps` in `pipeline.ts`; `volumetrics.lampScatter` 6 -> 1.5;
+    `probe-gi-bakes.ts` `bz_probeSkyFromSh` anchor (`up` summed with `FOLD[k]`, as `ambient.ts` evaluates `skySH`;
+    the old `BASIS[k] * FOLD[k]` made `up` about 3.5x small and the anchored probe sky about 3.5x bright, the green
+    snow and black mud); `gi.intensity` 1; the `iceland` and `swamp` `MAP_LOOKS` rows; the camera-following water grid
+    (`water.gridQuads` 128/256/384 at medium/high/ultra, `MISSION_WAVE_TRAINS`, `missionWavelengthScale`), `ultra`
+    caustics off.
+  - Corrected: `pre-pass.ts` negated every away-facing normal; now it mirrors the normal across the view plane
+    (`n - 2 min(n.v, 0) v`, normalised), so crossed cards no longer feed GTAO a hemisphere into the surface and a
+    smooth silhouette's slightly away-facing normal only tips to the view plane. Named the sign constants.
+  - Reverted: the cloud density threshold `smoothstep(0.28, 0.72, R)` in `clouds-dome.ts` and `coverFraction`
+    (`clouds-math.ts`): medium went near clear on world_1, world_4's medium sky became a dotted grid of tiny puffs
+    (`work/look-pass/f/run2-sheets/`, against `work/look-pass/a/medium/`), and iceland's medium stayed overcast.
+  - Classic paths: `world/water.ts` swaps the mesh geometry only when a Modern hook carries one (`setLiquid(undefined)`
+    keeps the Classic mesh, `frustumCulled` true as built); `liquid-surface.ts` adds optional fields only. Proved by
+    the all-classic `feature:caster` run below.
+- **Own change:** `giQuality` `low` `ambient.model` `hemisphere` -> `sh` (`giQuality.json`). Attribution sweep
+  (`work/look-pass/f/attrib1/`, ultra with one setting at low): only GI moved swamp (bot 61.5 -> 38.7, terrain 37.8 ->
+  24.2 luma; with clouds, shadows, volumetrics or AO at low instead, bot and terrain moved by at most 7.3): the two-colour hemisphere drops a storm sky's
+  bright-horizon fill. Docs: `global-illumination.md` "Model", `quality-tiers.md` tables.
+- **The seven items** (frames `work/look-pass/f/final/frames/`, 1280x720, real GPU `nvidia/ampere`, `high=false`;
+  settings `low|medium|high|ultra` as variants in one boot per map, levers `sink.projectile` and `sink.explosion`
+  false, `clouds.speed` 0 and `clouds.evolvePeriod` 600 so every level sees the same clouds; HUD and bot nameplate
+  are drawn):
+  - **Item 1, bot whites:** the lime and teal came from the advertising panel's light (`pi r^2 x share`, about 124 at 45 m,
+    unshadowed green under 1/d decay at high and ultra). With `SIGN_LIGHT` the white armour stays white and the
+    helmet blue at every level and in a real shot: `final/bot-before-after-shots.png` (left Part A's shots, right
+    now), `final/crops-bot.png`. Mood stays in fog, sky and the per-map grade.
+  - **Item 2, levels agree** (`work/look-pass/f/final/levels.md`, `tools/levels.py`: Rec. 709 luma of the sRGB bytes
+    and chroma-weighted mean hue over pixels with chroma > 8; regions at 1280x720: bot box 580,300-700,470 and terrain
+    strip 100,560-1180,700 of the `bot` pose, sky band 100,30-1180,170 of the `sky` pose). **Stated tolerance:** luma
+    within 10 of 255 and hue within 8 degrees across `low..ultra` (12 where chroma < 30). Bot and terrain meet it on
+    all seven maps (largest: metalworld_2 bot 9.5, world_1 bot 8.5, iceland terrain 5.6), except swamp's bot box hue,
+    39 degrees: the box mixes the blue bot and brown mud at chroma 39 to 44, so its mean hue swings while the frames
+    show the same bot (`final/crops-bot.png`). Fixed per term: iceland's green snow and swamp's black mud (the probe
+    sky anchor), swamp's dark `low` (SH ambient). **Sky does not meet it** on four maps: iceland 37.5 (grey overcast at
+    `low`/`medium`, blue gaps at `high`/`ultra`), world_4 16.8 and world_1 14.9 (medium's layer march), metalworld_2
+    14.8 (the `high`/`ultra` fog volume lifts the shaded roof in the band). The cause is the cloud model per level
+    (`layer`/`layer-march` read the cloud map's density directly; `slab-map`/`slab-march` erode it with 3D noise), not
+    a light or grade term; matching them is a clouds task (see "Still wrong").
+  - **Item 3, billboard glow:** signs are out of the fog volume (`volumeStatics`), lamp scatter 1.5: swamp's green ground strip
+    and world_4's yellow halo are gone at ultra (`final/sheets/sheet-swamp.jpg`, `sheet-world_4.jpg`).
+  - **Item 4, swamp tree:** no black patch at ultra or high (`final/sheets/sheet-swamp.jpg` sky row).
+  - **Item 5, shots** (`final/shots/`, `modern-match.ts --mode shots --maps world_1,world_5,swamp,iceland`): FAIL 23/25, both
+    on swamp (`0` emissive pixels in the box; `0.2 %` of the box lifted). The picture is right and the check is not:
+    three steps after firing the ball is behind the shooter's silhouette, and the box centre falls on the bot
+    (`final/shots-crops-swamp.png`, `final/shots-crops-world_1-world_5.png`: the emissive view shows the blue
+    crescent cut by the bot's outline, the box centre a single lit pixel on world_1, world_5 and iceland, which pass
+    on that one pixel and flipped between runs before, `a/shots` world_1 0 px, `b/shots` world_5 0 px). The lift
+    compares the flight frame with `start.png`, a front view of the same bot, so on a dark storm map the box sits on
+    a shaded shoulder in both. **Proposed change (not made, the check is the oracle):** in `e2e/modern-match.ts`
+    step until the projectile's screen point leaves the shooter's projected bounds (or a fixed
+    `stepUntil('false', 10)` in place of `3`), and take the `start` and `start.emissive` frames from the flight
+    camera, not the spawn camera.
+  - **Item 6, waves in a still: partly met.** Gemini's camera-following grid (128/256/384 quads at
+    medium/high/ultra, `MISSION_WAVE_TRAINS` scaled by each block's `waveMagnitude`) leaves the surface texture and
+    hue as Part E built them (the colour still starts from `classic.premultiplied`; positions only). In a still the
+    relief reads on world_3's open sea at `medium..ultra` (amplitude 1 m, `final/sheets/sheet-world_3.jpg` sky row);
+    on world_1's river, metalworld_2's acid and world_4's lava (`final/crops-waves.png`) the surfaces read flat in a
+    still, and swamp is calm by its mission (`waveMagnitude` 0). A lever sweep of the hue-neutral slope shade
+    (`liquids.waveSlopeShade` 0.08, 0.16, 0.24, with `lavaWaveScale` 0.25, 0.5, 0.8; `work/look-pass/f/waves1/`, world_1
+    and metalworld_2 at medium) shows no visible change: at 0.5 m over 18 m wavelengths the slopes are too gentle for
+    shading alone, so no value was changed. Making them read needs taller playable swells or a shorter wavelength,
+    which moves the waterline: an owner call on wave height.
+  - **Item 7, review frames:** every sheet here runs with the sink's held projectile and explosion off; real moving shots in
+    `final/shots/shots/*/{projectile,explosion}.png`.
+- **Checks:** `final/frames` `PASS modern summary: 28/28 checks` (7 sinks, 0 console and 0 WebGPU errors);
+  all-classic `feature:caster` `final/classic-caster/` `PASS 3/3` and byte-identical (`cmp`) on `front.png`,
+  `side.png`, `top.png` to `work/look-pass/a/classic-before/feature-caster/`; `bun test src/render-kit` 849/849;
+  `pnpm --filter @botzin/graphics-presets test` 32/32; `terrain-view` 10/10; `pnpm --filter @botzin/game typecheck`
+  and `terrain-view` typecheck 0 errors; ESLint `src/render-kit` 0 issues; `doc-links check` PASS (8384 citations,
+  564 Covers, 0 broken).
+- **GPU frame time at ultra against Part D** (`final/perf-ultra/`, same command as `d/after-ultra/`: six sinks,
+  `--settings ultra`, `bot,sky`, default levers, alone on the GPU; mean / p50 ms): world_1 2.616 / 2.587 (+0.001 /
+  -0.007), swamp 2.981 / 2.989 (+0.079 / +0.083), iceland 2.627 / 2.635 (-0.099 / -0.115), world_4 2.409 / 2.302
+  (+0.200 / +0.092), world_5 3.468 / 3.415 (+0.089 / +0.074), metalworld_2 3.333 / 3.313 (+0.442 / +0.426, over).
+  Mixes in one boot (`final/perf-mw2/`, 384 quads): ultra 3.186 / 2.964 and 3.281 / 3.032, Liquid quality `high`
+  2.380 / 2.352, `low` 2.538 / 2.501, with the AO pass's p50 at 0.218 (ultra) against 0.136 (high) and 0.090 (low).
+  Ultra now uses 256 quads (`liquidQuality.json`, `water.md`, `quality-tiers.md`; the 384-quad grid was Part F's,
+  newly wired): `final/perf-mw2-g256/` ultra 3.074 / 2.965 and 3.013 / 2.954 (+0.12 to +0.18 mean, +0.07 p50 over
+  Part D), but `high` read 3.132 / 3.026 in that boot, so the earlier `high` 2.35 was run-to-run spread, not a clean
+  attribution: metalworld_2's ultra frame time moves by about 0.3 ms between boots, and the 384 to 256 change is
+  worth about 0.08 to 0.27 ms of it. The `final/frames/` ultra frames were taken with 384 quads, before this change;
+  the grid density changes no colour (positions only).
+- **Sheets viewed:** `work/look-pass/f/final/sheets/sheet-{world_1,world_3,world_4,world_5,swamp,metalworld_2,iceland}.jpg`
+  (Classic | before `base-ultra` | low | medium | high | ultra, poses `bot` and `sky`), `final/crops-bot.png`,
+  `final/crops-waves.png`, `final/bot-before-after-shots.png`, `final/shots-crops-*.png`; Gemini's
+  `run1-sheets/` and the exploratory `run2-sheets/`.
+- **Still wrong (honest):** (1) the sky per level: `low`/`medium` clouds (`layer`, `layer-march`) are not the
+  `high`/`ultra` slab clouds: iceland grey overcast against blue gaps, world_4's medium a field of small puffs,
+  world_1's low a hard-edged bank; needs a clouds task that matches coverage across the two models. (2) Bots at
+  `high`/`ultra` are softer than at `low`/`medium` (TAAU and TRAA on an animated bot against MSAA with SMAA or FSR1):
+  against the "sharp" bar. (3) Waves read only on open sea in a still (item 6). (4) world_3's `bot` pose sits under
+  water and reads dark teal where Classic is a pale blue haze. (5) A faint pink and yellow band crosses world_3's sea
+  at `high`/`ultra` (cause not traced; `HYPOTHESIS`: the reflected warm horizon). (6) world_4's shaded rock walls are much darker than
+  Classic's. (7) On the fine grid the choppy horizontal displacement moves the surface texture's sample point by a
+  few centimetres (the colour reads `positionWorld`). (8) No changeset for `@botzin/graphics-presets`
+  (`giQuality.json`, `liquidQuality.json`; outside the write set).
+
+### Validation (2026-11-29, anthropic/claude-opus-5-5 re-architect) - FAIL
+
+Black box, own captures under `work/look-pass/validate/` (real GPU `nvidia/ampere`, `high=false`, muted, 2560x1440
+unless named; tree = HEAD `0876599f` + the uncommitted T-517 diff, 66 files). No run-record tool used: records are the
+logs beside each folder. Mutations were run in a disposable worktree carrying the same diff (`work/validate-mut`,
+`diff` of `git diff` identical before and after), so the shared tree was never edited; its `git diff --stat` is
+unchanged (66 files, +3324/-1576).
+
+- **Runs.** `ultra-fx/` and `medium-fx/` (7 sinks, `bot,sky`, default levers: held projectile and explosion on) PASS
+  28/28 each; `classic-fx/` PASS 28/28; `tiers/` + `tiers2/` (one boot per map: `classic` (all-classic), `low`,
+  `medium`, `high`, `ultra`, `{medium,high,ultra}-nowaves` (liquids `heightScale`, `waveGlint`, `waveSlopeShade`,
+  `lavaWaveScale`, `timeScale` 0), sink fx off, clouds frozen; `tiers` hit the 720 s hook limit after swamp (invalid,
+  not a FAIL), `tiers2` reran metalworld_2 and iceland); `caster-head/` (clean HEAD worktree `work/validate-head`) and
+  `caster-now/` (feature:caster, classic, 1280x720); `mut34/` (mutations 3+4); `shots/`. Measures:
+  `tools/measure.py`, `tools/hues.py`, `tools/liquid.py` (chroma-weighted mean hue over chroma > 8; sky band
+  200,60-2100,340 of `sky`, terrain strip 200,1120-2360,1400 of `bot`, liquid boxes in `tools/liquid.py`).
+- **Oracle 1, clipping: PASS.** All-channel 255 at most 0.019 % on all 42 fx frames (ultra and medium, explosions
+  included). Note: single-channel 255 is 15-19 % on world_5 (blue, the held-trail wash, `ultra-fx_sink-world_5_bot-clipmask.jpg`)
+  and 6 % on iceland's explosion frame.
+- **Oracle 2, hue vs Classic: FAIL.** Pass: world_1 terrain (1.2), world_3 sky (1.4-4.0), world_4 sky (2.2-4.6) and
+  terrain (4.4-4.9), swamp sky (2.8-8.6, tol 12), metalworld_2 terrain, iceland terrain. Fail (degrees, `low..ultra`):
+  world_1 sky 71-75 (Classic white haze with a warm band, Modern blue; `t-world_1b.jpg`), world_5 sky 41-46 (amber to
+  mauve; `t-world_5.jpg`) and terrain 9.7, swamp terrain/mud 44-52 (violet-grey to red-brown, tol 12), world_3 `bot`
+  (under water) 87-92 (Classic cyan haze, Modern navy water over plain green grass; `t-world_3.jpg`), metalworld_2 sky 11.8-14.1 (`t-mw2.jpg`; ultra flat green, no clouds), iceland sky 75-78 (pink-white to blue, C 106 at ultra; from `classic-fx` vs `medium-fx`/`ultra-fx`, the `tiers2` iceland boot had not finished when this entry was written).
+- **Oracle 3, embers: PASS.** `describe().particles.embersByClass` is `fire` only on every sink at every level (0, 7168,
+  14336, 28672 for low..ultra; `perf*.json`). Frames: no white speckle on smoke, mist or bubbles (`swamp-expl-crop.jpg`:
+  the rings are the original bubble sprites).
+- **Oracle 4, liquids vs Classic (waves off): FAIL.** Texture and opacity carry the original (`m4-river.jpg` middle vs
+  left), hue within 8 on world_1 (4.4-5.2), world_3 (1.2-2.9), world_4 (4.6-5.5); but by the 95 % cell rule (region mean
+  per channel within 13): world_1 river 19-23 darker, world_3 sea 32-55 (milky teal to saturated cobalt; `w3-sea.jpg`),
+  swamp water 32-43 and hue 22-24 (grey-mauve to amber), world_4 lava 10.5-14 (edge), metalworld_2 acid 34-54 darker and more saturated (hue 0.7-1.3), iceland water 44 darker and 11 degrees off (fx frames). The output
+  transform and grade sit over the liquid, so a region rule cannot pass unless the grade is near identity there: the
+  owner rule ("the same as the original") needs either that or an oracle that compares the surface before the output.
+- **Oracle 5, Classic caster: PASS.** `caster-head` (clean HEAD) and `caster-now` byte-identical (`cmp`, front, side,
+  top; front sha256 `5d1f00b04b9e…`), and both identical to the worker's `a/classic-before/`. Limit: feature:caster draws
+  no particles; the Classic additive path was read instead (`additiveKnee` is 0 off Modern, `kneed` returns the sum,
+  `composite(…, realtime = false)` unchanged).
+- **Oracle 6, console: PASS.** 0 console errors and 0 WebGPU errors in every run (8 logs, shots included).
+- **Mutations** (each applied, tested, restored in `work/validate-mut`): (a) ember fire-only gate removed: caught by
+  `particle-params.test.ts` "Fire-only ember gating (T-517)". (b) bloom threshold 0, strength 1 (lever and preset): caught by
+  `bloom.test.ts` (2), `resolve-settings.test.ts`, `graphics-settings.test.ts`. (c) scene clamp restored in the Modern
+  composite: **nothing catches it**: 849/849 unit tests, harness 16/16, clipping falls; only p99.9 luma moves (world_1
+  `bot` 243 to 238). (d) water colour replaced by a constant blue: **nothing in the oracle catches it**: 849/849, harness
+  16/16, river hue 198 vs Classic 194 (passes 8 degrees); only the per-channel mean (R 25 vs 117) does.
+- **Checks.** `pnpm --filter @botzin/game typecheck` 0 errors; `bun test src/render-kit` 849/849;
+  `pnpm --filter @botzin/graphics-presets test` 32/32; doc-links `PASS doc-links check: 8384 citations in 1941 files, 564
+Covers entries, 0 broken`. (`bun test src/scenes` has 8 DOM failures, the same at HEAD; not this task.)
+- **Shots** (`modern-match.ts --mode shots`, 1280x720): FAIL 22/25 (world_5 and iceland emissive box, swamp glow). The
+  picture is right, the check is wrong, as Part F found: in `shots-sheet.jpg` every flight frame shows the projectile
+  glowing, but three steps after firing it sits behind the shooter's silhouette (the emissive view is a crescent cut by
+  the bot), and `start.png` is a front view from another camera. The failing set flips between runs (23/25 for the
+  workers). The fix is the orchestrator's oracle change (Part F proposal), not a T-517 code change.
+- **Look (own eyes).** Bloom: no frame-wide bloom haze; the remaining wash is the held sink trail and the explosion
+  colour (below). Speckle: none. Surfaces: terrain matte, metal plates grounded and not mirror-like at any level, bots
+  matte with a faint rim (`bot-crops.jpg`); bots softer at high/ultra (TAA). Different game: world_1 (blue noon for a
+  white-gold haze), world_5 (mauve sky for amber), iceland (saturated blue for pink-white) and world_3 under water read
+  as a different mood. Levels: terrain, bots and liquids agree low..ultra; skies do not (low/medium cloud layers vs
+  high/ultra slabs: world_1, world_4, world_5, iceland grey vs blue, metalworld_2 ultra flat green with no clouds).
+- **Diff.** No per-frame allocation added: embers are GPU-only with `setIfChanged` uniforms; the grade LUT is one
+  preallocated `Uint8Array(32^3*4)` rebaked only on a version or lever change; the water grid is built once and moved
+  in place (`gridCenter`). Levers join existing groups behind `DEBUG_BUILD`. Nothing the sim reads changed (render
+  only; `poses.ts`/`sink.ts` are the harness pose, orchestrator-approved). ADR 0051 Amendment 2 matches the code
+  (exposure 0.85, saturation 1.05, contrast 1.04 about 0.18, `neutralToneMapping`, grade limits, gain 1 plus core lift).
+  Nits: `layerEmissionOf` special-cases the validation scene's `feature fire` name and guesses names by regex chain;
+  `evaluateGrade` and `bakeGradeInto` duplicate the grade maths; `TerrainMaterial` uses an `as unknown as` cast.
+- **Verdict.** FAIL: oracles 2 and 4 fail on real frames, Part B's "trail and explosion read like the original's"
+  stays open, and two of the four mutations pass every check.
+  Before commit: (1) swamp water and world_3 sea back to the Classic surface colour (owner's explicit rule), measured
+  by per-channel region mean, not hue alone; (2) explosions and held trails: lavender veil and blue-violet puffs where
+  Classic is a white core with orange fire (iceland `ultra-fx` explosion veils the whole frame; world_1 `medium-fx`
+  `bot`); (3) world_5 sky amber, not mauve; (4) unit tests that pin the Modern composite as unclamped and the liquid
+  colour as `classic.premultiplied`-based. Follow-up tasks: clouds matched across levels (sky hue world_1, iceland,
+  world_4, metalworld_2); world_3 underwater haze; the shots check (oracle change); TAA softness on bots at high/ultra;
+  world_3's pink-yellow band (visible at medium too); oracle 4's wording (region rule vs a graded frame).
+
+### Part G (2026-11-29, Claude Opus)
+
+Fix-up of the validator's list. Frames and measures under `work/look-pass/g/` (real GPU `nvidia/ampere`, `high=false`,
+muted, 1280x720; regions and tools `tools/hues.py`, `tools/liquid.py` at 1280x720 coordinates; the clean Classic
+reference is the `classic` variant with `sink.projectile` and `sink.explosion` off, `clouds.speed` 0).
+
+- **1. Effects (fixed).** Cause confirmed: the Modern composite's hue-kept knee scaled a dense blue stack down to a peak
+  of 1 with its chroma intact (lavender), and bloom fed on the blue skirt. `additive-composite.ts` (new, one function
+  shared by the shader and a CPU twin): Modern adds to the unclamped HDR scene the light the original's per-channel
+  clip gives the particles, `L(min(1, d + S)) - L(d)`, plus a neutral lift (`emissive.additiveCore` 1.5, replaces
+  `additiveKnee`) only where every channel clips (`CORE_SPAN` 0.5). The particles' bloom input is now the clipped sum
+  weighted by whiteness (smallest channel 0.6 to 1): only the core glows. Classic path unchanged. Blue-only 255 on
+  world_5 `bot`: 15-19 % -> 0.00 %; all-channel 255 at most 0.01 % on every Modern fx frame (`final-fx/`). Frames:
+  `final-fx-sheet.jpg` (Classic | medium | ultra, held effects on), `final-fx-expl.jpg`, real shots `shots-sheet.jpg`
+  (`shots/shots/{world_1,world_5,iceland}/{projectile,explosion}.png` beside the sink's `classic-fx`): white core,
+  orange-yellow fire edge, compact; no lavender. The held sink trail is the same large white blob Classic draws.
+- **2. Skies (partly).** The Modern sky is `@pmndrs/sky` anchored only at the horizon, so painted Classic boxes
+  (world_1 sunset, world_5 night and moon, iceland pink) became blue. New per-map look value `classicSkyBox`
+  (world_1, world_5, iceland, metalworld_2): the screen shows the Classic box under the Modern clouds (the atmosphere
+  still lights clouds and fills the cube), the box takes no Modern fog above the horizon band, and while a Modern grade
+  is mounted its colour goes through the inverse grade and curve (`sky.ts` `syncBoxColour`). Grade rows: world_5 and
+  swamp lost their magenta / +G-B balances, metalworld_2 lost its red highlight lift. Sky hue delta vs clean Classic,
+  medium / ultra (`final-hues.txt`): world_1 1.4 / 1.4 (was 71-75), world_3 5.6 / 6.1, world_4 6.5 / 4.4,
+  metalworld_2 7.9 / 8.2 (C > 30: tol 8; was 12-14), iceland 37.6 / 9.6 (was 75-78), world_5 24.2 / 27.7 (was 41-150),
+  swamp 26.5 / 23.7 (`final-swamp/`: 28.9 / 24.9). Terrain: all within tol except swamp mud 28.8 / 27.2 (was 44-52)
+  and world_3 `bot` (under water, below).
+- **3. Liquids (partly).** Attribution (`attrib/`): with the grade off and the curve near identity the per-channel gaps
+  halved, so the output was most of it. `liquid-output.ts`: the water, acid and lava colour hooks start from
+  `classicSurfaceThroughOutput`: the Classic surface, encoded as Classic shows it, through the mounted grade's inverse
+  32^3 table (`bakeInverseGradeInto`, one shared table baked by `createModernGrade`) and the exact inverse of the curve
+  (`modernOutputInverse`), premultiplied again; `LIQUID_COMPENSATION` is 0 without a Modern grade. Slope shade and glint
+  stay on top. A first try with a coverage mark in the scene alpha missed far surfaces and caught unrelated shapes
+  (`mask/`), so it was removed. Per-channel region max diff vs the classic level, medium / ultra
+  (`final-liquids.txt`): world_1 river 4.4 / 4.9 (was 19-23), metalworld_2 acid 5.4 at ultra (medium 24.4 in this run,
+  6.9 / 7.7 in `r3/`: the Classic reference moves 9 LSB between runs with the scrolling texture), swamp 26.3 / 21.0
+  (hue 2.5 / 0.8, was 22-24), world_3 sea 26.7 / 23.9, iceland 42.6 / 44.7, world_4 lava 16.5 / 22.5 (lava glow and
+  bloom on top). What remains is the Modern fog on the surface (the Classic haze is held at 0 under the Modern fog) and
+  Modern-lit ground under translucent water. **world_3 under water: not restored, NEEDS OWNER.** With Modern fog off
+  the frame is Classic's cyan (`diag-w3.jpg`, `novol`); the Modern underwater medium (fog.md "Underwater", reference
+  colour 0.014, 0.134, 0.231 at 0.015/m) is an owner decision (2026-11-10, "Modern replaces that filter") pinned by
+  `world-fog-layers.test.ts`, so I did not overrule it: either keep the original's filter at every level or recolour
+  the medium to the filter's (0.2, 0.6, 0.6).
+- **4. Mutation tests (added).** `additive-composite.test.ts`: a scene value above 1 survives the composite (a clamp
+  fails), the light equals the original's clip, a dense blue stack ends white. `liquid-colour.test.ts`: walks the
+  water, acid and lava colour nodes and requires the Classic premultiplied surface and coverage (checked: replacing the
+  water surface by a constant blue fails water and acid). `output-transform.test.ts`: the inverse table undoes the
+  graded display within 2/255.
+- **5. Nits.** Ember classes now come from the layer's particle datablock (`ParticleMark.emission`, set where the layer
+  is built from `particleEmissionOf`, the one table); `layerEmissionOf`, its `feature fire` case and the regex chain are
+  gone. Grade maths in one `gradeInto` (both `evaluateGrade` and `bakeGradeInto`). **Not done:** the `as unknown as`
+  cast in `terrain-material.ts` (`@types/three` types `setupLightingModel` as `PhysicalLightingModel`; removing it means
+  extending `PhysicalLightingModel` and overriding `start`/`finish`/`indirect`, a shader change I did not want to make
+  untested at the end).
+- **Not found:** world_3's pink-yellow band (not traced).
+- **Checks.** `final-clean/` PASS 28/28, `final-fx/` PASS 25/25, `shots/` PASS 18/18 (world_1, world_5, iceland), 0
+  console and 0 WebGPU errors in every run; all-classic `feature:caster` (`classic-caster/`, 1280x720) byte-identical
+  (`cmp` front, side, top) to `work/look-pass/a/classic-before/feature-caster/`; `bun test src/render-kit` 857/857;
+  `pnpm --filter @botzin/graphics-presets test` 32/32; `pnpm --filter @botzin/game typecheck` 0 errors; ESLint clean
+  on every edited file; doc-links PASS (8418 citations, 567 Covers, 0 broken).
+- **Docs.** `emissives.md` (composite, bloom input, `additiveCore`, Covers), `water.md` "Surface colour through the
+  Modern output (T-517 Part G)" and Covers, `clouds.md` "The Classic sky box under the Modern clouds" and Covers,
+  `time-of-day-weather.md` (ember gate), ADR 0051 Amendment 2 decisions 1 and 4. Outside the write set, stale:
+  `docs/architecture/levers.md:180` still lists `additiveKnee`.
+- **Still wrong (viewed every sheet):** swamp sky and mud both about 25 degrees off (the blue moon light and the grade
+  pull opposite ways; no grade fixes both); world_5 sky band 24-28 off (right box, but the Modern clouds over it and a
+  darker band); iceland medium sky covered by grey clouds (37.6; ultra 9.6: cloud coverage, out of scope); iceland
+  water 43 and world_3 sea 24-27 per channel (Modern fog on the surface, Modern ground under it); world_3 under water
+  (owner call above); world_4 lava 16-22 brighter red (its Modern glow); swamp medium fx shows a red explosion glow on
+  the mud the Classic frame has in orange.

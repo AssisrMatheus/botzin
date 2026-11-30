@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import { sunDirectionFromAngles } from '../world/world-environment.ts';
+import { GRADE_LIMITS } from './features/tone-params.ts';
 import {
   activeLook,
   DEFAULT_MAP_LOOK,
@@ -44,12 +45,46 @@ test('a channel pushed below zero is held at zero', () => {
 });
 
 // spec: docs/modern-rendering/reference-frame.md#look-calibration
-test("a map without a row takes the default; a row's fog merges field by field", () => {
-  expect(mapLookOf('deadcolony')).toEqual(DEFAULT_MAP_LOOK);
+test("a map without a row takes the default; a row's fog and grade merge field by field", () => {
+  expect(mapLookOf('unlisted_map')).toEqual(DEFAULT_MAP_LOOK);
   expect(mapLookOf('swamp').fog.valleyDensity).toBe(
     MAP_LOOKS.swamp?.fog?.valleyDensity ?? Number.NaN
   );
-  expect(mapLookOf('iceland').fog).toEqual(DEFAULT_MAP_LOOK.fog);
+  expect(mapLookOf('iceland').fog.valleyDensity).toBe(
+    DEFAULT_MAP_LOOK.fog.valleyDensity
+  );
+
+  // Every shipped map has an authored row whose procedural grade sits inside ADR 0051 Amendment 2's guardrails.
+  for (const map of [
+    'world_1',
+    'world_2',
+    'world_3',
+    'world_4',
+    'world_5',
+    'swamp',
+    'metalworld_2',
+    'iceland',
+    'Islands',
+    'deadcolony'
+  ]) {
+    expect(MAP_LOOKS[map]).toBeDefined();
+
+    const { grade } = mapLookOf(map);
+
+    expect(Math.abs(grade.contrast)).toBeLessThanOrEqual(
+      GRADE_LIMITS.contrastMax
+    );
+    for (const channel of grade.whiteBalance) {
+      expect(Math.abs(channel - 1)).toBeLessThanOrEqual(
+        GRADE_LIMITS.whiteBalanceOffsetMax + 1e-12
+      );
+    }
+    for (const channel of [...grade.shadowTint, ...grade.highlightTint]) {
+      expect(Math.abs(channel)).toBeLessThanOrEqual(
+        GRADE_LIMITS.tintMax + 1e-12
+      );
+    }
+  }
 });
 
 // spec: docs/modern-rendering/reference-frame.md#look-calibration
@@ -128,11 +163,11 @@ test('the Modern sun: none in the look keeps the mission sun; a look sun lights 
 });
 
 // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
-test('selecting the sheltered map clears the exposed ocean foam', () => {
+test('selecting a map updates its shore wave height', () => {
   selectMapLook('Islands');
-  expect(activeLook.liquids.openWaterFoam).toBe(1.2);
+  expect(activeLook.liquids.shoreWaveHeight).toBe(1);
   selectMapLook('swamp');
-  expect(activeLook.liquids.openWaterFoam).toBe(0);
+  expect(activeLook.liquids.shoreWaveHeight).toBe(0.06);
   selectMapLook('world_1');
-  expect(activeLook.liquids.openWaterFoam).toBe(0);
+  expect(activeLook.liquids.shoreWaveHeight).toBe(0.5);
 });

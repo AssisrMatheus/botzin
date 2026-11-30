@@ -149,6 +149,26 @@ pass now draws once after each pipeline render (`scene-pass.ts` `markFresh`), fo
 switch of the pass to `FRAME` for the temporal resolves at the merge, which a same-frame readback could not use: bloom on went from 2 scene draws and 33
 draw calls per frame to 1 and 23, and the bokeh depth of field from 4 to 1 (lens scene, 1280x720).
 
+### Bloom as an accent (T-517)
+
+The owner (2026-11-29) called the bloom exaggerated. Bloom is now an accent on hot cores, never a wash; every value is
+a Modern look value, nothing here is a fact about the original. `bloom.ts` keeps three.js r187 `BloomNode` (its
+targets, `BLOOM_TARGETS` and its `dispose`) and changes what it adds through the node's public hooks:
+
+- **Bright pass** (`highPassFn`): it runs once per half-resolution texel, so it reads the four full-resolution texels
+  under it (the input re-sampled through `isolate` and a `getUV` context, r187 `BumpMapNode`'s pattern) and averages
+  them with Karis weights `1 / (1 + luminance)`, so a lone spark cannot flicker into a blob. A soft knee (Jimenez 2014,
+  quadratic) then passes `max(soft, luminance - threshold) / luminance` of the colour, with the knee's half width
+  `BLOOM_KNEE_SHARE` 0.5 of `bloom.threshold`.
+- **Mip weights** (`bloomMipWeights`, written into `bloomTintColors` with the node's own radius at 0 so its fixed
+  factors divide out): mip `i` weighs `bloom.radius^i`, normalised to sum 1. r187 sums its five mips unnormalised, three
+  times the bright pass's energy at its radius 0.5, the widest mip (1/32 resolution) as strong as the finest.
+- **Defaults** (`bloom-params.ts`, mirrored by `presets/modern.json`): `threshold` 0.9 (linear; the Modern output,
+  Khronos PBR Neutral at exposure 0.85, starts compressing near there), `radius` 0.3 (about 70 % of the glow in the
+  finest mip), `strength` 0.5. The stage adds the glow's colour only; the scene's alpha is kept.
+- **Bloom intensity** scales `strength` around that default (`resolve-settings.ts`: intensity times the preset's
+  strength), so 1 is the default at every level, `low` to `ultra`, and 2 is twice it.
+
 ## Parameters per level
 
 | Setting              | `classic` | `low` to `ultra`                      | Built (T-457) |
@@ -233,3 +253,5 @@ shapeless (`work/t-450/fix-a/w3-w4-dof2-sky.png`); about 0.3 GPU ms at 2560x1440
 - `apps/game/src/scenes/match/validation/features/lens.ts`
 - `apps/game/e2e/modern-lens-frames.ts`
 - `apps/game/src/render-kit/stack/features/scene-pass.ts` one scene draw per pipeline render (`markFresh`)
+- `apps/game/src/render-kit/stack/features/bloom.ts` the bright pass, the normalised mip weights (T-517)
+- `apps/game/src/render-kit/stack/features/bloom-params.ts` the `bloom` lever group

@@ -73,6 +73,7 @@ import {
   selectLights,
   type StaticEmitter
 } from './pool.ts';
+import { isSignEmitter } from './static-emitters.ts';
 
 /** The `lighting` contribution's id. */
 export const LOCAL_LIGHTS_ID = 'local-lights';
@@ -316,6 +317,8 @@ export const createLocalLights = (context: LocalLightsContext) => {
   let params: LocalLightParams | undefined;
   let placed: readonly StaticEmitter[] = [];
   let statics: readonly StaticEmitter[] = [];
+  /** Static emitters eligible for the fog volume (T-517 Part F: excludes self-lit signs, cached off the frame path). */
+  let volumeStatics: readonly StaticEmitter[] = [];
   let staticLevel = 'classic';
 
   /** Keeps the eligible emitters when the map or Shadow quality changes. */
@@ -325,6 +328,7 @@ export const createLocalLights = (context: LocalLightsContext) => {
         EMISSIVE_DECISIONS[light.source]?.levels === undefined ||
         emitsAt(light.source, staticLevel)
     );
+    volumeStatics = statics.filter((light) => !isSignEmitter(light.source));
   };
   let pool: PointLight[] = [];
   let buffer: LightBuffer | undefined;
@@ -581,8 +585,10 @@ export const createLocalLights = (context: LocalLightsContext) => {
       placed = next;
       refreshStatics();
     },
-    /** The static emitters now (probe GI and the fog volume, later phases of T-450, read them). */
-    statics: () => statics
+    /** The static emitters now (probe GI and the light buffer read them). */
+    statics: () => statics,
+    /** Static emitters that light the fog volume (real lamps and lava only; self-lit signs excluded, T-517 Part F). */
+    volumeStatics: () => volumeStatics
   };
 };
 

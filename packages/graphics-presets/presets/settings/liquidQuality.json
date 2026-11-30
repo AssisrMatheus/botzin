@@ -3,7 +3,7 @@
   "built": ["classic", "low", "medium", "high", "ultra"],
   "cite": {
     "classic": "The original's water, acid and lava: docs/research/sky-water.md; apps/game/src/render-kit/world/water.ts",
-    "high": "docs/modern-rendering/water.md#liquids-as-built-t-461; built and measured by T-461 (feature scene, 2560x1440, RTX 3070)",
+    "high": "docs/modern-rendering/water.md#liquids-as-built-t-461; built and measured by T-461 (feature scene, 2560x1440, RTX 3070); T-517 Part F: water.gridQuads 256 (metalworld_2 ultra GPU mean 3.01 to 3.07 ms at 256 against 3.19 to 3.33 at 384, Part D 2.89; work/look-pass/f/final/perf-mw2*)",
     "low": "docs/modern-rendering/water.md#liquids-as-built-t-461; built and measured by T-461 (feature scene, 2560x1440, RTX 3070)",
     "medium": "docs/modern-rendering/water.md#liquids-as-built-t-461; built and measured by T-461 (feature scene, 2560x1440, RTX 3070)",
     "ultra": "docs/modern-rendering/water.md#liquids-as-built-t-461; built and measured by T-461 (feature scene, 2560x1440, RTX 3070)"
@@ -43,16 +43,16 @@
       "liquids.acidLava": "modern",
       "water.caustics": false,
       "water.fftSize": 128,
-      "water.gridQuads": null,
+      "water.gridQuads": 128,
       "water.level": "medium",
       "water.rippleWindow": 256,
       "water.waveCascades": 3
     },
     "ultra": {
       "liquids.acidLava": "modern",
-      "water.caustics": true,
+      "water.caustics": false,
       "water.fftSize": 256,
-      "water.gridQuads": 384,
+      "water.gridQuads": 256,
       "water.level": "ultra",
       "water.rippleWindow": 1024,
       "water.waveCascades": 7

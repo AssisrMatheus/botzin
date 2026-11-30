@@ -72,7 +72,11 @@ import {
 import { createLiquids } from './features/liquids/liquids.ts';
 import { rippleEvents } from './features/liquids/ripple-events.ts';
 import { createLocalLights } from './features/local-lights/local-lights.ts';
-import { createModernOutput } from './features/output-transform.ts';
+import {
+  createModernGrade,
+  createModernOutput,
+  type CustomGradeLut
+} from './features/output-transform.ts';
 import { createParticles } from './features/particles/particles.ts';
 import { prePassFeature } from './features/pre-pass.ts';
 import {
@@ -414,7 +418,9 @@ export const createPipeline = ({
         chain.feature.scenePass
       );
 
-      return exactAdditive ? chain.additive.composite(color) : color;
+      return exactAdditive
+        ? chain.additive.composite(color, frame.lightingModel === 'realtime')
+        : color;
     }
   });
   // The overlay layers are composited over the frame after the `display` slot (T-457), so no display effect (grade,
@@ -471,9 +477,11 @@ export const createPipeline = ({
     order: 20,
     slot: 'display'
   };
-  // The output and lens part of the frame (T-457, lens-effects.md): what `setLens` built, none in Classic.
+  // The output and lens part of the frame (T-457, T-517, lens-effects.md): what `setLens` built, none in Classic.
   let lens: LensSetup = CLASSIC_LENS;
   let modernOutput: ReturnType<typeof createModernOutput> | undefined;
+  let modernGrade: ReturnType<typeof createModernGrade> | undefined;
+  let customGrade: CustomGradeLut | undefined;
   const lensStages = new Map<string, LensStage>();
   /** The motion blur amount and the lens flags the built stages read live. */
   const motionAmount = { value: 0 };
@@ -715,6 +723,7 @@ export const createPipeline = ({
       localLights.dispose();
       resolve?.dispose();
       for (const stage of lensStages.values()) stage.dispose();
+      modernGrade?.dispose();
       pyramid?.dispose();
       prePass?.dispose();
       chain.additive.dispose();
@@ -775,7 +784,10 @@ export const createPipeline = ({
       ...(localLights.params() === undefined
         ? {}
         : { 'local-lights': localLights.ownedResources() }),
-      // Listed only while built, so the Classic record is unchanged (T-457).
+      // Listed only while built, so the Classic record is unchanged (T-457, T-517).
+      ...(modernGrade === undefined
+        ? {}
+        : { grade: modernGrade.ownedResources() }),
       ...Object.fromEntries(
         [...lensStages.values()].map((stage) => [
           stage.id,
@@ -852,8 +864,9 @@ export const createPipeline = ({
       chain.feature.markFresh();
       chain.additive.markFresh();
       // The ambient's frame (T-458): change events, the rebake scheduler's chunks and blend; nothing in Classic.
-      // The Modern sun look first, so the ambient's change polling sees this frame's sun (T-467).
+      // The Modern sun look first, so the ambient's change polling and per-map grade see this frame's look (T-467, T-517).
       lighting.syncLook();
+      modernGrade?.sync();
       ambient.frame();
       // The local lights' frame (T-463): the steal rule over this frame's submissions; Classic only clears the sink.
       localLights.frame();
@@ -869,9 +882,9 @@ export const createPipeline = ({
       particles.frame();
       // The additive pass at half resolution while the particles fade against the depth (T-450 final validator).
       chain.additive.setHalf(exactAdditive && particles.halfAdditive());
-      // The volumetrics (T-462): the placed lamps of the local lights (T-463 static emitters, read only at `ultra`), the
-      // volumetric shadow map when due, then the fog volume's inject and integrate, all at the top level.
-      volumetrics.setLamps(localLights.statics());
+      // The volumetrics (T-462): real placed lamps and lava (T-463 static emitters excluding self-lit signs, T-517 Part
+      // F; read only at `ultra`), the volumetric shadow map when due, then the fog volume's inject and integrate.
+      volumetrics.setLamps(localLights.volumeStatics());
       // The storm's lightning in the volume (`weather.flashInFogVolume`), from the particles' frame above (T-465).
       volumetrics.readFlashes(particles.flashes);
       volumetrics.frame();
@@ -945,6 +958,14 @@ export const createPipeline = ({
       rebuild();
 
       return undefined;
+    },
+    /**
+     * Debug look development only (`features/tone-grade.ts`): sets or clears a loaded `.cube` LUT override handed to
+     * the shipped Modern `display`-slot grade (ADR 0051 Amendment 2, T-517).
+     */
+    setCustomGrade: (lut: CustomGradeLut | undefined) => {
+      customGrade = lut;
+      modernGrade?.setCustom(lut);
     },
     /** Turns the additive particles' exact accumulation on or off (ADR 0022) and rebuilds the graph. */
     setExactAdditive: (enabled: boolean) => {
@@ -1171,7 +1192,18 @@ export const createPipeline = ({
       lens = next;
 
       if (next.output !== previous.output) {
-        if (next.output === 'modern') modernOutput ??= createModernOutput();
+        if (next.output === 'modern') {
+          modernOutput ??= createModernOutput();
+          if (modernGrade === undefined) {
+            modernGrade = createModernGrade();
+            if (customGrade !== undefined) modernGrade.setCustom(customGrade);
+            stages.add(modernGrade.stage);
+          }
+        } else if (modernGrade !== undefined) {
+          stages.remove(modernGrade.stage.id);
+          retired.push(modernGrade);
+          modernGrade = undefined;
+        }
         output.modern = next.output === 'modern' ? modernOutput : undefined;
       }
 

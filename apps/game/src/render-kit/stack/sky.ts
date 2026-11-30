@@ -45,6 +45,9 @@ import {
   ZeroFactor
 } from 'three/webgpu';
 
+import { classicSurfaceThroughOutput } from './features/liquid-output.ts';
+import { LIQUID_COMPENSATION } from './features/output-transform.ts';
+import { activeLook } from './modern-look.ts';
 import { skyCloudParams } from './sky-cloud-params.ts';
 import { cloudSpeed, windDirection } from './sky-cloud-rules.ts';
 import { createCloudLayer } from './sky-clouds.ts';
@@ -386,17 +389,43 @@ export const createSky = ({
   /** The bans pick the face per fragment (`rayFace`): analytic gradients, stable across box edges. */
   const banSkyTexel = makeSkyTexel(true);
 
-  // One draw for five faces.
-  boxMaterial.colorNode = Fn(() => {
-    // Clipped fragments leave before any fetch, as the stock draw's clip plane does (T-274: the fetches first cost a third of the frame).
-    If(drawnFace(face).not(), () => {
-      Discard();
-    });
+  /** The box's colour node; `throughModern` hands the Modern curve and grade the colour they show as Classic does. */
+  const boxColour = (throughModern: boolean) =>
+    Fn(() => {
+      // Clipped fragments leave before any fetch, as the stock draw's clip plane does (T-274: the fetches first cost a third of the frame).
+      If(drawnFace(face).not(), () => {
+        Discard();
+      });
 
-    const texel = skyTexel(face, bool(true));
+      const texel = skyTexel(face, bool(true));
 
-    return vec4(texel.rgb, 1);
-  })();
+      return vec4(
+        throughModern
+          ? classicSurfaceThroughOutput(texel.rgb, float(1))
+          : texel.rgb,
+        1
+      );
+    })();
+  // One draw for five faces. The Classic node stays the material's while no Modern grade is mounted (Classic's program
+  // and frame unchanged).
+  const classicBoxColour = boxColour(false);
+  // T-517 Part G: a map look that keeps the Classic painted box under the Modern clouds shows it as Classic does.
+  let modernBoxColour: typeof classicBoxColour | undefined;
+
+  boxMaterial.colorNode = classicBoxColour;
+  /** Puts the Modern box colour on while a Modern grade is mounted and the map look shows the Classic box. */
+  const syncBoxColour = () => {
+    const modern = LIQUID_COMPENSATION.value === 1 && activeLook.classicSkyBox;
+
+    modernBoxColour ??= modern ? boxColour(true) : undefined;
+
+    const next = modern ? modernBoxColour : classicBoxColour;
+
+    if (next !== undefined && boxMaterial.colorNode !== next) {
+      boxMaterial.colorNode = next;
+      boxMaterial.needsUpdate = true;
+    }
+  };
   boxMaterial.depthTest = false;
   boxMaterial.depthWrite = false;
   boxMaterial.fog = false;
@@ -539,6 +568,7 @@ export const createSky = ({
   const setCameraHeight = (camera: { readonly y: number }) => {
     const state = skyBansInto(params, camera, bansScratch);
 
+    syncBoxColour();
     encodedBlend.value = skyBansParams.encodedBlend ? 1 : 0;
     cloudEncoded.value = skyCloudParams.encodedBlend ? 1 : 0;
     box.visible = state.drawBox && layers.box;

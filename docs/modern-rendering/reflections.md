@@ -325,35 +325,44 @@ subtractive and self-illuminated materials (effects, glows) never reflect; every
 port's Modern look values, not facts about the original**, chosen by viewing the textures (T-459 contact sheet of the bot,
 weapon, station, plate, bridge and ship textures). Each class has a lever for its amount and its blur.
 
-| Class               | Materials                                                                                                                                                                                  | Amount | Roughness | Why                                                                                                                     |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ | --------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `painted-metal`     | the bots (`player`, `BOT_G202`), weapons, drones, pickups, `dirigible`                                                                                                                     | 0.15   | 0.50      | clean painted metal panels with bare trim; a soft sheen that keeps team colours readable (T-467, was 0.25, 0.35)        |
-| `plated-metal`      | `metalplate1/3/4/5`, `station`, `METWALL*`, `MRC_METWALL*`, `WALL_METAL_GREY`, `RIVETBOX`, `GROUND_METAL_01`, `GROUND_GRID`, `METAL_PLATEDARK`, `METAL_STITCH`, `METSUP01`, `M_BARRELSIDE` | 0.35   | 0.55      | smooth plates and panels: broad, rough, tinted (T-467, was 0.30, 0.25)                                                  |
-| `painted-structure` | `pipe1`, `platform`, `chimney`, `CONTAINER_BROWN`                                                                                                                                          | 0.10   | 0.65      | dull scuffed paint over metal (T-467, was 0.12, 0.55)                                                                   |
-| `worn-metal`        | `ironbridge`, `steelship`, `metalplate2`, `metalrods`, `RUSTY_PLATES`, `CRUSTDOOR2`, `OLDPAINT1`, weapon `debris`                                                                          | 0.02   | 0.95      | rust and weathering: matte but for a faint, rough sky tint (the owner's brief: worn or rusted metal matte or nearly so) |
-| `glass`             | `WIND-OWA`, `WIND-OWB`, `WINDOWS_METAL_GREEN`                                                                                                                                              | 0.60   | 0.05      | window panes; transparency untouched (the term only adds light)                                                         |
-| `env-mapped`        | DTS materials without `NeverEnvMap` and no row (`wale`, `skins\base.lmale`)                                                                                                                | 0.15   | 0.45      | the original's own hint: a wet or painted sheen (T-467, was 0.20, 0.30)                                                 |
-| `matte`             | rock, wood, bones, foliage, brick, concrete, terrain, effects                                                                                                                              | 0      | —         | hand-painted diffuse                                                                                                    |
+| Class               | Materials                                                                                                                                                                                  | Amount | Roughness | Direct Sun Spec (`str / r`) | SSR (`ultra`) | Why                                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ | --------- | --------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `painted-metal`     | the bots (`player`, `BOT_G202`), weapons, drones, pickups, `dirigible`                                                                                                                     | 0.06   | 0.75      | 0.08 / 0.55                 | No            | painted metal panels with bare trim; restrained satin highlight, cavity-masked, no grazing plastic rim (T-517)   |
+| `plated-metal`      | `metalplate1/3/4/5`, `station`, `METWALL*`, `MRC_METWALL*`, `WALL_METAL_GREY`, `RIVETBOX`, `GROUND_METAL_01`, `GROUND_GRID`, `METAL_PLATEDARK`, `METAL_STITCH`, `METSUP01`, `M_BARRELSIDE` | 0.55   | 0.60      | 0.10 / 0.50                 | No            | scuffed steel plates and panels: cavity-masked rough satin, sky-cube only so `ultra` matches `low..high` (T-517) |
+| `painted-structure` | `pipe1`, `platform`, `chimney`, `CONTAINER_BROWN`                                                                                                                                          | 0.03   | 0.85      | 0.03 / 0.75                 | No            | dull scuffed paint over metal with a whisper of direct sun highlight (T-517)                                     |
+| `worn-metal`        | `ironbridge`, `steelship`, `metalplate2`, `metalrods`, `RUSTY_PLATES`, `CRUSTDOOR2`, `OLDPAINT1`, weapon `debris`                                                                          | 0.01   | 0.95      | 0                           | No            | rust and weathering: matte but for a faint, rough sky tint (T-517)                                               |
+| `glass`             | `WIND-OWA`, `WIND-OWB`, `WINDOWS_METAL_GREEN`                                                                                                                                              | 0.30   | 0.15      | 0.30 / 0.12                 | Yes           | smooth window panes (`roughness <= 0.20`); neutral sky tint, no cavity mask, transparency untouched (T-517)      |
+| `env-mapped`        | DTS materials without `NeverEnvMap` and no row (`wale`, `skins\base.lmale`)                                                                                                                | 0.06   | 0.60      | 0                           | No            | the original's own hint: a subtle rough sheen (T-517)                                                            |
+| `matte`             | rock, wood, bones, foliage, brick, concrete, terrain, effects                                                                                                                              | 0      | —         | 0                           | No            | hand-painted diffuse                                                                                             |
 
-The term is `F x amount x reflection( R, roughness ) x mix( 1, hue, albedoTint )` added to the lit colour before the
-fog, with Schlick `F0 = 0.04` (paint and glass) and `hue` the albedo over its brightest channel: head-on a
-`painted-metal` surface adds under 1 % of what it reflects and at grazing angles 15 %, so nothing reads as chrome, and
-with `reflections.albedoTint` 0.7 (T-467, owner 2026-11-20: "broad, rough, tinted reflections that keep the albedo's
-colour") the reflection takes the paint's colour rather than a grey sky sheen. Only glass and the liquids stay sharp. A self-fogging interior fades the term by its per-vertex haze like its lit colour.
+The term is `F_rough x amount x cavity x specAO x shadowOcc x reflection( R, roughness ) x tint` added to the lit colour
+before the fog (T-517):
+
+- **Roughness-attenuated Fresnel** (Lagarde, _Moving Frostbite to PBR_): `F0 + (max(1 - roughness, F0) - F0) * (1 - cosTheta)^5`
+  with `F0 = 0.04`, capping grazing reflectance on rough classes so bots and painted props never pick up a plastic rim.
+- **Albedo cavity mask & tint:** non-glass classes mask the reflection by `smoothstep(cavityMin, cavityMax, luma(albedo))`
+  (0.06 to 0.35 linear Rec. 709) and tint with `mix(1, albedo, albedoTint)` (default 0.55) instead of dividing out
+  albedo darkness, so painted seams and rivets reflect nothing. Smooth `glass` skips the cavity mask and takes a neutral
+  sky tint (`1`) so dark tinted window panes still reflect the sky.
+- **Specular occlusion:** Lagarde specular AO `saturate((cosTheta + ao)^(2^(-16 * roughness - 1)) - 1 + ao)` from
+  `ambientOcclusion` multiplied by `mix(1 - shadowOcclusion, 1, sunVisibility)` (default `shadowOcclusion` 0.65) from
+  `RealtimeLambertModel`'s `sunVisibility`, keeping shadowed plates and contact creases free of bright sky glare.
+- A self-fogging interior fades the term by its per-vertex haze like its lit colour.
 
 **Per level.**
 
-| Level     | Water                          | Reflective materials                           |
-| --------- | ------------------------------ | ---------------------------------------------- |
-| `classic` | T-205's original               | none (the original's look)                     |
-| `low`     | sky cube                       | sky cube                                       |
-| `medium`  | linear march, sky fallback     | sky cube                                       |
-| `high`    | pyramid march, sky fallback    | sky cube                                       |
-| `ultra`   | pyramid march, planar fallback | pyramid march (the water's pass), sky fallback |
+| Level     | Water                          | Reflective materials                                          |
+| --------- | ------------------------------ | ------------------------------------------------------------- |
+| `classic` | T-205's original               | none (the original's look)                                    |
+| `low`     | sky cube (64)                  | sky cube                                                      |
+| `medium`  | linear march, sky fallback     | sky cube                                                      |
+| `high`    | pyramid march, sky fallback    | sky cube                                                      |
+| `ultra`   | pyramid march, planar fallback | pyramid march on `glass` (`roughness <= 0.20`), sky cube rest |
 
-Screen space on materials only at `ultra`: the options table above keeps `ssr()` for other surfaces as an `ultra`
-option, and it reuses the water's pass rather than adding one. The pre-pass marks the opaque pixels to march in its
-normal target's alpha; the pass marches them from their own point and normal. Cost: see the measured table below.
+Screen space on materials only at `ultra` and strictly for smooth classes at `roughness <= 0.20` (`glass`; T-517):
+plated metal, painted metal, structures and bots sample the sky cube across `low`, `medium`, `high` and `ultra` so their
+look stays consistent across tiers. The pre-pass marks only those smooth opaque pixels in its normal target's alpha. Cost:
+see the measured table below.
 
 ## Reflections as built (T-459)
 
@@ -403,8 +412,9 @@ water; its glow is the emissive phase's.
   a suffix (empty in Classic, so the Classic programs are unchanged). The class uniforms follow the levers once a frame.
 
 **Levers (`reflections` group).** `edgeFade` 0.1, `edgeFadeX` 0.03, `maxDistance` 150, `thickness` 0.4, `fresnelF0`
-0.02, `roughness` 0, `skyRefreshFrames` 30, `materialAmount` 1, and an amount and a roughness per material class (the
-table's values).
+0.02, `roughness` 0, `skyRefreshFrames` 30, `materialAmount` 1, `albedoTint` 0.55, `cavityMin` 0.06, `cavityMax` 0.35,
+`shadowOcclusion` 0.65, `sunSpecGain` 1, `shapeWrap` 0.08, `botRimStrength` 0.14, `botRimPower` 3.5, and an amount and a
+roughness per material class (the table's values).
 
 **Not built.** The direction-indexed cube cache (deferred by the options table); velocity-based reprojection (the
 camera reprojection is exact for static geometry, moving objects lag one frame); a per-surface plane (the march uses the

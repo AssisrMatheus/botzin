@@ -224,8 +224,8 @@ export const volumetricLevers = defineLevers(
       flag: true
     },
     lampScatter: {
-      cite: 'placed lamps in the volume: times the local lights gain (localLights.gain), with their decay (look value; the glow of lava in the haze)',
-      number: [6, 0, 50, 0.1]
+      cite: 'placed lamps in the volume: times the local lights gain (localLights.gain), with their decay (T-517 Part F look value: 1.5, was 6, restrained glow on real lava and lamps)',
+      number: [1.5, 0, 50, 0.1]
     },
     noiseAmount: {
       cite: 'fog.volumeNoise: depth of the drifting noise on the layers density, mean kept (look value)',

@@ -1332,8 +1332,9 @@ scene depth, so the resolver derives the pre-pass at scale 0.5 for those Liquid 
 only the bed it was built over: no foam ring at a pole or a bot.
 
 **Departures from the plan above** (each a smaller scope, not a different look): Low animates its normal with four
-analytic trains instead of a baked FFT loop; High and Ultra move the Classic grid's vertices with the two longest
-cascades instead of a camera-following grid (`water.gridQuads` is not read yet); no bicubic normals within 50 m; no
+analytic trains instead of a baked FFT loop; T-517 Part F wired `water.gridQuads` (128 at `medium`, 256 at `high`
+and `ultra`; 384 at `ultra` measured 0.1 to 0.27 ms slower on metalworld_2, `work/look-pass/f/final/perf-mw2*/`) to swap in a shared camera-following warped grid on water and acid meshes (restoring the Classic mesh when
+off); no bicubic normals within 50 m; no
 variance mips (the footprint fade above); no underside (Snell's window): under the surface the T-455 underwater
 medium draws. Ripple stamps come from the feature scene's wading bot, the rain (T-465) and the match's water splashes:
 `render-kit/effects/splash.ts` notes each splash into `features/liquids/ripple-events.ts`, which the pipeline drains into
@@ -1361,13 +1362,16 @@ waterline with it: the foam now goes on after the fade, with its own over a tent
 is unchanged (`foamShallowDepth`, `foamShoreBand`): a thin soft white line at the waterline (shore foam 2.3, 2.9 and
 2.8 % at medium, high and ultra; foam off 0).
 
-**Moving shoreline (T-482).** From Medium upward, the water mesh supplies a long directional wave on banks
+**Moving shoreline (T-482; surface foam superseded by T-517, owner 2026-11-29).** From Medium upward, the water mesh supplies a long directional wave on banks
 where the mission's two wave trains provide less than the map's minimum excursion. This extra
 excursion tapers to zero over the block's `ShoreDepth`. Swamp's `swamp_water` specifies zero wave magnitude
 and flow and 2 m shore depth. World_1's River and Islands' Water specify magnitudes 1 and 2, giving 0.5 and
 1 m peak excursion. At the default both already supply enough displacement. The mission evidence is the
 `WaterBlock` in `base/data/missions/{swamp,world_1,Islands}.mis`. The Modern vertex hook moves the surface
-on the liquid clock and leaves the gameplay water plane at its mission elevation.
+on the liquid clock and leaves the gameplay water plane at its mission elevation. The shore and offshore foam
+layers described below were removed from the surface colour in T-517 under the owner's 2026-11-29 rule
+("every liquid surface looks the same as the original at every liquid level; Modern adds waves only"; see
+"Surface preservation pass (T-517)" below). Only `shoreWaveHeight` (the bank wave excursion) remains read.
 
 The signed bed texture retains the height of dry ground above the still plane. Adding the displaced surface
 height relative to that plane gives the depth at the moving contact. Dividing by local bed slope estimates
@@ -1460,6 +1464,61 @@ is Hermitian. On the centred lattice, index 0 (`k = -N/2 dk`) is its own `-k` pa
 (`i k h`, `-kx kz / k h`) change sign under `k -> -k`, so they are not real there and leak into the field packed with
 them. Only the shortest cascade's band reaches Nyquist; before the fix its GPU height variance was 40 to 45 times its
 band integral (the CPU reference: 0.96), and its folded Jacobian grew foam with the whitecap bias out of reach.
+
+### Surface preservation pass (T-517)
+
+Owner rule (2026-11-29, supersedes T-482's foam on the surface): every liquid surface looks the same as the original at
+every liquid level; the Modern difference is the waves (geometry), not the surface texture.
+
+- **Surface colour (`liquid-surface-nodes.ts`):** at `low`, `medium`, `high` and `ultra`, water, acid and lava start
+  from `classic.premultiplied` and `classic.coverage` (the scrolled original `water2`, `water_brown`, `water_green` and
+  `lavapool` textures, their original opacity and shore transition; `world_3`'s 0.4-opacity surface shows the sunken
+  ruins again). Removed from the surface colour: the refraction replacement (`viewportSharedTexture`, Beer-Lambert
+  absorption, Henyey-Greenstein scatter, caustics), Worley shore and open-water foam, Voronoi lava crust plates, the
+  opaque sky-reflecting sheet, and sun glint on swamp's brown water (`isMurkySurface`).
+- **Wave geometry and subtle micro-lighting:** water and acid keep Modern's FFT vertex displacement, shore depth
+  attenuation (`tanh`), bank swash (`shoreWaveHeight`) and interaction ripples (`medium`..`ultra`). From `medium` to
+  `ultra` (T-517 Part F), `liquids.ts` builds a shared camera-following warped unit grid (`water.gridQuads`: 128 at
+  `medium`, 256 at `high` and `ultra` in `liquidQuality.json`, `null` on `low` and `classic`) and swaps it onto
+  water and acid meshes through `LiquidHook.geometry` (restoring the Classic mesh when hooks clear). On maps whose
+  mission sets `waveMagnitude > 0` (every water/acid map except calm `swamp`, where `waveMagnitude = 0`), three
+  mission-driven Gerstner-like wave trains (`MISSION_WAVE_TRAINS`, scaled by `waveAmplitude` and `distortGridScale`)
+  combine with the choppy FFT cascades so wave geometry reads clearly even in a still frame, while matching analytic
+  slopes feed the subtle slope shade (`liquids.waveSlopeShade`, default `0.08`, about ±8 %, hue unchanged, 1.0 when
+  flat) and tightly capped GGX sun glint (`liquids.waveGlint` `0.14`, `liquids.waveGlintRoughness` `0.22`, off on lava
+  and murky swamp water). The surface colour reads the same from `low` to `ultra`; levels change wave and ripple detail.
+- **Lava (`world_4`):** keeps `lavapool` (`classic.premultiplied` / `classic.coverage`), adds a slow viscous analytic
+  swell (`liquids.lavaWaveScale`, default `0.25`, about a quarter of the water wave height, depth-faded at the shore)
+  with subtle slope shading and no sun glint, and derives MRT `emissive` directly from the bright texels of
+  `classic.surface` (`smoothstep(0.35, 0.75, luma) * liquids.lavaGlow`, default `1.4`).
+- **Presets and feature wiring:** `liquidQuality.json` sets `water.caustics` to `false` at `ultra`; `liquidPlan` sets
+  `refraction: false`, `foam: 'none'` and `caustics: false`; `liquids.ts` no longer bakes the Worley foam pattern or
+  reads `activeLook.liquids.{openWaterFoam,shoreFoam}` (`shoreWaveHeight` stays for the bank swash wave).
+
+### Surface colour through the Modern output (T-517 Part G)
+
+The colour hooks start from the Classic surface, but the Modern output curve (exposure, saturation, contrast, Khronos
+PBR Neutral) and the per-map grade sat on top: swamp's grey-mauve water read amber, metalworld_2's acid 34 to 54 darker,
+world_1's river 20 darker (validator, `work/look-pass/validate/`). Measured with the grade off and the curve near
+identity, the gaps fell by half (`work/look-pass/g/attrib/`): the output was most of it.
+
+- **Pre-compensation in the colour hooks (`features/liquid-output.ts`).** Water, acid and lava start from
+  `classicSurfaceThroughOutput(classic.premultiplied, classic.coverage)`: the unpremultiplied Classic surface is
+  encoded as the Classic output shows it, passed through the mounted grade's inverse table (`invertGrade`, one shared
+  32^3 table that `createModernGrade` bakes with `bakeInverseGradeInto` on a map or lever change) and the exact inverse
+  of the curve (`modernOutputInverse`: Neutral's desaturation, compression and toe, the contrast, saturation and
+  exposure), then premultiplied again. The curve and the grade then show a fully covering surface as Classic shows it;
+  a translucent surface is blended with what lies behind before the curve, which is linear below its shoulder, so its
+  own share comes out as Classic's. `LIQUID_COMPENSATION` is 1 only while a Modern grade is mounted, so with the
+  Classic output the colour is the Classic one unchanged. The slope shade and the glint stay on top.
+- **Tests.** `liquid-colour.test.ts` walks each hook's colour node (water, acid, lava) and requires the Classic
+  premultiplied surface and coverage in it (a constant surface fails); `output-transform.test.ts` requires the inverse
+  table to undo the graded display within two 8-bit steps.
+- **First try, not kept.** A coverage mark in the scene pass's alpha, read by the scene stage, missed the far surfaces
+  (world_1's river, iceland's water) and caught unrelated shapes whose material writes alpha 0
+  (`work/look-pass/g/mask/`).
+- **What it does not cover.** The surface is still fogged by the Modern fog (the Classic haze is held at 0 under it),
+  and what lies under a translucent surface is lit by the Modern model.
 
 ### three.js r187 notes (found by T-461)
 
@@ -1559,4 +1618,5 @@ Each named compute node (`water spectrum`, `water fft rows`, `water fft columns`
 - `apps/game/src/render-kit/stack/features/liquids/liquid-surface-nodes.ts` the liquid hook's nodes: water, acid, lava, caustics
 - `apps/game/src/render-kit/stack/features/liquids/water-reference.ts` the CPU reference of sections 1 to 4 and 11
 - `apps/game/src/render-kit/world/liquid-surface.ts` the liquid hook's types
+- `apps/game/src/render-kit/stack/features/liquid-output.ts` the liquid surfaces' pass through the inverse grade and curve (T-517 Part G)
 - `apps/game/src/scenes/match/validation/features/liquids.ts` the liquids feature scene and its frame check

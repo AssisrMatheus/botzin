@@ -55,6 +55,14 @@ import {
 /** T-467: the map look's abyss shade (`activeLook.abyssShade`), one shared uniform read each frame. */
 const ABYSS_SHADE = uniform(1).onFrameUpdate(() => activeLook.abyssShade);
 
+/**
+ * T-517 Part G: 0 while the map look shows the Classic painted sky box (`activeLook.classicSkyBox`), which then takes no
+ * Modern fog above the horizon band, as the Classic sky takes only its bans there; 1 otherwise (the atmosphere's share).
+ */
+const SKY_AFFECT_SCALE = uniform(1).onFrameUpdate(() =>
+  activeLook.classicSkyBox ? 0 : 1
+);
+
 /** How a material marks itself for the Modern fog: `userData.modernFog` (userData is not in three's material cache key). */
 export type ModernFogMark =
   /** Hidden while the Modern fog is on (the Classic sky's fog bans: the layers draw the horizon join instead). */
@@ -483,7 +491,7 @@ export const layerFogNode = (
     // meet in the same fog, easing to `skyAffect` above.
     const skyWeight = mix(
       float(1),
-      fog.skyAffect,
+      fog.skyAffect.mul(SKY_AFFECT_SCALE),
       smoothstep(0, max(fog.horizonBlend, 1e-3), d.y)
     );
 

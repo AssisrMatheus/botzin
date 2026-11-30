@@ -14,6 +14,7 @@ import { glowOfDecision } from '../emissive/emissive-decisions.ts';
 import {
   GLOW_MASK,
   glowOf,
+  isSignEmitter,
   lavaEmittersOf,
   layerEmittersOf,
   mapEmittersOf,
@@ -44,7 +45,10 @@ test.skipIf(!existsSync(PANEL_PNG))(
       10
     );
 
-    expect(light?.intensity ?? 0).toBeCloseTo(25 * Math.PI * measured.share, 7);
+    expect(light?.intensity ?? 0).toBeCloseTo(2 * measured.share, 7);
+    expect(light?.cutoff ?? 0).toBeCloseTo(5.5, 7);
+    expect(isSignEmitter(light?.source ?? '')).toBe(true);
+    expect(isSignEmitter('liquid:Lava:~/data/textures/lavapool')).toBe(false);
     expect(measured.colour[1]).toBeGreaterThan(2 * measured.colour[0]);
     for (const [index, value] of measured.colour.entries()) {
       expect(light?.colour[index] ?? 0).toBeCloseTo(value, 7);

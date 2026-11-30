@@ -28,7 +28,7 @@
       "weather.wetGround": false
     },
     "high": {
-      "particles.gpuExtra": 1,
+      "particles.gpuExtra": 0.5,
       "particles.level": "high",
       "particles.lit": true,
       "particles.soft": 1.5,
@@ -58,7 +58,7 @@
       "weather.wetGround": false
     },
     "medium": {
-      "particles.gpuExtra": 0.5,
+      "particles.gpuExtra": 0.25,
       "particles.level": "medium",
       "particles.lit": true,
       "particles.soft": 1,

@@ -226,6 +226,8 @@ export const createModernSky = ({
   let anchor: readonly [number, number, number] = [1, 1, 1];
   // Set once the anchor is measured: the sky-to-fog tint is measured only after it.
   let anchored = false;
+  // T-517 Part G: off while the map look shows the Classic painted box on screen; the tables still bake for the cube.
+  let onScreen = true;
 
   // The zenith's own colour (owner, 2026-11-20: "make it closer to the WoW reference frames"; the sky read washed). The
   // anchor sets each channel so the horizon is the mission's fog colour, and the same per-channel factor greyed the
@@ -364,7 +366,7 @@ export const createModernSky = ({
     sky.baker.setSkyLuminanceFactor(anchor);
     zenithGain.value.copy(zenithGainOf(raw, horizon, anchor));
     anchored = true;
-    mesh.visible = true;
+    mesh.visible = onScreen;
   };
   // A lever-moved sun's horizon is measured once its bake has finished; the tint goes to `onHorizonTint`.
   let tintPending = false;
@@ -488,7 +490,12 @@ export const createModernSky = ({
     /** Resolves when the shaders compiled and the anchor is set. */
     ready,
     /** A second live mesh over the same tables (for the sky cube's scene). */
-    secondMesh: () => sky.baker.createSkyMesh({ showSunDisc: false })
+    secondMesh: () => sky.baker.createSkyMesh({ showSunDisc: false }),
+    /** Shows the sky on screen, or leaves the screen to the Classic box (T-517 Part G); the cube keeps its own mesh. */
+    setOnScreen: (on: boolean) => {
+      onScreen = on;
+      mesh.visible = anchored && on;
+    }
   };
 };
 

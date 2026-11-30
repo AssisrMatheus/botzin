@@ -145,17 +145,37 @@ export const flashEnvelope = (
 export const particleLevers = defineLevers(
   'particles',
   {
+    emberEmissiveCap: {
+      cite: 'extra GPU particles: per-channel cap on what one ember writes to MRT emissive so no ember becomes a bloom firefly (authored Modern look, T-517)',
+      number: [0.6, 0, 2, 0.05]
+    },
+    emberEmissiveGain: {
+      cite: 'extra GPU particles: scale of an ember colour into MRT emissive (authored Modern look, T-517)',
+      number: [0.35, 0, 2, 0.05]
+    },
     emberGravity: {
       cite: 'extra GPU particles: downward acceleration of a spark, m/s^2 (look value, T-465)',
       number: [9.8, 0, 30, 0.1]
     },
     emberLife: {
-      cite: 'extra GPU particles: a spark lives this many seconds at most (look value, T-465)',
-      number: [0.9, 0.1, 4, 0.05]
+      cite: 'extra GPU particles: a spark lives this many seconds at most (authored Modern look, T-465, T-517)',
+      number: [0.7, 0.1, 4, 0.05]
+    },
+    emberMaxPixels: {
+      cite: 'extra GPU particles: maximum screen-space radius of an ember in pixels (authored Modern look, T-517)',
+      number: [3, 0.5, 16, 0.5]
+    },
+    emberMaxSize: {
+      cite: 'extra GPU particles: maximum world-space radius of an ember in metres (authored Modern look, T-517)',
+      number: [0.06, 0.01, 0.3, 0.005]
+    },
+    emberRate: {
+      cite: 'extra GPU particles: respawn rate of dead ember slots per second while the source layer is live (authored Modern look, T-517)',
+      number: [2.5, 0, 15, 0.25]
     },
     emberSize: {
-      cite: "extra GPU particles: a spark is this share of its source particle's size (look value, T-465)",
-      number: [0.06, 0.01, 1, 0.01]
+      cite: "extra GPU particles: a spark's radius as a share of its source particle's size, before emberMaxSize (authored Modern look, T-465, T-517)",
+      number: [0.03, 0.005, 0.5, 0.005]
     },
     emberSpeed: {
       cite: 'extra GPU particles: the launch speed of a spark, m/s (look value, T-465)',

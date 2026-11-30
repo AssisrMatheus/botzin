@@ -1,26 +1,20 @@
-// The Modern liquid surface's shader (T-461, water.md sections 6, 8, 9 and "Foam"; "Future required features":
-// caustics): a forward hook on the Classic water material that replaces its colour and, from Medium, its vertex height.
-// Water and acid share one model (normals from the FFT cascades or Low's analytic trains, ripples, refraction of the
-// scene behind with depth absorption and in-water scatter, caustics on the bed seen through it, Schlick Fresnel with the
-// reflection hook, a GGX sun glint, the cartoon two-tone foam, the Classic haze, the shore fade); lava is its own: slow
-// crust plates over molten cracks with an emissive output and no sky reflection. Built once per surface and level;
-// every per-frame value is a uniform.
+// The Modern liquid surface's shader (T-461, T-517; water.md "Liquids as built"): a forward hook on the Classic water
+// material that preserves the original surface texture, opacity and shore transition (`classic.premultiplied` and
+// `classic.coverage`) at every quality level, adding Modern wave geometry (FFT vertex displacement, shore attenuation
+// and ripples for water/acid; slow viscous swell for lava) and at most a subtle wave-normal slope shade (±8 %, hue
+// unchanged) plus a tightly capped sun glint (off on lava and murky swamp water). Lava emissive comes from the bright
+// texels of the original `lavapool` texture. Built once per surface and level; every per-frame value is a uniform.
 // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
 import {
   abs,
-  cameraFar,
-  cameraNear,
   cameraPosition,
   clamp,
   cos,
   dot,
-  exp,
   float,
   floor,
   Fn,
-  fract,
   fwidth,
-  If,
   int,
   ivec2,
   length,
@@ -28,36 +22,28 @@ import {
   min,
   mix,
   normalize,
-  perspectiveDepthToViewZ,
   positionLocal,
-  positionView,
   positionWorld,
   pow,
-  reflect,
-  refract,
-  screenUV,
+  select,
   sin,
   smoothstep,
-  sqrt,
-  sRGBTransferEOTF,
-  sRGBTransferOETF,
   tanh,
   texture,
   uniform,
   vec2,
   vec3,
-  vec4,
-  viewportSharedTexture
+  vec4
 } from 'three/tsl';
 import {
+  BufferAttribute,
+  BufferGeometry,
   type DataTexture,
   type Node,
-  type StorageTexture,
-  type TextureNode,
+  Vector2,
   Vector3
 } from 'three/webgpu';
 
-import type { LiquidReflection } from '../../../world/liquid-reflection.ts';
 import type {
   LiquidClassicNodes,
   LiquidHook,
@@ -66,51 +52,93 @@ import type {
 import type { RippleField, WaveCascades } from './liquid-compute.ts';
 import type { LiquidPlan } from './liquid-params.ts';
 
+import { WARP_MARGIN } from '../../../world/water-eye.ts';
 import { FLUID_SPACE_OFFSET } from '../../../world/world-environment.ts';
+import { classicSurfaceThroughOutput } from '../liquid-output.ts';
 import { RIPPLE_TEXEL } from './liquid-compute.ts';
-import { WATER_IOR } from './water-reference.ts';
+
+/** Camera-following warped grid radius, metres (water.md section 6: covers a 512 m block diagonal from any corner). */
+export const WATER_GRID_RADIUS = 724;
+/** Linear centre warp coefficient (water.md section 6: 0.25 m centre spacing at Q=256, ~16 m at rim). */
+export const WATER_GRID_WARP_A = 0.044;
+
+/** World-space spacing at the centre of a `quads x quads` warped grid, metres (camera snap step). */
+export const waterGridCentreSpacing = (quads: number) =>
+  WATER_GRID_RADIUS * (2 / Math.max(1, quads)) * WATER_GRID_WARP_A;
+
+/**
+ * Builds the shared `quads x quads` unit grid `[-1, 1]^2` for the camera-following Modern water surface (T-517 Part F,
+ * water.md section 6). Counter-clockwise winding viewed from `+Y` matches Classic `water.ts` so `FrontSide`/`BackSide`
+ * underwater flips work identically.
+ */
+// spec: docs/modern-rendering/water.md#6-displacement-height-on-the-classic-grid-medium-a-camera-following-grid-high-ultra
+export const createWaterGridGeometry = (quads: number) => {
+  const n = Math.max(2, Math.floor(quads));
+  const stride = n + 1;
+  const positions = new Float32Array(stride * stride * 3);
+
+  for (let iz = 0; iz <= n; iz += 1) {
+    const v = (iz / n) * 2 - 1;
+
+    for (let ix = 0; ix <= n; ix += 1) {
+      const u = (ix / n) * 2 - 1;
+      const at = (iz * stride + ix) * 3;
+
+      positions[at] = u;
+      positions[at + 1] = 0;
+      positions[at + 2] = v;
+    }
+  }
+
+  const indices = new Uint32Array(n * n * 6);
+  let cursor = 0;
+
+  for (let iz = 0; iz < n; iz += 1) {
+    for (let ix = 0; ix < n; ix += 1) {
+      const v00 = iz * stride + ix;
+      const v10 = v00 + 1;
+      const v01 = v00 + stride;
+      const v11 = v01 + 1;
+
+      // +Y upward normal (`(v01 - v00) x (v10 - v00) = +Y`), matching `water.ts`.
+      indices[cursor] = v00;
+      indices[cursor + 1] = v01;
+      indices[cursor + 2] = v10;
+      indices[cursor + 3] = v10;
+      indices[cursor + 4] = v01;
+      indices[cursor + 5] = v11;
+      cursor += 6;
+    }
+  }
+
+  const geometry = new BufferGeometry();
+
+  geometry.setAttribute('position', new BufferAttribute(positions, 3));
+  geometry.setIndex(new BufferAttribute(indices, 1));
+
+  return geometry;
+};
 
 /** The uniforms every surface of a built level reads, written once a frame from the `liquids` tuning and the sun. */
 export const createLiquidUniforms = () => ({
-  absorption: uniform(new Vector3(0.45, 0.14, 0.08)),
-  acidAbsorption: uniform(0.6),
-  acidGlow: uniform(0.15),
-  acidTint: uniform(new Vector3(0.36, 0.85, 0.16)),
   acidViscosity: uniform(0.45),
-  ambient: uniform(new Vector3(0.3, 0.32, 0.35)),
-  causticDepth: uniform(6),
-  causticStrength: uniform(0.8),
-  foamBrightness: uniform(1.6),
-  foamCore: uniform(0.15),
-  foamEdge: uniform(0.5),
-  foamScale: uniform(6),
-  foamShallowDepth: uniform(0.8),
-  foamShoreBand: uniform(4),
-  foamShoreSpacing: uniform(0.6),
-  foamStrandWidth: uniform(1.55),
-  foamStrength: uniform(1),
+  /** Snapped camera `(x, z)` centre of the camera-following warped grid, scene axes (T-517 Part F). */
+  gridCenter: uniform(new Vector2(0, 0)),
   heightScale: uniform(1),
-  lavaCrack: uniform(0.2),
-  lavaFlow: uniform(0.25),
-  lavaGlow: uniform(1.6),
-  lavaScale: uniform(9),
+  lavaGlow: uniform(1.4),
+  lavaWaveScale: uniform(0.25),
   lowSlope: uniform(0.06),
-  openWaterFoam: uniform(0),
-  phaseG: uniform(0.5),
-  refractionScale: uniform(0.005),
   roughnessBase: uniform(0.02),
-  scatter: uniform(new Vector3(0.11, 0.35, 0.32)),
-  shoreFade: uniform(0.5),
-  shoreFoam: uniform(1),
   shoreWaveHeight: uniform(0.3),
-  /** The sky the water reflects without a reflection hook (Reflection quality `classic`). */
-  sky: uniform(new Vector3(0.5, 0.6, 0.7)),
   /** The sun's colour times its intensity, linear. */
   sunColour: uniform(new Vector3(1, 1, 1)),
   /** Toward the sun, scene axes. */
   sunDirection: uniform(new Vector3(0.3, 0.8, 0.2)),
   sunIntensity: uniform(1),
   time: uniform(0),
+  waveGlint: uniform(0.14),
+  waveGlintRoughness: uniform(0.22),
+  waveSlopeShade: uniform(0.08),
   windCos: uniform(1),
   windSin: uniform(0)
 });
@@ -123,12 +151,10 @@ export type SurfaceContext = {
   /** The bed's metric depth texture over the surface's region (half-float metres). */
   readonly bed: DataTexture;
   readonly cascades: undefined | WaveCascades;
-  /** The pre-pass depth (`prePassDepth`) when the frame builds one: the thickness and the refraction's rejection. */
-  readonly depth: TextureNode | undefined;
-  /** The per-surface flow drift, metres (the wave frame and the lava crust move with it). */
+  /** The per-surface flow drift, metres (the wave frame moves with it). */
   readonly drift: ReturnType<typeof uniform<'vec2'>>;
-  /** The baked foam pattern. */
-  readonly pattern: StorageTexture;
+  /** Shared camera-following warped grid geometry (`medium`..`ultra` water/acid, T-517 Part F), or `undefined`. */
+  readonly grid?: BufferGeometry;
   readonly plan: LiquidPlan;
   readonly ripples: RippleField | undefined;
   readonly u: LiquidUniforms;
@@ -138,16 +164,6 @@ export type SurfaceContext = {
 const rotate = (v: Node<'vec2'>, c: Node<'float'>, s: Node<'float'>) =>
   vec2(v.x.mul(c).sub(v.y.mul(s)), v.x.mul(s).add(v.y.mul(c)));
 
-/** The bed depth texture's texels a side (`liquids.ts` `BED_SIZE`). */
-const BED_TEXELS = 512;
-
-/** A step whose ramp is at least `minimum` wide (and a pixel at any distance): soft foam edges (owner, 2026-11-20). */
-const softstep = (edge: Node<'float'>, x: Node<'float'>, minimum: number) => {
-  const w = max(fwidth(x).mul(0.7), minimum);
-
-  return smoothstep(edge.sub(w), edge.add(w), x);
-};
-
 /** Low's analytic wave trains: direction offset from the wind (radians), wavelength (m), share of the slope. */
 const LOW_TRAINS = [
   [0, 7.1, 1],
@@ -156,24 +172,75 @@ const LOW_TRAINS = [
   [1.15, 0.9, 0.35]
 ] as const;
 
-/** The Henyey-Greenstein phase (`pbr-hg`). */
-const henyeyGreenstein = (mu: Node<'float'>, g: Node<'float'>) =>
-  g
-    .mul(g)
-    .oneMinus()
-    .div(
-      pow(float(1).add(g.mul(g)).sub(g.mul(2).mul(mu)), 1.5).mul(4 * Math.PI)
-    );
+/**
+ * Playable-scale directional swell trains driven by each map's mission `waveMagnitude` and `distortGridScale` (T-517
+ * Part F): `[angleOffsetRad, baseWavelengthM, amplitudeShare, choppiness]`. Scaled by `surface.waveAmplitude` (0 on
+ * calm `swamp`, 0.5 m on `world_1`/`iceland`/`world_5`/`metalworld_2`, 1.0 m on `world_3`) so wave crests and troughs
+ * read cleanly in a still frame at `medium`..`ultra` without changing the Classic surface texture or hue.
+ */
+const MISSION_WAVE_TRAINS = [
+  [0, 18, 0.36, 0.45],
+  [0.58, 10.5, 0.24, 0.4],
+  [-0.76, 5.6, 0.13, 0.35]
+] as const;
 
-/** Builds the Modern hook of one surface (water and acid share the model; lava is its own). */
+/**
+ * Slow viscous swell trains for lava (T-517): direction offset (rad), wavelength (m), base amplitude (m), angular speed
+ * (rad/s). Scaled by `lavaWaveScale` (~0.25, giving roughly a quarter of the water wave height).
+ */
+const LAVA_SWELL = [
+  [0.3, 28, 0.32, 0.35],
+  [-0.9, 17, 0.2, 0.45],
+  [1.8, 11, 0.12, 0.55]
+] as const;
+
+/** Whether a block's name marks murky brown swamp water, which keeps sun glint off (T-517). */
+export const isMurkySurface = (name: string) => /swamp|mud|brown/i.test(name);
+
+/** Subtle ±slope shading from the wave normal around the flat up normal (hue unchanged; 1 when flat, capped ±strength). */
+const slopeShadeOf = (
+  normal: Node<'vec3'>,
+  sunDirection: Node<'vec3'>,
+  strength: Node<'float'>
+) => {
+  const delta = dot(normal, sunDirection).sub(sunDirection.y);
+
+  return float(1).add(clamp(delta.mul(5), -1, 1).mul(strength));
+};
+
+/**
+ * Mission-driven wavelength scale from `DistortGridScale` (0.1 on `world_1`/`iceland`/`metalworld_2` -> 1.0, 0.2 on
+ * `world_3` -> 1.25 for broader ocean swells, clamped to `[0.75, 1.5]`).
+ */
+export const missionWavelengthScale = (
+  distortGridScale: number | undefined,
+  waveAmplitude: number
+) => {
+  const fromDistort =
+    distortGridScale !== undefined && distortGridScale > 0
+      ? 1 + Math.min(0.35, Math.max(-0.2, (distortGridScale - 0.1) * 2.5))
+      : 1;
+  const fromAmp = 0.85 + Math.min(0.4, waveAmplitude * 0.3);
+
+  return Math.min(1.5, Math.max(0.75, fromDistort * fromAmp));
+};
+
+/** Builds the Modern hook of one surface (water and acid share the FFT waves; lava takes a slow viscous swell). */
 // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
 export const createSurfaceHook = (
   surface: LiquidSurface,
   context: SurfaceContext
 ): LiquidHook => {
-  const { bed, cascades, depth, drift, pattern, plan, ripples, u } = context;
-  const { region, surfaceY, waveAmplitude } = surface;
+  const { bed, cascades, drift, grid, plan, ripples, u } = context;
+  const { region, waveAmplitude } = surface;
   const acid = surface.kind === 'acid';
+  const murky = isMurkySurface(surface.name);
+  const wavelengthScale = missionWavelengthScale(
+    surface.distortGridScale,
+    waveAmplitude
+  );
+  const viscosity = acid ? u.acidViscosity : float(1);
+
   /** The bed depth texture's uv of a scene point (fluid space over the region, Torque y = scene -z). */
   const bedUv = (x: Node<'float'>, z: Node<'float'>) =>
     vec2(
@@ -187,41 +254,128 @@ export const createSurfaceHook = (
   const waveFrame = (xz: Node<'vec2'>) =>
     rotate(xz, u.windCos, u.windSin.negate()).add(drift);
 
-  /** Directional bank swell phase, shared by vertex displacement and the retreating foam. */
+  /** Directional bank swell phase for calm blocks that need a moving waterline. */
   const swashPhase = (p: Node<'vec2'>) => p.x.mul(0.045).sub(u.time.mul(0.9));
 
-  if (surface.kind === 'lava') return lavaHook(context, waveFrame);
+  if (surface.kind === 'lava') return lavaHook(context, bedUv, waveFrame);
 
-  /** The vertex height of the two longest cascades times the depth fade (Decision 7; water.md section 6). */
+  const fineGrid = grid !== undefined && plan.gridQuads !== null;
+  const quads = plan.gridQuads ?? 128;
+  const minX = region.x0 - FLUID_SPACE_OFFSET;
+  const maxX = minX + region.sizeX;
+  const minZ = -(region.y0 + region.sizeY - FLUID_SPACE_OFFSET);
+  const maxZ = -(region.y0 - FLUID_SPACE_OFFSET);
+
+  /**
+   * Vertex wave displacement (T-517 Part F, water.md section 6): on `medium`..`ultra` with the camera-following warped
+   * grid, maps unit `(u, v)` to world `(wx, wz)`, adds mission-driven playable wave trains plus choppy FFT cascades
+   * (both depth-faded at shore and grid-density-faded at distance), and preserves the Classic near-eye warp safety.
+   */
   // spec: docs/modern-rendering/water.md#6-displacement-height-on-the-classic-grid-medium-a-camera-following-grid-high-ultra
   const position =
     cascades === undefined || plan.fft === null
       ? undefined
       : (classic: LiquidClassicNodes) => {
-          const p = waveFrame(vec2(positionLocal.x, positionLocal.z));
-          const metres = texture(bed, bedUv(positionLocal.x, positionLocal.z))
-            .level(float(0))
-            .r.max(0);
-          let height: Node<'float'> = float(0);
+          let baseX: Node<'float'>;
+          let baseY: Node<'float'>;
+          let baseZ: Node<'float'>;
+          let gridSpacing: Node<'float'> | undefined;
 
-          for (let c = 0; c < (plan.fft?.heightCascades ?? 0); c += 1) {
-            const length = cascades.lengths[c] ?? 1;
-            // The band's longest wavelength, L / 6.
-            // tanh(10) already rounds to 1 in f32. Larger inputs can overflow Metal's fast tanh
-            // and make the vertex position NaN over deep water (world_1 reaches 55).
-            const fade = tanh(
-              min(metres.mul((2 * 2 * Math.PI) / (length / 6)), 10)
+          if (fineGrid) {
+            const uCoord = positionLocal.x;
+            const vCoord = positionLocal.z;
+            const warpX = uCoord.mul(
+              float(WATER_GRID_WARP_A).add(
+                uCoord.mul(uCoord).mul(1 - WATER_GRID_WARP_A)
+              )
             );
+            const warpZ = vCoord.mul(
+              float(WATER_GRID_WARP_A).add(
+                vCoord.mul(vCoord).mul(1 - WATER_GRID_WARP_A)
+              )
+            );
+            const rawX = u.gridCenter.x.add(warpX.mul(WATER_GRID_RADIUS));
+            const rawZ = u.gridCenter.y.add(warpZ.mul(WATER_GRID_RADIUS));
 
-            height = height.add(
-              texture(cascades.displacement, p.div(length))
-                .level(float(0))
-                .depth(int(c))
-                .y.mul(fade)
+            baseX = surface.wrapsPeriod ? rawX : clamp(rawX, minX, maxX);
+            baseZ = surface.wrapsPeriod ? rawZ : clamp(rawZ, minZ, maxZ);
+            baseY = float(surface.surfaceY);
+
+            const m = max(abs(uCoord), abs(vCoord));
+
+            gridSpacing = float((WATER_GRID_RADIUS * 2) / quads).mul(
+              float(WATER_GRID_WARP_A).add(
+                m.mul(m).mul(3 * (1 - WATER_GRID_WARP_A))
+              )
             );
+          } else {
+            baseX = classic.position.x;
+            baseY = classic.position.y;
+            baseZ = classic.position.z;
           }
 
-          // Preserve authored swell. A calm block still needs a moving intersection on its shallow banks.
+          const p = waveFrame(vec2(baseX, baseZ));
+          const metres = texture(bed, bedUv(baseX, baseZ))
+            .level(float(0))
+            .r.max(0);
+          let dispX: Node<'float'> = float(0);
+          let dispY: Node<'float'> = float(0);
+          let dispZ: Node<'float'> = float(0);
+
+          // Mission-driven playable wave trains (zero when mission `waveMagnitude` is 0, e.g. calm `swamp`).
+          if (waveAmplitude > 0) {
+            const timeScale = acid ? 0.5 : 1;
+
+            for (const [angle, baseLen, share, chop] of MISSION_WAVE_TRAINS) {
+              const wavelength = baseLen * wavelengthScale;
+              const k = (2 * Math.PI) / wavelength;
+              const omega = Math.sqrt(9.81 * k) * timeScale;
+              const dir = vec2(Math.cos(angle), Math.sin(angle));
+              const phase = dot(dir, p).mul(k).sub(u.time.mul(omega));
+              const fade = tanh(min(metres.mul(2 * k), 10));
+              const gridFade =
+                gridSpacing === undefined
+                  ? float(1)
+                  : smoothstep(wavelength / 2, wavelength / 4, gridSpacing);
+              const amp = float(waveAmplitude * share)
+                .mul(fade)
+                .mul(gridFade);
+
+              dispY = dispY.add(sin(phase).mul(amp));
+              if (fineGrid) {
+                const horiz = cos(phase).mul(amp.mul(chop));
+
+                dispX = dispX.sub(dir.x.mul(horiz));
+                dispZ = dispZ.sub(dir.y.mul(horiz));
+              }
+            }
+          }
+
+          // Live FFT cascades (height + choppy horizontal on the fine grid, faded where vertices coarsen).
+          for (let c = 0; c < (plan.fft?.heightCascades ?? 0); c += 1) {
+            const length = cascades.lengths[c] ?? 1;
+            const bandLambda = length / 6;
+            // tanh(10) already rounds to 1 in f32; capping avoids Metal fast-tanh overflow on deep water.
+            const fade = tanh(
+              min(metres.mul((2 * 2 * Math.PI) / bandLambda), 10)
+            );
+            const gridFade =
+              gridSpacing === undefined
+                ? float(1)
+                : smoothstep(length / 8, length / 16, gridSpacing);
+            const sample = texture(cascades.displacement, p.div(length))
+              .level(float(0))
+              .depth(int(c));
+            const weight = fade.mul(gridFade);
+
+            dispY = dispY.add(sample.y.mul(weight));
+            if (fineGrid) {
+              dispX = dispX.add(sample.x.mul(weight));
+              dispZ = dispZ.add(sample.z.mul(weight));
+            }
+          }
+
+          // Preserve authored swell; calm blocks (`waveAmplitude = 0`) still get a gentle waterline motion.
           if (!acid) {
             const swash = sin(swashPhase(p))
               .mul(max(u.shoreWaveHeight.sub(waveAmplitude), 0))
@@ -233,16 +387,47 @@ export const createSurfaceHook = (
                 ).oneMinus()
               );
 
-            height = height.add(swash);
+            dispY = dispY.add(swash);
           }
 
-          return classic.position.add(
-            vec3(
-              0,
-              height.mul(u.heightScale).mul(acid ? u.acidViscosity : 1),
-              0
+          const scale = u.heightScale.mul(viscosity);
+          const worldHoriz = fineGrid
+            ? rotate(vec2(dispX, dispZ).mul(scale), u.windCos, u.windSin)
+            : vec2(0, 0);
+          const waveY = baseY.add(dispY.mul(scale));
+
+          if (!fineGrid) {
+            return vec3(baseX, waveY, baseZ);
+          }
+
+          // Near-eye safety warp (`water.ts:498-521`, `WARP_MARGIN`) so fine-grid crests never cut the camera glass.
+          const eyeDist = length(vec3(baseX, baseY, baseZ).sub(cameraPosition));
+          const warpRange = float(32);
+          const warpStep = float(16);
+          const warpY = cameraPosition.y.add(
+            select(
+              classic.eyeAbove.greaterThan(0.5),
+              float(-WARP_MARGIN),
+              float(WARP_MARGIN)
             )
           );
+          const crosses = select(
+            classic.eyeAbove.greaterThan(0.5),
+            waveY.greaterThan(warpY),
+            waveY.lessThan(warpY)
+          );
+          const warpFactor = select(
+            eyeDist.lessThan(warpStep),
+            float(1),
+            eyeDist.negate().add(warpRange).div(warpStep).clamp(0, 1)
+          );
+          const safeY = select(
+            crosses.and(eyeDist.lessThan(warpRange)),
+            waveY.mul(warpFactor.oneMinus()).add(warpY.mul(warpFactor)),
+            waveY
+          );
+
+          return vec3(baseX.add(worldHoriz.x), safeY, baseZ.add(worldHoriz.y));
         };
 
   /** The ripple height at a world texel (0 outside the window), from the slot the last step wrote. */
@@ -264,11 +449,10 @@ export const createSurfaceHook = (
     return inside.select(ripples.heights.element(index), 0);
   };
 
-  /** The surface normal (scene axes), its roughness and the whitecap term at a scene xz. */
+  /** The surface normal (scene axes) and its slope-variance roughness at a scene xz. */
   const surfaceAt = (xz: Node<'vec2'>) => {
     let slope: Node<'vec2'> = vec2(0, 0);
     let lost: Node<'float'> = float(0);
-    let whitecap: Node<'float'> = float(0);
 
     if (cascades === undefined) {
       // Low: four analytic trains along the wind (the cheap normal animation).
@@ -290,7 +474,27 @@ export const createSurfaceHook = (
       }
     } else {
       const p = waveFrame(xz);
+      const metres = texture(bed, bedUv(xz.x, xz.y)).r.max(0);
       let frame: Node<'vec2'> = vec2(0, 0);
+
+      // Exact slopes of the mission-driven playable wave trains so shading and glint match vertex crests.
+      if (waveAmplitude > 0) {
+        const timeScale = acid ? 0.5 : 1;
+
+        for (const [angle, baseLen, share] of MISSION_WAVE_TRAINS) {
+          const wavelength = baseLen * wavelengthScale;
+          const k = (2 * Math.PI) / wavelength;
+          const omega = Math.sqrt(9.81 * k) * timeScale;
+          const dir = vec2(Math.cos(angle), Math.sin(angle));
+          const phase = dot(dir, p).mul(k).sub(u.time.mul(omega));
+          const fade = tanh(min(metres.mul(2 * k), 10));
+          const dh = cos(phase)
+            .mul(waveAmplitude * share * k)
+            .mul(fade);
+
+          frame = frame.add(dir.mul(dh));
+        }
+      }
 
       cascades.lengths.forEach((length, c) => {
         const at = p.div(length);
@@ -301,10 +505,6 @@ export const createSurfaceHook = (
 
         frame = frame.add(m.xy.mul(keep));
         lost = lost.add(m.z.add(m.w).mul(keep.oneMinus()));
-        if (plan.foam !== 'none')
-          whitecap = whitecap.add(
-            texture(cascades.displacement, at).depth(int(c)).w.mul(keep)
-          );
       });
       slope = rotate(frame, u.windCos, u.windSin);
     }
@@ -319,566 +519,175 @@ export const createSurfaceHook = (
       slope = slope.add(vec2(sx, sz).div(2 * RIPPLE_TEXEL));
     }
 
+    slope = slope.mul(u.heightScale.clamp(0, 1));
+
     return {
       normal: normalize(vec3(slope.x.negate(), 1, slope.y.negate())),
       roughness: clamp(
         u.roughnessBase.add(pow(lost.mul(0.5).add(1e-8), 0.25)),
         0.02,
         1
-      ),
-      whitecap: clamp(whitecap, 0, 1)
+      )
     };
   };
 
-  /** The height Laplacian (1/m) of the caustic cascades at a scene xz, by central differences of their slopes. */
-  const laplacianAt = (xz: Node<'vec2'>) => {
-    let sum: Node<'float'> = float(0);
-
-    if (cascades === undefined) return sum;
-
-    const p = waveFrame(xz);
-
-    cascades.lengths.forEach((length, c) => {
-      if (length < 0.7 || length > 15) return;
-
-      const at = p.div(length);
-      const e = 1 / cascades.n;
-      // The same footprint fade as the normals: a cascade whose texels are finer than a pixel would alias the gain
-      // into per-pixel speckle, so its curvature fades out (the smoothed surface focuses nothing).
-      const keep = smoothstep(2, 0.5, length2(fwidth(at)).mul(cascades.n));
-      const dx = texture(cascades.slopes, at.add(vec2(e, 0)))
-        .depth(int(c))
-        .x.sub(texture(cascades.slopes, at.sub(vec2(e, 0))).depth(int(c)).x);
-      const dz = texture(cascades.slopes, at.add(vec2(0, e)))
-        .depth(int(c))
-        .y.sub(texture(cascades.slopes, at.sub(vec2(0, e))).depth(int(c)).y);
-
-      sum = sum.add(
-        dx
-          .add(dz)
-          .div(2 * e * length)
-          .mul(keep)
-      );
-    });
-
-    return sum;
-  };
-
-  /** The water and acid colour node over the Classic nodes and the reflection hook. */
-  const colour = (
-    classic: LiquidClassicNodes,
-    reflection: LiquidReflection | undefined
-  ) =>
+  /**
+   * The water and acid colour node (T-517): keeps the Classic scrolled surface texture, opacity and shore transition
+   * (`classic.premultiplied`, `classic.coverage`), adding only a subtle ±8 % wave-normal slope shade (hue unchanged)
+   * and a tightly capped sun glint (off on murky swamp water).
+   */
+  const colour = (classic: LiquidClassicNodes) =>
     Fn(() => {
       const xz = positionWorld.xz;
-      const { normal, roughness, whitecap } = surfaceAt(xz);
-      const toEye = normalize(cameraPosition.sub(positionWorld));
-      const nDotV = max(dot(normal, toEye), 0);
-      const f0 = reflection?.fresnelF0 ?? float(0.02);
-      const fresnel = f0.add(f0.oneMinus().mul(pow(nDotV.oneMinus(), 5)));
-      const mirrored = reflect(toEye.negate(), normal);
-      // A ray the waves send below the horizon reads the sky just above it.
-      const reflected = vec3(mirrored.x, abs(mirrored.y), mirrored.z);
+      const { normal, roughness } = surfaceAt(xz);
+      const shade = slopeShadeOf(normal, u.sunDirection, u.waveSlopeShade);
+      // T-517 Part G: the Classic surface as the Modern curve and grade will show it as Classic does.
+      const surface = classicSurfaceThroughOutput(
+        classic.premultiplied,
+        classic.coverage
+      );
+      let outRgb: Node<'vec3'> = surface.mul(shade);
 
-      const sky =
-        reflection === undefined
-          ? u.sky
-          : reflection.radiance(normalize(reflected), roughness);
-      // The sun glint: GGX with Smith-Schlick visibility (water.md section 8); the lobe never sharper than 0.08.
-      const half = normalize(u.sunDirection.add(toEye));
-      // GarrettGunnell/Water FFTWater.shader: accumulated crest foam broadens the specular lobe.
-      const sunRoughness = mix(
-        roughness,
-        max(roughness, 0.45),
-        whitecap.mul(u.openWaterFoam).mul(u.foamStrength).min(1)
-      ).max(0.08);
-      const alpha = sunRoughness.mul(sunRoughness);
-      const a2 = alpha.mul(alpha);
-      const nDotH = max(dot(normal, half), 0);
-      const nDotL = max(dot(normal, u.sunDirection), 0);
-      const lobe = a2.div(
-        nDotH.mul(nDotH).mul(a2.sub(1)).add(1).pow(2).mul(Math.PI)
-      );
-      const kVis = alpha.mul(0.5);
-      const visibility = float(1).div(
-        nDotL
-          .mul(kVis.oneMinus())
-          .add(kVis)
-          .mul(nDotV.mul(kVis.oneMinus()).add(kVis))
-          .mul(4)
-          .max(1e-3)
-      );
-      const glint = u.sunColour.mul(
-        lobe.mul(visibility).mul(nDotL).mul(fresnel).min(40)
-      );
-
-      if (!plan.refraction) {
-        // Low: the Classic colour with the animated normal's reflection and glint over it, at the Classic coverage.
-        const added = sky
-          .mul(fresnel)
-          .add(glint)
+      if (!murky) {
+        const toEye = normalize(cameraPosition.sub(positionWorld));
+        const nDotV = max(dot(normal, toEye), 0);
+        const fresnel = float(0.02).add(
+          float(0.98).mul(pow(nDotV.oneMinus(), 5))
+        );
+        const half = normalize(u.sunDirection.add(toEye));
+        const sunRoughness = max(roughness, u.waveGlintRoughness);
+        const alpha = sunRoughness.mul(sunRoughness);
+        const a2 = alpha.mul(alpha);
+        const nDotH = max(dot(normal, half), 0);
+        const nDotL = max(dot(normal, u.sunDirection), 0);
+        const lobe = a2.div(
+          nDotH.mul(nDotH).mul(a2.sub(1)).add(1).pow(2).mul(Math.PI)
+        );
+        const kVis = alpha.mul(0.5);
+        const visibility = float(1).div(
+          nDotL
+            .mul(kVis.oneMinus())
+            .add(kVis)
+            .mul(nDotV.mul(kVis.oneMinus()).add(kVis))
+            .mul(4)
+            .max(1e-3)
+        );
+        const sunTint = u.sunColour.div(u.sunIntensity);
+        const spec = lobe.mul(visibility).mul(nDotL).mul(fresnel);
+        const glint = sunTint
+          .mul(min(spec.mul(0.25), 1))
+          .mul(u.waveGlint)
           .mul(classic.haze.oneMinus())
           .mul(classic.coverage);
-        const emissive = acid ? u.acidTint.mul(u.acidGlow.mul(0.2)) : vec3(0);
 
-        return mix(
-          vec4(classic.premultiplied, classic.coverage),
-          vec4(
-            classic.premultiplied
-              .add(added)
-              .add(emissive.mul(classic.coverage)),
-            classic.coverage
-          ),
-          classic.eyeAbove
-        );
+        outRgb = outRgb.add(glint);
       }
-
-      // The water's thickness along the view ray: the pre-pass depth behind it, or the bed's metric depth.
-      const viewZ = positionView.z.negate();
-      const rayScale = length(positionView).div(max(viewZ, 1e-4));
-      /** The scene's view-space depth at a screen uv, from the pre-pass. */
-      const sceneZ = (at: Node<'vec2'>) =>
-        depth === undefined
-          ? float(0)
-          : perspectiveDepthToViewZ(
-              depth.sample(at).r,
-              cameraNear,
-              cameraFar
-            ).negate();
-      const bedMetres = texture(bed, bedUv(xz.x, xz.y))
-        .r.add(positionWorld.y.sub(surfaceY))
-        .max(0);
-      /** The water's thickness along the view ray behind a screen uv: the scene depth, else the bed's. */
-      const thicknessAt = (at: Node<'vec2'>) =>
-        depth === undefined
-          ? bedMetres.div(max(toEye.y, 0.08))
-          : max(sceneZ(at).sub(viewZ), 0).mul(rayScale);
-      const t0 = thicknessAt(screenUV);
-      const offset = normal.xz.mul(u.refractionScale).mul(min(t0, 50));
-      const shifted = screenUV.add(offset);
-      // Depth rejection (three-ex-backdrop): a sample in front of the water keeps the unrefracted uv.
-      const refracted =
-        depth === undefined
-          ? shifted
-          : sceneZ(shifted).lessThan(viewZ).select(screenUV, shifted);
-      const thickness = thicknessAt(refracted);
-      let behind: Node<'vec3'> = viewportSharedTexture(refracted).rgb;
-
-      if (plan.caustics) {
-        // Caustics on the bed seen through the water: the bed point along the ray, the surface point its sunlight
-        // crossed (refracted, `WATER_IOR`), and the area-ratio gain of the waves' curvature there (`causticGain`).
-        const bedDepth = toEye.y.mul(thickness).max(0);
-        const bedXz = xz.sub(toEye.xz.mul(thickness));
-        const sunDown = refract(
-          u.sunDirection.negate(),
-          vec3(0, 1, 0),
-          1 / WATER_IOR
-        );
-        const lit = bedXz.add(
-          sunDown.xz.mul(bedDepth).div(min(sunDown.y, -0.05))
-        );
-        const a = bedDepth.mul(1 - 1 / WATER_IOR);
-        const gain = float(1).div(
-          max(abs(laplacianAt(lit).mul(a).add(1)), 0.25)
-        );
-        const fade = smoothstep(0, 0.4, bedDepth)
-          .mul(exp(bedDepth.div(u.causticDepth).negate()))
-          .mul(max(u.sunDirection.y, 0))
-          .mul(u.causticStrength);
-
-        behind = behind.mul(gain.sub(1).mul(fade).add(1));
-      }
-
-      const absorption = acid
-        ? vec3(1.05, 1.05, 1.05).sub(u.acidTint).mul(u.acidAbsorption)
-        : u.absorption;
-      const transmittance = exp(absorption.mul(thickness).negate());
-      const mu = dot(u.sunDirection, toEye).negate();
-      const transmission = float(0.98).sub(pow(nDotV.oneMinus(), 5).mul(0.98));
-      const scatterColour = acid ? u.acidTint.mul(0.5) : u.scatter;
-      const scatter = transmittance
-        .oneMinus()
-        .mul(scatterColour)
-        .mul(
-          u.sunColour
-            .mul(transmission)
-            .mul(henyeyGreenstein(mu, u.phaseG))
-            .add(u.ambient)
-        );
-      let surfaceColour: Node<'vec3'> = behind
-        .mul(transmittance)
-        .add(scatter)
-        .mul(fresnel.oneMinus())
-        .add(sky.mul(fresnel))
-        .add(glint);
-
-      // The foam's colour and coverage, composited after the shore fade-in (below); none: no coverage.
-      let foamColour: Node<'vec3'> = vec3(0, 0, 0);
-      let foamShape: Node<'float'> = float(0);
-
-      if (plan.foam !== 'none') {
-        // The cartoon two-tone foam (owner 2026-11-10; water.md "Foam look and pattern").
-        const at = waveFrame(xz).div(u.foamScale);
-        const fields =
-          plan.foam === 'layers'
-            ? max(
-                texture(pattern, at),
-                texture(pattern, at.mul(0.62).add(0.37))
-              )
-            : texture(pattern, at);
-        // The horizontal distance from the waterline, from the bed's depth and its slope (central differences of the
-        // bed depth texture, two of its texels apart and at least 1 m): on a shallow flat the depth stays small for tens
-        // of metres, so the depth alone drew a band that wide (owner, 2026-11-20). The shore foam fades out over
-        // `foamShoreBand` metres of it.
-        const step = Math.max(
-          1,
-          (2 * Math.max(region.sizeX, region.sizeY)) / BED_TEXELS
-        );
-        /** The bed's depth `dx`, `dz` metres from this point. */
-        const bedAt = (dx: number, dz: number) =>
-          texture(bed, bedUv(xz.x.add(dx), xz.y.add(dz))).r;
-        const gradient = vec2(
-          bedAt(step, 0).sub(bedAt(-step, 0)),
-          bedAt(0, step).sub(bedAt(0, -step))
-        ).div(2 * step);
-        const slope = max(length(gradient), 0.005);
-        // The terrain LOD and interpolated bed can disagree inside a mesh triangle. Use the
-        // visible, unrefracted gap as well, so a clipped depth never paints that triangle solid.
-        const waterDepth = max(bedMetres, toEye.y.mul(t0));
-        const fromShore = bedMetres.div(slope);
-        // Larger authored waves break farther out and in deeper water.
-        const surfReach = u.foamShoreBand.mul(
-          1 + waveAmplitude * waveAmplitude
-        );
-        const breakerDepth = u.foamShallowDepth.mul(
-          1 + 2.5 * waveAmplitude * waveAmplitude
-        );
-        const shore = smoothstep(0, surfReach, fromShore)
-          .oneMinus()
-          .mul(smoothstep(0, max(breakerDepth, 1e-3), waterDepth).oneMinus())
-          .mul(u.foamShallowDepth.greaterThan(0).select(1, 0));
-
-        // Bend the crest slightly along the bank. Project the baked cell walls into along-bank
-        // and across-bank coordinates. Blending both projections keeps coves free of UV seams.
-        const meander = texture(pattern, at.mul(0.37)).a;
-        const across = fromShore.div(surfReach);
-        const wash = across.sub(meander.mul(0.1).add(0.035));
-        const along = xz.div(u.foamScale).mul(0.42);
-        const cross = wash
-          .mul(0.92)
-          .add(meander.mul(0.12))
-          .add(u.time.mul(0.035));
-        const warpedCells = mix(
-          texture(pattern, vec2(along.y, cross)).a,
-          texture(pattern, vec2(along.x, cross)).a,
-          smoothstep(0.35, 0.75, gradient.y.abs().div(slope))
-        );
-        const weave = smoothstep(
-          0.07,
-          0.27,
-          abs(warpedCells.sub(0.54)).div(u.foamStrandWidth)
-        ).oneMinus();
-        const lip = smoothstep(0.01, 0.095, wash.abs().div(u.foamStrandWidth))
-          .oneMinus()
-          .mul(meander.mul(0.5).add(0.68));
-        const lace = weave
-          .mul(smoothstep(0.1, 0.88, across).oneMinus())
-          .mul(meander.mul(0.48).add(1.05));
-        const phase = waterDepth
-          .div(u.foamShoreSpacing)
-          .add(u.time.mul(0.15))
-          .add(meander);
-        const wisp =
-          plan.foam === 'layers'
-            ? softstep(float(0.72), cos(phase.mul(2 * Math.PI)), 0.15)
-                .mul(weave)
-                .mul(meander)
-                .mul(0.85)
-            : float(0);
-        // Larger breakers leave gaps between impact sites even at the cliff face.
-        const impact = texture(pattern, xz.div(13).add(u.time.mul(0.013))).r;
-        const impactCoverage = mix(
-          float(1),
-          smoothstep(0.42, 0.62, impact),
-          Math.min(1, Math.max(0, (waveAmplitude - 0.5) * 2))
-        );
-        const shoreField = max(lip, max(lace, wisp))
-          .add(fields.g.mul(0.45))
-          .mul(shore)
-          .mul(impactCoverage);
-        // GodotOceanWaves and GarrettGunnell/Water accumulate compressed wave area in the FFT.
-        // The history itself gives the patch its silhouette and fades after the crest unfolds.
-        const grains = texture(
-          pattern,
-          waveFrame(xz)
-            .sub(vec2(u.time.mul(0.23), 0))
-            .div(5.3)
-        ).r;
-        const density = whitecap.add(grains.sub(0.5).mul(0.46));
-        const offshore = smoothstep(0.055, 0.22, density)
-          .mul(smoothstep(0.025, 0.085, whitecap))
-          .mul(smoothstep(0.5, 2, bedMetres));
-        // Apply sub-unit gains after thresholding, so a faint crest retains its shape.
-        const bank = shoreField.mul(max(u.shoreFoam, 1));
-        const sea = offshore.mul(max(u.openWaterFoam, 1));
-        const field = max(
-          bank.mul(min(u.shoreFoam, 1)),
-          sea.mul(min(u.openWaterFoam, 1))
-        );
-        // Thinner, quieter wash as the added swell runs back down the bank.
-        const addedSwell = max(u.shoreWaveHeight.sub(waveAmplitude), 0).div(
-          max(u.shoreWaveHeight, 1e-3)
-        );
-        const retreat = cos(swashPhase(waveFrame(xz)))
-          .mul(0.5)
-          .add(0.5)
-          .mul(addedSwell);
-        const opacity = mix(
-          float(0.53),
-          float(0.86),
-          max(whitecap.mul(min(u.openWaterFoam, 1)), shore)
-        ).mul(float(1).sub(retreat.mul(0.13)));
-        const shape = max(
-          softstep(u.foamEdge, bank, 0.08).mul(min(u.shoreFoam, 1)),
-          smoothstep(0, u.foamEdge.mul(1.6), sea).mul(min(u.openWaterFoam, 1))
-        )
-          .mul(u.foamStrength)
-          .min(1)
-          .mul(opacity);
-        const core = softstep(u.foamEdge.add(u.foamCore), field, 0.08);
-        // T-467: foam is a Lambert surface like the ground beside it: the sun's irradiance times N.L plus the ambient. T-450
-        // final validator fix: over the sun's own intensity, not over pi. The real-time sun's intensity is pi (a white
-        // Lambert surface then shows the mission's colour), the baked model's is 1, so the T-467 `/ pi` left the foam at a
-        // third of a white surface under the baked model: grey, and within a few levels of the sand it covers (shore foam
-        // 0 % at medium to ultra). `foamBrightness` is its energy over a white surface (sea foam's bubbles scatter more
-        // than a matte white), capped by its largest channel at 0.95 so it reads near white in the sun and never clips;
-        // in shade the ambient term keeps it visible.
-        const light = u.ambient
-          .add(u.sunColour.mul(max(dot(normal, u.sunDirection), 0)))
-          .div(u.sunIntensity);
-        const lit = mix(vec3(0.6, 0.7, 0.74), vec3(0.96, 0.97, 0.98), core)
-          .mul(mix(light, vec3(dot(light, vec3(0.2126, 0.7152, 0.0722))), 0.55))
-          .mul(u.foamBrightness);
-
-        foamColour = lit.div(max(max(lit.x, max(lit.y, lit.z)).div(0.95), 1));
-        foamShape = shape;
-      }
-
-      if (acid)
-        surfaceColour = surfaceColour.add(
-          u.acidTint.mul(u.acidGlow).mul(transmittance.oneMinus().x.mul(0.5))
-        );
-
-      const fogged = mix(surfaceColour, classic.fogLinear, classic.haze);
-      const plain = viewportSharedTexture(screenUV).rgb;
-      const surface = mix(
-        plain,
-        fogged,
-        clamp(thickness.div(u.shoreFade), 0, 1)
-      );
-      // T-450 final validator fix: the foam goes on after the surface's shore fade-in. Mixed in before it, the foam at the
-      // waterline, where the shore foam is, faded out with the water to the plain bed: shore foam 0 %. It keeps a fade of
-      // its own over a tenth of the water's, so it still meets the shore without a hard line.
-      const out = mix(
-        surface,
-        mix(foamColour, classic.fogLinear, classic.haze),
-        foamShape.mul(
-          clamp(thickness.div(u.shoreFade.mul(0.1).max(1e-3)), 0, 1)
-        )
-      );
 
       return mix(
-        vec4(classic.premultiplied, classic.coverage),
-        vec4(out, 1),
+        vec4(surface, classic.coverage),
+        vec4(outRgb, classic.coverage),
         classic.eyeAbove
       );
     })();
 
-  return position === undefined ? { colour } : { colour, position };
+  if (position === undefined) return { colour };
+
+  return fineGrid ? { colour, geometry: grid, position } : { colour, position };
 };
 
 /** The length of a 2-vector node. */
 const length2 = (v: Node<'vec2'>) => length(v);
 
-/** A plate cell's point in [0, 1)² (the sin-dot hash; the lava's cell indices stay small enough for f32). */
-const cellHash = (cell: Node<'vec2'>) =>
-  fract(
-    sin(vec2(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)))).mul(
-      43758.5453
-    )
-  );
-
 /**
- * The lava's crust plates: a Voronoi field in plate units (one plate a unit), the distance to the nearest plate edge
- * (Quilez's border distance: the nearest cell point, then each neighbour's bisector) in `x` and the plate's own hash in
- * `y`. Mutable variables and branches, as a WGSL function: a chain of `select` nodes picked the nearest point wrongly
- * on the GPU (wedge-shaped plates and solid crack areas, T-450 final validator), where the same sums on the CPU did not.
- */
-const plateField = Fn(([p]: [Node<'vec2'>]) => {
-  const cell = floor(p).toVar();
-  const local = fract(p).toVar();
-  const best = float(8).toVar();
-  const nearest = vec2(0, 0).toVar();
-  const nearestCell = vec2(0, 0).toVar();
-
-  for (let j = -1; j <= 1; j += 1) {
-    for (let i = -1; i <= 1; i += 1) {
-      const offset = vec2(i, j);
-      const toPoint = offset
-        .add(cellHash(cell.add(offset)))
-        .sub(local)
-        .toVar();
-      const distance = dot(toPoint, toPoint);
-
-      If(distance.lessThan(best), () => {
-        best.assign(distance);
-        nearest.assign(toPoint);
-        nearestCell.assign(offset);
-      });
-    }
-  }
-
-  const edge = float(8).toVar();
-
-  for (let j = -1; j <= 1; j += 1) {
-    for (let i = -1; i <= 1; i += 1) {
-      const offset = nearestCell.add(vec2(i, j));
-      const toPoint = offset.add(cellHash(cell.add(offset))).sub(local);
-      const between = toPoint.sub(nearest).toVar();
-      const apart = dot(between, between);
-
-      // The nearest point itself has no bisector (a zero vector does not normalize).
-      If(apart.greaterThan(1e-6), () => {
-        edge.assign(
-          min(
-            edge,
-            dot(nearest.add(toPoint).mul(0.5), between.div(sqrt(apart)))
-          )
-        );
-      });
-    }
-  }
-
-  return vec2(edge, cellHash(cell.add(nearestCell)).x);
-});
-
-/**
- * Lava (world_4): slow crust plates over molten cracks from the baked cell pattern, drifting along the wind, the Classic
- * colour as the melt, the cracks an emissive output (bloom and the local lights read the MRT `emissive`); no sky reflection (T-459)
- * and no refraction (molten rock is opaque).
+ * Lava (world_4; T-517): keeps the original scrolled `lavapool` surface texture, opacity and shore transition
+ * (`classic.premultiplied`, `classic.coverage`), adding a slow viscous swell (~quarter of water wave height) with
+ * subtle slope shading (no sun glint) and MRT emissive glow derived from the bright texels of `classic.surface`.
  */
 // spec: docs/modern-rendering/water.md#acid-and-lava-as-built-t-461
 const lavaHook = (
   context: SurfaceContext,
+  bedUv: (x: Node<'float'>, z: Node<'float'>) => Node<'vec2'>,
   waveFrame: (xz: Node<'vec2'>) => Node<'vec2'>
 ): LiquidHook => {
-  const { u } = context;
-  /**
-   * The crust and crack fields at the fragment (T-450 final validator fix, owner: "dark crust plates separated by
-   * glowing cracks: large irregular plates (several metres) with thin bright orange-yellow cracks, slow flow, no fine
-   * mesh pattern at any distance"). The plates are a Voronoi field `lavaScale` metres a plate, its domain bent a little
-   * so the edges wander, drifting `lavaFlow` metres a second; a crack is the band `lavaCrack` metres wide along the
-   * plates' edges. It is filtered by its pixel footprint: where a crack is thinner than a pixel it fades to its mean
-   * coverage (a Voronoi field of unit density has 2 units of edge per unit area), so a far lava field reads as a dim
-   * even glow instead of a bright net. The baked foam pattern drew two overlaid wall networks, one at twice the other's
-   * frequency: a net at every scale.
-   */
-  const fields = () => {
-    const flowed = waveFrame(positionWorld.xz)
-      .sub(vec2(u.time.mul(u.lavaFlow), 0))
-      .div(u.lavaScale);
-    // T-467 round 4 (owner, coordinator 2026-11-21: "a regular honeycomb"): a stronger two-octave warp makes the plates'
-    // sizes and edges irregular, and a second, finer plate field splits about half the plates (by their own hash) into
-    // smaller ones along thinner cracks, so the crust reads as broken rock of mixed sizes, not a regular net.
-    const p = flowed
-      .add(
-        vec2(
-          sin(flowed.y.mul(0.7).add(1.3)),
-          sin(flowed.x.mul(0.6).add(4.1))
-        ).mul(0.45)
-      )
-      .add(
-        vec2(
-          sin(flowed.y.mul(2.3).add(0.7)),
-          sin(flowed.x.mul(2.1).add(2.9))
-        ).mul(0.12)
+  const { bed, plan, u } = context;
+
+  /** Slow viscous vertex swell, depth-faded to 0 at the shoreline (Medium and up). */
+  const position =
+    plan.fft === null
+      ? undefined
+      : (classic: LiquidClassicNodes) => {
+          const p = waveFrame(vec2(positionLocal.x, positionLocal.z));
+          const metres = texture(bed, bedUv(positionLocal.x, positionLocal.z))
+            .level(float(0))
+            .r.max(0);
+          const fade = smoothstep(0, 2, metres);
+          let height: Node<'float'> = float(0);
+
+          for (const [angle, wavelength, amplitude, speed] of LAVA_SWELL) {
+            const k = (2 * Math.PI) / wavelength;
+            const dir = vec2(Math.cos(angle), Math.sin(angle));
+            const phase = dot(dir, p).mul(k).sub(u.time.mul(speed));
+
+            height = height.add(sin(phase).mul(amplitude));
+          }
+
+          return classic.position.add(
+            vec3(0, height.mul(u.lavaWaveScale).mul(u.heightScale).mul(fade), 0)
+          );
+        };
+
+  /** Analytic normal of the slow viscous swell at a scene xz. */
+  const swellNormalAt = (xz: Node<'vec2'>) => {
+    const p = waveFrame(xz);
+    let slope: Node<'vec2'> = vec2(0, 0);
+
+    for (const [angle, wavelength, amplitude, speed] of LAVA_SWELL) {
+      const k = (2 * Math.PI) / wavelength;
+      const dir = vec2(Math.cos(angle), Math.sin(angle));
+      const phase = dot(dir, p).mul(k).sub(u.time.mul(speed));
+
+      slope = slope.add(dir.mul(cos(phase).mul(amplitude * k)));
+    }
+
+    const scaled = rotate(slope, u.windCos, u.windSin)
+      .mul(u.lavaWaveScale)
+      .mul(u.heightScale.clamp(0, 1));
+
+    return normalize(vec3(scaled.x.negate(), 1, scaled.y.negate()));
+  };
+
+  /** Original `lavapool` surface with subtle swell slope shading and no sun glint. */
+  const colour = (classic: LiquidClassicNodes) =>
+    Fn(() => {
+      const normal = swellNormalAt(positionWorld.xz);
+      const shade = slopeShadeOf(normal, u.sunDirection, u.waveSlopeShade);
+      // T-517 Part G: the Classic surface as the Modern curve and grade will show it as Classic does.
+      const surface = classicSurfaceThroughOutput(
+        classic.premultiplied,
+        classic.coverage
       );
-    const plate = plateField(p);
-    const id = plate.y;
-    const fine = plateField(p.mul(2.3).add(vec2(17.3, 5.1)));
-    // A split plate takes the finer field's edges at 60 % of the crack's width (a finer crack, in plate units of the coarse
-    // field: the fine field's distances are 2.3 times smaller).
-    const split = smoothstep(0.45, 0.55, id);
-    const edge = min(plate.x, mix(float(8), fine.x.div(2.3).div(0.6), split));
-    const half = u.lavaCrack.div(u.lavaScale).mul(0.5);
-    const footprint = fwidth(edge).max(1e-5);
-    const sharp = float(1).sub(
-      smoothstep(half.sub(footprint), half.add(footprint), edge)
-    );
-    const far = smoothstep(0.5, 2, footprint.div(half.max(1e-5)));
-    // The far field's mean coverage, halved: at 2 units of edge per unit area the even glow of a distant field washed the
-    // crust orange (T-467 round 4).
-    const crack = mix(sharp, half.mul(2).min(1), far);
-    // The crack's hot core: yellow at its middle, orange at its rim (the far field keeps the rim's orange).
-    const core = float(1)
-      .sub(smoothstep(0, half.max(1e-5), edge))
-      .mul(far.oneMinus());
-    const pulse = sin(u.time.mul(0.8).add(id.mul(2 * Math.PI)))
-      .mul(0.15)
-      .add(0.85);
 
-    return { core, crack, id, pulse };
-  };
-  /** The cracks' molten colour: orange at the rim, yellow at the core (linear). */
-  const molten = (core: Node<'float'>) =>
-    mix(vec3(1, 0.22, 0.02), vec3(1, 0.62, 0.14), core);
-  /** The crust: dark red-brown, each plate a little apart from its neighbours (linear). */
-  const crustColour = (id: Node<'float'>) =>
-    // T-467 round 4: near-black rock with a red-brown cast (was (0.05, 0.02, 0.012), which the exposure and the haze lifted
-    // to orange), each plate apart from its neighbours by more.
-    vec3(0.022, 0.008, 0.005).mul(id.mul(0.9).add(0.55));
-  /**
-   * Molten rock is opaque (T-461 look fix): the Classic coverage, six times over and clamped (three left the sand showing
-   * through in wedges inside world_4's and the feature's pools, T-450 final validator), keeps the soft edge at
-   * the shore and covers the rest. At the Classic coverage the lit ground under the block showed through the plates,
-   * which read orange-tan instead of dark, and its texture's cracks drew grey lines across them.
-   */
-  // T-467 round 4: six times over still left world_4's lit sand under the block showing through at about half (the plates
-  // read orange-tan with no crack or glow at all: (178, 102, 5) with the cracks, glow and fog off); 24 times over covers.
-  const opacity = (classic: LiquidClassicNodes) =>
-    classic.coverage.mul(24).clamp(0, 1);
+      return mix(
+        vec4(surface, classic.coverage),
+        vec4(surface.mul(shade), classic.coverage),
+        classic.eyeAbove
+      );
+    })();
 
-  return {
-    /** The lava's colour: dark crust plates over the melt, hazed as the Classic passes are, opaque inside. */
-    colour: (classic) =>
-      Fn(() => {
-        const { core, crack, id } = fields();
-        const surfaceColour = mix(crustColour(id), molten(core), crack);
-        const covered = opacity(classic);
+  /** Emissive glow derived directly from the bright orange-yellow texels of the original `lavapool` texture. */
+  const emissive = (classic: LiquidClassicNodes) =>
+    Fn(() => {
+      const luma = dot(classic.surface, vec3(0.2126, 0.7152, 0.0722));
+      const hot = smoothstep(0.35, 0.75, luma);
 
-        // The Classic haze blends in the encoded domain, as the original's pass 6 does (`water.ts`): blended in linear
-        // light, world_4's dense orange fog lifted the dark crust to orange (T-461 look fix). 0 under the Modern fog.
-        // The declarations type the transfer functions as `Node`; their bodies are vec3 in, vec3 out (as `water.ts`).
-        const encodedSurface = sRGBTransferOETF(surfaceColour) as Node<'vec3'>;
-        const encodedFog = sRGBTransferOETF(classic.fogLinear) as Node<'vec3'>;
-        const hazed = sRGBTransferEOTF(
-          mix(encodedSurface, encodedFog, classic.haze)
-        ) as Node<'vec3'>;
+      return classic.surface
+        .mul(hot)
+        .mul(u.lavaGlow)
+        .mul(classic.haze.oneMinus())
+        .mul(classic.coverage);
+    })();
 
-        return vec4(hazed.mul(covered), covered);
-      })(),
-    /** The molten cracks' glow (the MRT `emissive` attachment, bloom and the local lights). */
-    emissive: (classic) =>
-      Fn(() => {
-        const { core, crack, pulse } = fields();
-
-        // The crust is not emissive; only the cracks glow.
-        return molten(core)
-          .mul(crack)
-          .mul(u.lavaGlow)
-          .mul(pulse)
-          .mul(classic.haze.oneMinus())
-          .mul(opacity(classic));
-      })()
-  };
+  return position === undefined
+    ? { colour, emissive }
+    : { colour, emissive, position };
 };

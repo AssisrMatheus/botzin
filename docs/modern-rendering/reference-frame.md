@@ -276,7 +276,43 @@ metalworld_2's frame is dominated by its green sky and fog (mission fog (0.4, 0.
 another agent's fix and are not compensated here. Per-map fog taste (a coloured band at distance, height fog in
 valleys, the playfield kept clear) is proposed in T-467's Questions, not built.
 
+**Round 5 (T-517 Part A, 2026-11-29).** Authored Modern look retune under [ADR 0051 Amendment 2](../adr/0051-modern-output-transform.md#amendment-2-t-517-2026-11-29-khronos-pbr-neutral-unclamped-hdr-and-per-map-procedural-grade):
+unclamped linear HDR additive composite (`additive-pass.ts`), Khronos PBR Neutral (`exposure` 0.85, `saturation` 1.05,
+0.18-pivoted `contrast` 1.04), bounded per-map procedural 32x32x32 display LUT (`output-transform.ts`), and retuned
+`MAP_LOOKS` rows for all 10 shipped maps (including `world_5` ADR 0057 sun `135/38` with `ambientHue` 0.15,
+`fog.volumeDensity` 0.25, `probeGain` 0.3; `iceland` `sunGain` 2.15, `exposureBias` -0.22; `swamp` `sunSaturation` 0.4,
+`fog.saturation` 0.5, `exposureBias` 0; unused liquid foam fields `openWaterFoam`/`shoreFoam` removed).
+
+Measured on the 7 sinks (`bot` pose, `1280x720`, real GPU `nvidia/ampere`, `high=false`, `frame-compare look` crop
+`26,43,896,640`; `work/look-pass/a/{ultra,medium}/`, sheets `work/look-pass/a/sheets/*.jpg`, run records
+`work/runs/0876599f-0bff7ff8d46782bb/t517a-{ultra,medium}.result`):
+
+| Sink           | Tier   | p5  | p50 | p95 | p99 | Mean  | Saturation | Local contrast | Below 32 |
+| -------------- | ------ | --- | --- | --- | --- | ----- | ---------- | -------------- | -------- |
+| `world_1`      | ultra  | 46  | 123 | 211 | 242 | 124.2 | 0.454      | 9.77           | 0.020    |
+| `world_1`      | medium | 32  | 105 | 209 | 242 | 112.4 | 0.456      | 10.99          | 0.048    |
+| `world_3`      | ultra  | 49  | 80  | 125 | 148 | 80.5  | 0.474      | 13.37          | 0.006    |
+| `world_3`      | medium | 44  | 72  | 118 | 148 | 73.8  | 0.510      | 14.85          | 0.016    |
+| `world_4`      | ultra  | 12  | 87  | 171 | 185 | 86.6  | 0.825      | 8.49           | 0.201    |
+| `world_4`      | medium | 8   | 81  | 165 | 182 | 81.2  | 0.837      | 9.21           | 0.239    |
+| `world_5`      | ultra  | 118 | 185 | 242 | 244 | 185.2 | 0.345      | 4.77           | 0.001    |
+| `world_5`      | medium | 103 | 154 | 238 | 242 | 166.8 | 0.346      | 5.45           | 0.001    |
+| `swamp`        | ultra  | 30  | 72  | 192 | 231 | 78.1  | 0.360      | 3.46           | 0.060    |
+| `swamp`        | medium | 30  | 75  | 219 | 232 | 81.9  | 0.371      | 3.76           | 0.065    |
+| `metalworld_2` | ultra  | 22  | 124 | 148 | 172 | 105.2 | 0.422      | 7.97           | 0.122    |
+| `metalworld_2` | medium | 11  | 128 | 161 | 183 | 109.1 | 0.401      | 9.67           | 0.180    |
+| `iceland`      | ultra  | 113 | 196 | 236 | 239 | 189.3 | 0.134      | 19.31          | 0.008    |
+| `iceland`      | medium | 18  | 159 | 231 | 236 | 140.8 | 0.240      | 20.54          | 0.089    |
+
+Whole-frame 255 clipping across all 28 ultra+medium frames is at most `0.008 %` (budget `<= 1 %`). Region mean hue
+deltas vs Classic (ultra): `world_1` hill `3.6°`, `metalworld_2` steel `2.6°` / acid `0.3°` / sky `5.6°`, `world_4`
+rock `7.8°` / lava `4.3°` / sky `3.9°`, `world_3` water `1.8°`, `swamp` storm clouds `7.5°` / brown water `13.5°`
+(low-sat 0.24), `world_5` tan deck `9.9°` / grey deck `9.8°` (down from `26°`), `iceland` water `11.0°` / snow `14.4°`
+(low-sat 0.06-0.11).
+
 ## Covers
 
 - `apps/game/src/render-kit/stack/modern-look.ts` the per-map look rows, the `look` levers and the resolved look
 - `apps/game/src/render-kit/stack/scene-lighting.ts` the real-time sun colour, direction (ADR 0057) and the hemisphere level from the look
+- `apps/game/src/render-kit/stack/features/output-transform.ts` the Modern Neutral output stage and bounded per-map procedural 32x32x32 display LUT
+- `apps/game/src/render-kit/stack/features/tone-params.ts` the `tone` and `grade` levers, grade clamps and `neutralTone`/`modernTone` CPU twins

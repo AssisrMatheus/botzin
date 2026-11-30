@@ -1,6 +1,6 @@
 {
   "cite": {
-    "features": "docs/adr/0018-graphics-presets.md Decision 2.2 (bloom, the first Modern feature); values: three.js r186 BloomNode.js defaults and apps/game/src/renderer/features/bloom-params.ts",
+    "features": "docs/adr/0018-graphics-presets.md Decision 2.2 (bloom, the first Modern feature); values: Modern look values (T-517, bloom an accent: normalised mips, threshold near display white), mirrored by apps/game/src/render-kit/stack/features/bloom-params.ts; Bloom intensity scales strength",
     "fog.model": "docs/research/sky-water.md; bin:0x5cd630,0x5df840",
     "hud.frame": "stays classic-4x3 until the Modern HUD frame exists; docs/adr/0018-graphics-presets.md Decision 4",
     "id": "docs/adr/0018-graphics-presets.md Decision 1",
@@ -12,9 +12,9 @@
   },
   "features": {
     "bloom": {
-      "radius": 0.5,
-      "strength": 1,
-      "threshold": 0
+      "radius": 0.3,
+      "strength": 0.5,
+      "threshold": 0.9
     }
   },
   "fog": {

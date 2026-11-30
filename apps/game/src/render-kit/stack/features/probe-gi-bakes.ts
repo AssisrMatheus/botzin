@@ -774,10 +774,13 @@ export const createProbeBakes = (
       if ( index > 0u ) {
         return;
       }
-      let up = $SH[ 0 ].xyz * ${f(BASIS[0] * FOLD[0])}
-        + $SH[ 1 ].xyz * ${f(BASIS[1] * FOLD[1])}
-        - $SH[ 6 ].xyz * ${f(BASIS[6] * FOLD[6])}
-        - $SH[ 8 ].xyz * ${f(BASIS[8] * FOLD[8])};
+      // T-517 Part F: FOLD[k] already equals BAND_CONVOLUTION[k] * BASIS[k], matching ambient.ts's skySH
+      // evaluation; multiplying by BASIS[k] again made up 3.545x too small (1 / Y0) and flooded probe GI sky light
+      // ~3.5x brighter than low/medium.
+      let up = $SH[ 0 ].xyz * ${f(FOLD[0])}
+        + $SH[ 1 ].xyz * ${f(FOLD[1])}
+        - $SH[ 6 ].xyz * ${f(FOLD[6])}
+        - $SH[ 8 ].xyz * ${f(FOLD[8])};
       // An empty SH (the sky cube not whole yet): keep the Classic coefficients already in the tail (T-450 wave-B fix).
       if ( any( up <= vec3f( 0.0001 ) ) ) {
         return;

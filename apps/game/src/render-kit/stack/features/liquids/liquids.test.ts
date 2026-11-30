@@ -2,7 +2,17 @@
 import { describe, expect, test } from 'bun:test';
 import { DataUtils } from 'three/webgpu';
 
-import { liquidLookValue } from './liquid-params.ts';
+import {
+  liquidLevers,
+  liquidLookValue,
+  liquidSetupOf
+} from './liquid-params.ts';
+import {
+  createWaterGridGeometry,
+  isMurkySurface,
+  missionWavelengthScale,
+  waterGridCentreSpacing
+} from './liquid-surface-nodes.ts';
 import { buildBedDepth, surfaceReadsWaves } from './liquids.ts';
 
 // T-461 fix: a map whose blocks are all lava builds no FFT cascades and no ripple field.
@@ -45,4 +55,47 @@ test('map selection, explicit zero and enabling a sheltered map use distinct lev
   expect(liquidLookValue(-1, 1.2)).toBe(1.2);
   expect(liquidLookValue(0, 1.2)).toBe(0);
   expect(liquidLookValue(0.8, 0)).toBe(0.8);
+});
+
+// T-517 Part E: murky brown swamp water keeps sun glint off; wave surface levers stay subtle.
+test('murky swamp water disables sun glint and T-517 wave surface levers default subtly', () => {
+  expect(isMurkySurface('swamp_water')).toBe(true);
+  expect(isMurkySurface('River')).toBe(false);
+  expect(isMurkySurface('Water')).toBe(false);
+  expect(liquidLevers.defaults.waveSlopeShade).toBeCloseTo(0.08, 6);
+  expect(liquidLevers.defaults.waveGlint).toBeGreaterThan(0);
+  expect(liquidLevers.defaults.waveGlint).toBeLessThanOrEqual(0.2);
+  expect(liquidLevers.defaults.lavaWaveScale).toBeCloseTo(0.25, 6);
+});
+
+// T-517 Part F: finer camera-following water grid from medium to ultra and mission-driven wave wavelength scaling.
+test('water grid geometry builds the requested quad resolution and mission wavelength follows distortGridScale', () => {
+  expect(
+    liquidSetupOf({
+      'liquids.acidLava': 'modern',
+      'water.fftSize': 128,
+      'water.gridQuads': 128,
+      'water.level': 'medium',
+      'water.rippleWindow': 256,
+      'water.waveCascades': 3
+    }).gridQuads
+  ).toBe(128);
+  expect(waterGridCentreSpacing(128)).toBeGreaterThan(
+    waterGridCentreSpacing(256)
+  );
+  expect(waterGridCentreSpacing(256)).toBeGreaterThan(
+    waterGridCentreSpacing(384)
+  );
+  expect(missionWavelengthScale(0.2, 1)).toBeGreaterThan(
+    missionWavelengthScale(0.1, 0.5)
+  );
+
+  const grid = createWaterGridGeometry(8);
+
+  try {
+    expect(grid.getAttribute('position').count).toBe(9 * 9);
+    expect(grid.index?.count).toBe(8 * 8 * 6);
+  } finally {
+    grid.dispose();
+  }
 });

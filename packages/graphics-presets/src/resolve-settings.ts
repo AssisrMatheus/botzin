@@ -88,8 +88,10 @@ const toPreset = (
       ...(aa === 'smaa' || aa === 'fxaa' || aa === 'taau' || aa === 'traa'
         ? { aa: { kind: aa } }
         : {}),
+      // spec: docs/modern-rendering/lens-effects.md#bloom-as-an-accent-t-517
+      // Bloom intensity scales the preset's tasteful strength, so 1 is the same look at every level.
       ...(intensity > 0 && bloom !== undefined
-        ? { bloom: { ...bloom, strength: intensity } }
+        ? { bloom: { ...bloom, strength: intensity * bloom.strength } }
         : {})
     },
     fog: { model: fog === 'original' ? 'original' : 'layers' },

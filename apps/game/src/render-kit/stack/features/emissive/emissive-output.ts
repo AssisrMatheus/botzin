@@ -46,17 +46,17 @@ export const EMITTED_COLOUR = 'botzinEmittedColour';
 export const emissiveLevers = defineLevers(
   'emissive',
   {
-    additiveGain: {
-      cite: "the additive particles' bloom input over the threshold, times this (T-463); look value (T-467: 0.4, was 1: the SingleCannon puff's p95 246 to 227, its datablock blue kept instead of a white bloom)",
-      number: [0.4, 0, 8, 0.05]
+    additiveCore: {
+      cite: "Modern only: the linear white added where every channel of the original's additive sum clips (the white-hot core), so it reads white through the output curve's shoulder over a small area (T-517 Part G, additive-composite.ts; replaces T-463's hue-kept knee, which read lavender on dense blue stacks); look value",
+      number: [1.5, 0, 8, 0.05]
     },
-    additiveKnee: {
-      cite: "Modern only: the encoded luminance above which the additive particles' sum rolls off, hue kept, instead of clipping per channel to white (T-463, owner 2026-11-20); 0 is the original's min(1, d + S); look value",
-      number: [0.3, 0, 1, 0.05]
+    additiveGain: {
+      cite: "the additive particles' bloom input over the threshold, times this (T-463); look value (T-517: 2, was 0.4 under bloom threshold 0: only a dense core, linear light near 1, now clears bloom's threshold 0.9, so a trail or explosion gets a tight glow and its skirts none)",
+      number: [2, 0, 8, 0.05]
     },
     additiveThreshold: {
-      cite: "the linear light of the additive particles' sum below which they do not reach bloom (T-463: their bloom input is derived from the sum, no second target); look value",
-      number: [0.35, 0, 2, 0.05]
+      cite: "the linear light of the additive particles' sum below which they do not reach bloom (T-463: their bloom input is derived from the sum, no second target); look value (T-517: 0.25, was 0.35; bloom's own soft threshold now does the cut)",
+      number: [0.25, 0, 2, 0.05]
     },
     effectGain: {
       cite: 'weapons\' projectiles, trails and explosions (owner 2026-11-20, emissives.md "Weapons\' projectiles and explosions"): the projectile and explosion shapes, the plain projectile ball and the fire and spark particles, over the gain; look value (T-467: 1.2, was 2: the match explosion bloomed to a white puff under the round-1 sun and exposure)',
@@ -67,8 +67,8 @@ export const emissiveLevers = defineLevers(
       number: [1, 0, 16, 0.1]
     },
     knee: {
-      cite: 'the soft knee of the bloom input (scene and particle emissive summed): x / (1 + luminance(x) / knee), so an overlapping pile of emitters saturates instead of washing the frame white; 0 turns it off; look value',
-      number: [4, 0, 32, 0.25]
+      cite: "the soft knee of the bloom input (scene and particle emissive summed): x / (1 + luminance(x) / knee), so an overlapping pile of emitters saturates instead of washing the frame white; 0 turns it off; look value (T-517: 8, was 4: at 4 it pulled a single hot core back under bloom's threshold 0.9; the normalised pyramid bounds the rest)",
+      number: [8, 0, 32, 0.25]
     },
     lavaGain: {
       cite: 'the lava surface\'s self-lit mark over the gain (emissives.md "Glowing terrain and liquids"); look value, tuned on the lights feature scene',
@@ -135,7 +135,7 @@ const CLASS_GAINS = {
 export const emissionGainOf = (kind: keyof typeof CLASS_GAINS): Node<'float'> =>
   CLASS_GAINS[kind];
 
-/** Whether the Modern effect look is on (bloom built): the additive knee and the smoke's scene gain apply only then. */
+/** Whether the Modern effect look is on (bloom built): the additive core lift and the smoke's scene gain apply only then. */
 let modernLook = false;
 
 /** Turns the Modern effect look on or off (the pipeline, with bloom; T-463). Classic keeps it off. */
@@ -146,11 +146,11 @@ export const setModernEffectLook = (on: boolean) => {
 
 /** The additive pass's and the particle layers' tuning uniforms (T-463), refreshed once a frame. */
 const EFFECT_TUNING = {
+  additiveCore: uniform(0).onFrameUpdate(() =>
+    modernLook ? emissiveTuning.additiveCore : 0
+  ),
   additiveGain: uniform(emissiveLevers.defaults.additiveGain).onFrameUpdate(
     () => emissiveTuning.additiveGain
-  ),
-  additiveKnee: uniform(0).onFrameUpdate(() =>
-    modernLook ? emissiveTuning.additiveKnee : 0
   ),
   additiveThreshold: uniform(
     emissiveLevers.defaults.additiveThreshold

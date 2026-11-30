@@ -324,11 +324,19 @@ projectile as a plain ball with no explosion; each gets what exists of it:
   1 to 16), reaches the `emissive` attachment. In the exact additive pass (ADR 0022) the bloom input is derived from the
   pass's own sum (`additive-pass.ts` `bloomInput`: its linear light over `emissive.additiveThreshold`, times
   `additiveGain`), with no second target.
-- Modern draws a smoke particle at `emissive.smokeSceneGain` of its colour, so smoke stays darker than the fire, and
-  compresses the additive sum's luminance above `emissive.additiveKnee` (hue kept, a dense core turning partly white),
-  then caps the composite by its largest channel instead of clipping each channel: stacked additive sprites keep their
-  hue. The original's framebuffer clips per channel, which is why its SingleCannon explosion is a white blob; Classic
-  (every setting `classic`) keeps that exactly (the uniforms are 1 and 0 there).
+- Modern draws a smoke particle at `emissive.smokeSceneGain` of its colour, so smoke stays darker than the fire.
+- **The composite (T-517 Part G, `additive-composite.ts`).** Modern adds to the unclamped linear HDR scene the light
+  the original's per-channel clip gives the particles, `L(min(1, d + S)) - L(d)` with `d` the encoded clamped scene,
+  so a dense stack has the original's hues: a white core where every channel clips and the authored colour at the edge
+  (the bolt trail's pale-blue rim, an explosion's orange fire round a white core). Where every channel of `d + S` is past
+  1, a neutral lift of up to `emissive.additiveCore` (1.5) fades in over the next half unit (`CORE_SPAN`), so the core
+  reads white through Khronos PBR Neutral's shoulder; nothing else is lifted. The scene term is never clamped (a value
+  above 1 reaches the curve unchanged; `additive-composite.test.ts`). T-463's hue-kept knee (`additiveKnee`) is gone: it
+  held a dense blue stack's chroma at full strength, which read as a lavender veil over a wide area
+  (`work/look-pass/validate/fx-world_5.jpg`). Classic (every setting `classic`) keeps the original's `min(1, d + S)`
+  exactly.
+- **The bloom input of the sum** is the clipped sum's linear light weighted by how white it is (its smallest channel
+  from 0.6 to 1), so only the white core glows, tightly; a coloured skirt feeds no bloom and cannot tint the frame.
 - Lights: SingleCannon's projectile and explosions submit their datablock lights (T-463 attempt 1); every other weapon's
   ball submits its projectile light (`driver.ts`), and its impact starts its explosion's light
   (`scenes/match/explosion-flashes.ts`, 16 fixed slots, from the tick's `explosion` event).
@@ -351,9 +359,15 @@ projectile as a plain ball with no explosion; each gets what exists of it:
   the half-resolution sum filtered. Classic never turns it on: its sum stays the original's exact full-resolution
   `min(1, d + S)`.
 
-**Gains** (`emissive` levers, look values for the look agent to balance): `gain` 1, `effectGain` 2, `trailGain` 0.6,
-`smokeGain` 0, `smokeSceneGain` 0.45, `plumeGain` 0.3, `additiveKnee` 0.3, `additiveThreshold` 0.35, `additiveGain` 1,
-`knee` 4, `lavaGain` 4; `localLights.flashRadius` 6.
+**Gains** (`emissive` levers, look values for the look agent to balance): `gain` 1, `effectGain` 1.2, `trailGain` 0.6,
+`smokeGain` 0, `smokeSceneGain` 0.45, `plumeGain` 0.3, `additiveCore` 1.5, `additiveThreshold` 0.25, `additiveGain` 2,
+`knee` 8, `lavaGain` 4; `localLights.flashRadius` 6.
+
+**Against bloom's threshold (T-517).** Bloom now cuts its input with a soft threshold near display white (0.9 linear,
+[`lens-effects.md`](lens-effects.md#bloom-as-an-accent-t-517)), so these gains decide what clears it: a self-lit texel at
+`gain` 1 reaches the threshold only where it is near white and glows faintly inside its own outline; an additive core
+(linear light near 1, over `additiveThreshold` 0.25, times `additiveGain` 2) clears it with a tight glow while the
+sprites' skirts stay under it; the soft `knee` 8 keeps a single core above the threshold and still bounds a pile.
 
 **Validation scene.** Every sink holds a static projectile and a looping explosion (`sink-fx.ts`,
 [`validation.md`](../specs/game/scenes/validation.md#the-kitchen-sink-scene)), framed by the `fx` pose.
@@ -391,11 +405,12 @@ for probes, Local lights, Fog and volumetrics, Reflections).
 ## Outdoor panel
 
 The Green Land Studios panel uses the `advertise` material in `outdoor.dts`. At High and Ultra Shadow quality it
-feeds selective bloom and contributes one steady light per placement through the Modern local-light buffer. The
-light sits at the face's world-space centre. Its green colour comes from the alpha-weighted linear RGB of
-`advertise.png`. The cutoff is the face diagonal times the static emitter reach factor. Intensity uses the area
-of the disc with that diagonal and the texture's alpha coverage. The local-light buffer adds this steady coloured
-irradiance to the nearby opaque terrain and scenery through `getGI`.
+feeds selective bloom and contributes one restrained local light per placement through the Modern local-light buffer.
+The light sits at the face's world-space centre. Its green colour comes from the alpha-weighted linear RGB of
+`advertise.png`. Because a billboard is a self-lit sign rather than a floodlight (T-517 Part F), its cutoff is `0.55`
+of the face diagonal (`shapeEmitterOf`) and its intensity is `2 x share` (independent of face area, so a 45 m sign
+does not tint characters or terrain across the map), and `isSignEmitter` excludes `shape-material:*` signs from the
+fog volume's `volumeLamps` list so they never light the horizon haze wider than the sign itself.
 
 The opaque `checkpoints` mesh casts the panel's sun shadow. The translucent face, scan line, and side rays render
 with their existing materials and animation. These surfaces are excluded from shadow passes. The moving
@@ -411,7 +426,8 @@ screen-space halo over the terrain. The panel face still feeds bloom.
 - `apps/game/src/render-kit/stack/features/emissive/emissive-output.ts` the attachment's entry, the self-lit and
   emitted-colour marks and the `emissive` levers
 - `apps/game/src/render-kit/stack/features/scene-pass.ts` the MRT `emissive` entry and its blending
-- `apps/game/src/render-kit/stack/features/additive-pass.ts` the particles' `emissive` attachment
+- `apps/game/src/render-kit/stack/features/additive-pass.ts` the particles' `emissive` attachment and the white-core bloom input
+- `apps/game/src/render-kit/stack/features/additive-composite.ts` the Modern composite of the additive sum (T-517 Part G)
 - `apps/game/src/render-kit/stack/features/bloom.ts` bloom over the summed emissive input
 - `apps/game/src/render-kit/effects/particle-layer.ts` the emitting layers' colour
 - `apps/game/src/render-kit/stack/world-fog-layers-node.ts` `layerFogTransmittance`, `isLayerFogNode`
