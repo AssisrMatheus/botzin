@@ -49,6 +49,14 @@ passing its orbit input to a bot. Free look on a controlled bot turns the render
 `controls.setCameraFov` when supplied, so mouse sensitivity uses the same value as the lens. `fit` uses that current
 horizontal FOV when recomputing the projection for a new viewport.
 
+## The ready stage
+
+From `nextTurn` to `startTurn` (phase `starting`, while "Get Ready" and the round line show), the simulation locks the
+turn client's bots. The match rig takes no input in that stage either: `routeLook` passes no mouse look, free look,
+blimp or first person, and the chase camera frames the bot from behind at a level eye, with no blimp lift, as on the
+first turn, whatever aim the bot kept from its last turn. Once the turn starts, the eye returns to the bot's aim by the
+normal head decay. This is a port rule (owner, 2026-11-30), presentation only: the simulation and its aim are unchanged.
+
 ## Rigs
 
 | Rig       | Used by                                                      | Today                                                        |

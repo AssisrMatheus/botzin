@@ -1,0 +1,5 @@
+# Turn ready stage
+
+The "Get Ready <player>!" and "Row X of Y" prints loaded their Impact font only on the dev server, so released builds drew nothing; `CenterPrint.tsx` now loads it from the build's game files, as `gui-text.tsx` does since the wind-speed fix. During the ready stage (phase `starting`) the match rig ignores mouse look, free look, blimp and first person, and frames the bot level from behind with no blimp lift, whatever aim it kept; the eye returns to the aim once the turn starts ([the ready stage](../specs/game/engine/camera-rigs.md#the-ready-stage)). The sim already locked walking and aiming in that stage. Checked in a dev solo room on the RTX 3070: after aiming up (pitch 1.4) the next turn's camera stays level while the mouse moves, and both prints draw. A staged release build was not run.
+
+Open: the bot keeps its aim pitch between turns (as the sim ports it), so the camera tilts back to that aim when the turn starts. Resetting the aim itself would be a sim rule change and needs the owner.

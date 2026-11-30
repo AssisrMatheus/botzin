@@ -5,6 +5,8 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Turn ready stage](2026-11-30-turn-ready-stage.md) covers the turn-start prints in released builds and the locked, level camera before a turn.
+
 [Modern look pass](2026-11-29-modern-look-pass.md) covers T-517: bloom, particles, shading, liquids and per-map grades of the Modern preset, and what still differs from Classic.
 
 [Rollback correction smoothing](2026-11-28-rollback-correction-smoothing.md) covers T-516: corrections that slide instead of snapping, and the high-ping test knobs.

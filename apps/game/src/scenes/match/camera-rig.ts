@@ -280,6 +280,8 @@ export type RigTarget = {
   readonly pitch: number;
   /** The firing client sends its Move to the followed projectile (game.cs:1051). */
   readonly projectileControl?: boolean;
+  /** The ready stage (phase `starting`): a new chase attachment starts with no blimp lift. */
+  readonly ready?: boolean;
   /** Where an orbit starts and, in mode 2, where it points while following; level and facing +Y when absent. */
   readonly start?: { readonly elevation: number; readonly yaw: number };
   /** The current turn, so a bot can receive a fresh chase attachment on consecutive turns. */
@@ -425,6 +427,13 @@ export const createModeReadout = () => {
 /** The look a camera mode that keeps the bot still gives the simulation. */
 const NO_LOOK = { pitch: 0, yaw: 0 } as const;
 
+/**
+ * The ready stage: `nextTurn` to `startTurn` (phase `starting`, `TurnStartDelay`, `game.cs:199-234`), while "Get Ready"
+ * shows and the turn client's bots are locked (`lockPlayers("1")`, `game.cs:227`).
+ */
+const readyStage = (snapshot: RenderSnapshot) =>
+  snapshot.hud.phase === 'starting';
+
 /** The cells of `rig.sample()`: head and orbit angles, bot distance and blimp fraction. */
 export const SAMPLE_EYE_ELEVATION = 0;
 export const SAMPLE_HEAD_YAW = 1;
@@ -506,6 +515,10 @@ export const createCameraRig = (params: CameraParams) => {
         if (saved === undefined) {
           botBlimp.set(id, blimp);
         }
+      }
+      // spec: docs/specs/game/engine/camera-rigs.md#the-ready-stage
+      if (target.ready === true) {
+        blimp.current = 0;
       }
       blimp.previous = blimp.current;
     }
@@ -725,6 +738,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     mode: 'bot' as CameraMode,
     pitch: 0,
     projectileControl: false,
+    ready: false,
     start: { elevation: 0, yaw: 0 },
     turn: 0
   };
@@ -876,6 +890,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
 
     rigState.mode = mode;
     rigState.turn = snapshot.hud.turnNum;
+    rigState.ready = readyStage(snapshot);
     // Recorded with the mode so a readout never pairs it with a newer snapshot's turn (T-188: `received` replaces
     // `latest` between draws).
     readout.record(mode, snapshot.hud.phase, snapshot.hud.turnClient);
@@ -883,7 +898,8 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     if (mode === 'bot') {
       rigState.id = id;
       rigState.kind = 'bot';
-      rigState.pitch = entity?.curr.pitch ?? 0;
+      // The ready stage frames the bot level from behind, as the first turn does, whatever aim the bot kept.
+      rigState.pitch = readyStage(snapshot) ? 0 : (entity?.curr.pitch ?? 0);
 
       return rigState;
     }
@@ -918,6 +934,12 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     snapshot: RenderSnapshot,
     sample: { readonly pitch: number; readonly yaw: number }
   ) => {
+    // spec: docs/specs/game/engine/camera-rigs.md#the-ready-stage
+    // The sim locks the bots until `startTurn` (`game.cs:227`); the camera takes no look, free look, blimp or first person.
+    if (readyStage(snapshot)) {
+      return state.route(rigTarget(snapshot), NO_LOOK, false, false, false);
+    }
+
     const view = controls.view();
 
     return state.route(

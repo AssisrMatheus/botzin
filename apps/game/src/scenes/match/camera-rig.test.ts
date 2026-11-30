@@ -794,7 +794,7 @@ describe('the match rig (T-385)', () => {
   const snapshotOf = (
     follow: null | number,
     entities: unknown[],
-    phase = 'starting',
+    phase = 'active',
     alpha = 1,
     turnClient: null | number = null,
     turnNum = 1
@@ -866,7 +866,7 @@ describe('the match rig (T-385)', () => {
 
   test('a cut snaps: the next draw shows the state, with no blend from the old pose', () => {
     const { rig, view } = build();
-    const snapshot = snapshotOf(1, [bot], 'starting', 0.5);
+    const snapshot = snapshotOf(1, [bot], 'active', 0.5);
 
     rig.routeLook(snapshot, { pitch: 0, yaw: 0 });
     view.freeLook = true;
@@ -1046,7 +1046,7 @@ describe('the match rig (T-385)', () => {
 
     holders.set(1, botHolder());
 
-    const rest = snapshotOf(1, [bot], 'starting', 0.25);
+    const rest = snapshotOf(1, [bot], 'active', 0.25);
 
     rig.routeLook(rest, { pitch: 0, yaw: 0 });
     // One free-look tick turns the head from 0 to -0.4: a quarter of the way is -0.1.
@@ -1092,6 +1092,67 @@ describe('the match rig (T-385)', () => {
       ).toBeCloseTo(0, 9);
     }
   );
+
+  // spec: docs/specs/game/engine/camera-rigs.md#the-ready-stage
+  test('the ready stage frames the bot level from behind and takes no look, free look, blimp or first person', () => {
+    const { camera, holders, rig, view } = build();
+    const holder = botHolder();
+    const aimed = { ...bot, curr: { ...bot.curr, pitch: 1.2 } };
+
+    holders.set(1, holder);
+    // The last turn ended looking up with the blimp held.
+    view.blimp = true;
+
+    for (let tick = 0; tick < 20; tick += 1) {
+      rig.routeLook(snapshotOf(1, [aimed], 'active', 1, 0, 1), {
+        pitch: 0,
+        yaw: 0
+      });
+    }
+
+    /** The blimp fraction at the end of the last tick. */
+    const blimp = () => {
+      rig.state.sampleInput.alpha = 1;
+
+      return rig.state.sample()[SAMPLE_BLIMP];
+    };
+
+    expect(blimp()).toBe(1);
+
+    const ready = snapshotOf(1, [aimed], 'starting', 1, 0, 2);
+
+    view.firstPerson = true;
+    view.freeLook = true;
+
+    for (let tick = 0; tick < 3; tick += 1) {
+      expect(rig.routeLook(ready, { pitch: 0.3, yaw: 0.4 })).toEqual({
+        pitch: 0,
+        yaw: 0
+      });
+    }
+
+    rig.frame(ready);
+
+    const forward = camera.getWorldDirection(new Vector3());
+
+    expect(rig.state.eyeElevation(1)).toBe(0);
+    expect(rig.state.headYaw(1)).toBe(0);
+    expect(blimp()).toBe(0);
+    expect(rig.state.pos()).toBe(1);
+    expect(forward.x).toBeCloseTo(-Math.sin(0.5), 9);
+    expect(forward.y).toBeCloseTo(0, 9);
+    expect(forward.z).toBeCloseTo(-Math.cos(0.5), 9);
+
+    // `startTurn`: the eye goes back half way to the kept aim each tick.
+    view.blimp = false;
+    view.firstPerson = false;
+    view.freeLook = false;
+    rig.routeLook(snapshotOf(1, [aimed], 'active', 1, 0, 2), {
+      pitch: 0,
+      yaw: 0
+    });
+    expect(rig.state.eyeElevation(1)).toBeCloseTo(1.2 * params.headDecay, 9);
+  });
 
   test('the orbit blends its turn at the snapshot fraction', () => {
     const { camera, holders, rig } = build();
@@ -1373,7 +1434,7 @@ describe('the match rig (T-385)', () => {
 
   test('leaving the free camera gives the match camera back with a cut', () => {
     const { rig, view } = build();
-    const snapshot = snapshotOf(1, [bot], 'starting', 0.5);
+    const snapshot = snapshotOf(1, [bot], 'active', 0.5);
 
     rig.routeLook(snapshot, { pitch: 0, yaw: 0 });
     view.freeLook = true;
