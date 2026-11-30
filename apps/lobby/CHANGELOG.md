@@ -1,5 +1,12 @@
 # @botzin/lobby
 
+## 2026.11.30-16.55.12
+
+### Patch Changes
+
+- Updated dependencies [3ee18d1](https://github.com/AssisrMatheus/botzin/commit/3ee18d1a6b16dc8fc8fba4e0aed7a732140e8912)
+  - @botzin/transport@2026.11.30-16.55.12
+
 ## 2026.11.28-19.42.33
 
 ### Patch Changes

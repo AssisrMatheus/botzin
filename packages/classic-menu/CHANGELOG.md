@@ -1,5 +1,9 @@
 # @botzin/classic-menu
 
+## 2026.11.30-16.55.12
+
+No changes in this release.
+
 ## 2026.11.28-20.56.30
 
 ### Patch Changes

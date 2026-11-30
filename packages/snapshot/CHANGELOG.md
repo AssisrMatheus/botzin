@@ -1,5 +1,9 @@
 # @botzin/snapshot
 
+## 2026.11.30-16.55.12
+
+No changes in this release.
+
 ## 2026.11.28-19.42.33
 
 No changes in this release.

@@ -1,5 +1,15 @@
 # @botzin/ui
 
+## 2026.11.30-16.55.12
+
+### Minor Changes
+
+- 3ee18d1: Rooms can now have CPU players. The host adds them from an "Add CPU" card under a team, choosing Novice, Advanced or Pro, as many as the team has free slots. A CPU takes its turns like any player, for everyone in the room to watch.
+
+### Patch Changes
+
+- Publish main commit `78064fd7d600417d872e6eed79c5f6d29f52abbc`.
+
 ## 2026.11.28-22.17.28
 
 ### Patch Changes
