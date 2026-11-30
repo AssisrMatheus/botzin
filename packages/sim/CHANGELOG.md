@@ -1,5 +1,11 @@
 # @botzin/sim
 
+## 2026.11.30-2.48.34
+
+### Patch Changes
+
+- Publish main commit `008701591295c7412cf672d41718cd09c3ca3ba9`.
+
 ## 2026.11.28-22.17.28
 
 No changes in this release.

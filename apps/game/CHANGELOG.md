@@ -1,5 +1,18 @@
 # @botzin/game
 
+## 2026.11.30-2.48.34
+
+### Minor Changes
+
+- 15607f9: Modern graphics are cleaner: restrained bloom, no white specks on high and ultra particles, matte terrain and painted surfaces, water, acid and lava that keep the original's surface, and a colour mood per map.
+
+### Patch Changes
+
+- Publish main commit `008701591295c7412cf672d41718cd09c3ca3ba9`.
+- Updated dependencies [15607f9](https://github.com/AssisrMatheus/botzin/commit/15607f966d7269261bd4e6df3b8fe73b3701052a)
+  - @botzin/graphics-presets@2026.11.30-2.48.34
+  - @botzin/terrain-view@2026.11.30-2.48.34
+
 ## 2026.11.28-22.17.28
 
 ### Patch Changes
