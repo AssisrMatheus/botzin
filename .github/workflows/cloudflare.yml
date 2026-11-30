@@ -12,9 +12,11 @@ defaults:
   run:
     shell: bash
 
+# The newest push wins: it cancels a running publish, which at most leaves an unused draft release behind. The stamp
+# commit is pushed with the repository token, so it never starts (or cancels) a run itself.
 concurrency:
   group: botzin-production
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   publish:
