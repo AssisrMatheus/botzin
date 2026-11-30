@@ -6,7 +6,7 @@
   harness: a finished eligible match's report writes pending awards, deletes the room, and one new `MatchValidator`
   Durable Object per match re-simulates the replay with `botzin_validator.wasm` across checkpoint-sized requests, then
   commits; a tampered replay rolls back; a quit (no verdict) awards nothing
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** T-524, T-525, T-526, T-527
 
 ## Objective
@@ -17,7 +17,7 @@ commits or rolls back the awards (INV-NET-006).
 
 ## Done when
 
-- [ ] Client exports the signed replay at the confirmed verdict (sim C-ABI + TS)
+- [x] Client exports the signed replay at the confirmed verdict (sim C-ABI + TS) (T-528a, pending validation)
 - [ ] Directory `finish` op: eligibility from the room (no CPU, more than one client), pending awards from the
       reported result, room deleted, players returned to the room list
 - [ ] `MatchValidator` DO per match id: stores the replay in its SQLite storage, re-simulates in alarm-driven chunks,
@@ -60,3 +60,42 @@ human seat has an account for awards (guests get nothing but the match still cou
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (2026-11-30, re-analyst, Opus): T-528a, the client half
+
+- **Built (sim, `71e99290`):** replay format version 4 with `header.end.departures` (`Recorder::export_with`,
+  `NetSession::export_replay` passes the agreed departures that land inside the replay); `Session::replay_leave` and the
+  `botzin_sim_replay_leave` export; the validator decodes the departures, checks them (one per client, ascending,
+  inside the match, the leaver's runs after `last` neutral), applies `leave` right after tick `last + 1`
+  (`Engine::leave`, `WasmEngine` uses the export when present) and excuses a departed seat's missing signatures after
+  `last - DEPARTURE_GRACE` (`WINDOW + D_MAX + CHUNK_TICKS` = 41 ticks). `docs/research/replay-format.md` "Departures".
+- **Built (client, `f5ea6342`, `14e024a7`):** `apps/game/src/scenes/match/net/ranked/` (commit-reveal handshake,
+  `createRankedMatch`, `rankedEligible`), the replay and crypto bindings in `sim-wasm.ts`, the `ranked` hooks of
+  `createMatchNet` and the `{ k: 'rank' }` route of `net-link.ts`, the scene wiring (seed into the setup, recorder
+  attached before tick 0, `match/report` bus event), `classic-network/match-report.ts` (`finishFields`,
+  `readPending`, `seatIdentity`, `fetchSeatTicket` moved there) and `client.finish`, the menu's report and standing
+  refresh, `MatchResults` Bonus/Créditos as `(+N)`, `ResultsTable` cells taking text. New spec
+  `docs/specs/networking/match-report.md`.
+- **Oracle:** `cargo test -p botzin-sim net::replay` 10 passed (new `a_departure_is_recorded_and_re_simulates`);
+  `cargo test -p botzin-validator` 15 passed (new `a_signed_replay_with_a_departure_validates_and_reports_dropped`:
+  valid ranked, seat 1 dropped, a stripped pre-grace signature → `MissingSignature`, a later departure →
+  `HashMismatch`, an earlier one → `Malformed`); whole `botzin-sim` lib 503 passed (GOLDEN_HASH_10000 unchanged);
+  `botzin-sim-derive` 12 passed with the rebuilt sim wasm. `bun test` in `apps/game`: `ranked-match.test.ts` 4 passed
+  (two real-wasm peers settle one seed, sign every chunk, export byte-equal replays the validator wasm accepts
+  ranked with the guest at level 1 and the account at level 2; a forged signature → no report; a bad reveal refuses
+  the match; `rankedEligible` refuses CPU, sandbox, observer, one person), `match-report.test.ts` 6 passed (the
+  `finish` body equals the contract plus the transport's `op` and `versions`; error, offline and no seat → no
+  points), `net-session.test.ts` +4 (join gated, refusal fails the match, step and verdict per pump, a quit never
+  steps or reports), `MatchResults.dom.test.tsx` 2 passed. The classic-menu DOM tests that read
+  `packages/classic-menu/dist/botzin_classic_menu.wasm` fail in this worktree only because that wasm is not built here.
+- **For T-528b:** the body carries `versions` beside the contract fields (every directory op does); `matchId` is the
+  64-hex start digest; the replay ends on the first whole checkpoint at or after the verdict tick (reason
+  `verdict`), or on the seat's signed tail when its session stopped first. The header's `account`/`level` are
+  self-declared from the seat's own ticket: cross-check them with the member's verified ticket. The validator is
+  two-client only, but the client reports team matches of people too (refuse or extend). After `finish` deletes the
+  room, the menu's `returnToRoom` still sends `rematch` 10 s after the results. Lightning presentation still uses the
+  room seed, not the commit-reveal seed (presentation only).
+- **Open:** in the signed departure test (1 bot each, flat terrain) the survivor's own state stayed `Running` with no
+  winner through tick 2000 after seat 1 left at tick 1200, although `verdict` ends a match whose team emptied;
+  validator and survivor agree, so the replay is fine, but a 1v1 whose opponent leaves may not reach a verdict to
+  report. Worth a sim check (`score.rs` `verdict`, `team_totals`).
