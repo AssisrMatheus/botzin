@@ -501,6 +501,14 @@ export function MenuContainer(props: {
     try {
       await session.rematch();
     } catch (error) {
+      // spec: docs/specs/networking/classic-directory.md#match-report-and-awards
+      // A counted match's report deletes its room (ADR 0062): the directory answers `Room expired`, and the players
+      // go back to the room list without an error notice.
+      if (error instanceof Error && error.message === 'Room expired') {
+        apply(MenuAction.MatchLeaveToServerList);
+        clearMatch();
+        return;
+      }
       if (!(error instanceof TypeError) && navigator.onLine) throw error;
     }
     apply(MenuAction.MatchReturnToLobby);
