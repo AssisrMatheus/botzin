@@ -103,3 +103,8 @@ level 3 after about 107 more, badge 9 after about 190 more.
 - **Cloudflare Containers for validation** (as in a Minecraft-on-Cloudflare reference): rejected; Containers need
   Workers Paid, and the validator already builds to WASM.
 - **Client-side room gate only**: rejected by the owner.
+
+## Covers
+
+- `packages/progression/` holds the table of section 3: eligibility, per-seat awards, multipliers, decay factor,
+  patente, level, room gate, CPU badges and ranking order. Its tests pin the band edges and the worked cases.

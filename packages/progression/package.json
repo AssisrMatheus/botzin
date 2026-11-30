@@ -1,0 +1,15 @@
+{
+  "name": "@botzin/progression",
+  "private": true,
+  "description": "Ranked points, credits, patente, level, room gate and ranking order in pure Rust (T-524, ADR 0062)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "scripts": {
+    "lint": "rust-gate lint",
+    "lint:fix": "rust-gate format",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  },
+  "version": "2026.11.30-16.55.12"
+}

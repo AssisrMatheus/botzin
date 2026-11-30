@@ -27,3 +27,11 @@ See T-523 Notes.
 ## Questions
 
 ## Attempt log
+
+- 2026-11-30, re-analyst, attempt 1: `packages/progression` (`botzin-progression`, native and wasm32, `no_std`) done.
+  `cargo test -p botzin-progression`: 17 passed. Interpretations the ADR leaves open: (1) a loser's or dropper's
+  bonus uses the loss multiplier with no decay; (2) credits use the gain multiplier and the decay factor for every
+  non-dropped seat (the ADR puts decay in the credits formula without "gains only"); (3) ranking positions are
+  shared by accounts with equal committed points (1, 1, 3), the tie order sorts rows inside the shared position
+  (otherwise "share a position" could never happen); (4) `room_allowed(888, _)` is `true`: 888 is outside the level
+  gate and its promo/shop/G2-bot rules stay in `classic-menu`.

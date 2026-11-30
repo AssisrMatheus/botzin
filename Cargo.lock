@@ -452,6 +452,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "botzin-progression"
+version = "2026.11.30-16.55.12"
+
+[[package]]
 name = "botzin-pwa-stage"
 version = "2026.11.25-0.16.1"
 dependencies = [
