@@ -92,6 +92,20 @@ impl SqlRow {
         }
     }
 
+    /// Reads an optional `INTEGER` column (`NULL` becomes `None`).
+    ///
+    /// # Errors
+    /// Returns [`StoreError::InvalidRow`] when the column is absent or neither `INTEGER` nor `NULL`.
+    pub fn get_optional_i64(&self, name: &str) -> Result<Option<i64>, StoreError> {
+        match self.columns.get(name) {
+            Some(SqlValue::Integer(n)) => Ok(Some(*n)),
+            Some(SqlValue::Null) => Ok(None),
+            _ => Err(StoreError::InvalidRow(format!(
+                "missing nullable integer column {name}"
+            ))),
+        }
+    }
+
     /// Reads a required `BLOB` column.
     ///
     /// # Errors
@@ -151,6 +165,25 @@ pub struct AccountRow {
     pub created_at: i64,
     /// Optional lowercase e-mail address used only for password reset.
     pub email: Option<String>,
+    /// Unix seconds when the e-mail was verified; `None` while the account is unverified.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    pub email_verified_at: Option<i64>,
+}
+
+/// One row from the `email_verifications` table.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmailVerificationRow {
+    /// Owning account id.
+    pub account_id: String,
+    /// `SHA-256(token_bytes)` digest.
+    pub token_hash: [u8; 32],
+    /// The registration's `remember` flag.
+    pub remember: bool,
+    /// Expiration timestamp (unix seconds).
+    pub expires_at: i64,
+    /// Creation (and last send) timestamp (unix seconds).
+    pub created_at: i64,
 }
 
 /// One row from the `password_resets` table.
@@ -195,15 +228,16 @@ pub struct ThrottleRow {
     pub updated_at: i64,
 }
 
-/// Parameters for creating a new account alongside its initial profile fields and session.
+/// Parameters for creating a new unverified account alongside its initial profile fields and link.
 #[derive(Debug, Clone)]
 pub struct CreateAccountInput<'a> {
     /// Account row to insert.
     pub account: &'a AccountRow,
     /// Initial synced profile fields uploaded on registration.
     pub fields: &'a BTreeMap<String, String>,
-    /// Initial session row to insert.
-    pub session: &'a SessionRow,
+    /// Verification link row to insert.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    pub verification: &'a EmailVerificationRow,
     /// Current timestamp (unix seconds).
     pub now: i64,
 }
@@ -228,14 +262,11 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
         &self.executor
     }
 
-    /// Atomically inserts a new account, its initial profile fields, and its first session.
+    /// Atomically inserts a new unverified account, its initial profile fields, and its verification link.
     ///
     /// # Errors
     /// Returns [`StoreError::UniqueViolation`] if the canonical username already exists.
-    pub async fn create_account_with_session(
-        &self,
-        input: CreateAccountInput<'_>,
-    ) -> Result<(), StoreError> {
+    pub async fn create_account(&self, input: CreateAccountInput<'_>) -> Result<(), StoreError> {
         let mut stmts = Vec::with_capacity(input.fields.len().saturating_add(2));
         let (sql, vals) = queries::insert_account(
             &input.account.id,
@@ -247,6 +278,7 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
             input.account.profile_revision,
             input.account.created_at,
             input.account.email.as_deref(),
+            input.account.email_verified_at,
         );
         stmts.push((sql, vals.0));
 
@@ -256,16 +288,108 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
             stmts.push((f_sql, f_vals.0));
         }
 
-        let (s_sql, s_vals) = queries::insert_session(
-            &input.session.id,
-            &input.session.account_id,
-            &input.session.secret_hash,
-            input.session.last_verified_at,
-            input.session.created_at,
+        let (v_sql, v_vals) = queries::upsert_email_verification(
+            &input.verification.account_id,
+            &input.verification.token_hash,
+            input.verification.remember,
+            input.verification.expires_at,
+            input.verification.created_at,
         );
-        stmts.push((s_sql, s_vals.0));
+        stmts.push((v_sql, v_vals.0));
 
         self.executor.execute_batch(&stmts).await
+    }
+
+    /// Deletes the unverified account `username_canonical` when its link is gone or expired at `now`,
+    /// freeing its username.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    pub async fn delete_expired_unverified_account(
+        &self,
+        username_canonical: &str,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        let (sql, vals) = queries::delete_expired_unverified_account(username_canonical, now);
+        let _ = self.executor.execute(&sql, &vals.0).await?;
+        Ok(())
+    }
+
+    /// Replaces the account's verification link.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    pub async fn save_email_verification(
+        &self,
+        row: &EmailVerificationRow,
+    ) -> Result<(), StoreError> {
+        let (sql, vals) = queries::upsert_email_verification(
+            &row.account_id,
+            &row.token_hash,
+            row.remember,
+            row.expires_at,
+            row.created_at,
+        );
+        let _ = self.executor.execute(&sql, &vals.0).await?;
+        Ok(())
+    }
+
+    /// Spends the unexpired verification link with this `SHA-256(token_bytes)` and returns it, in one
+    /// `DELETE ... RETURNING` statement, so a replayed or concurrent request finds nothing.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database or row decoding failures.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    pub async fn claim_email_verification(
+        &self,
+        token_hash: &[u8; 32],
+        now: i64,
+    ) -> Result<Option<EmailVerificationRow>, StoreError> {
+        let (sql, vals) = queries::claim_email_verification(token_hash, now);
+        let rows = self.executor.query_all(&sql, &vals.0).await?;
+        rows.first().map(decode_email_verification_row).transpose()
+    }
+
+    /// Looks up the account's current verification link.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database or row decoding failures.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    pub async fn find_email_verification_by_account(
+        &self,
+        account_id: &str,
+    ) -> Result<Option<EmailVerificationRow>, StoreError> {
+        let (sql, vals) = queries::select_email_verification_by_account(account_id);
+        let rows = self.executor.query_all(&sql, &vals.0).await?;
+        rows.first().map(decode_email_verification_row).transpose()
+    }
+
+    /// Marks the account verified at `now` (a no-op when it already is).
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    pub async fn mark_email_verified(&self, account_id: &str, now: i64) -> Result<(), StoreError> {
+        let (sql, vals) = queries::mark_email_verified(account_id, now);
+        let _ = self.executor.execute(&sql, &vals.0).await?;
+        Ok(())
+    }
+
+    /// Marks verified the account whose live link has `token_hash` (nothing when no live link has it).
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    pub async fn mark_email_verified_by_token(
+        &self,
+        token_hash: &[u8],
+        now: i64,
+    ) -> Result<(), StoreError> {
+        let (sql, vals) = queries::mark_email_verified_by_token(token_hash, now);
+        let _ = self.executor.execute(&sql, &vals.0).await?;
+        Ok(())
     }
 
     /// Loads an account by lowercase canonical username.
@@ -510,13 +634,23 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
         password_salt: &[u8; USER_SALT_LEN],
         password_hash: &[u8; PASSWORD_HASH_LEN],
         kdf_version: i64,
+        now: i64,
     ) -> Result<(), StoreError> {
         let (p_sql, p_vals) =
             queries::update_account_password(account_id, password_salt, password_hash, kdf_version);
         let (s_sql, s_vals) = queries::delete_sessions_for_account(account_id);
         let (r_sql, r_vals) = queries::delete_password_reset(account_id);
+        // A completed reset proves the address, so it verifies the account and spends its link.
+        let (m_sql, m_vals) = queries::mark_email_verified(account_id, now);
+        let (v_sql, v_vals) = queries::delete_email_verification(account_id);
         self.executor
-            .execute_batch(&[(p_sql, p_vals.0), (s_sql, s_vals.0), (r_sql, r_vals.0)])
+            .execute_batch(&[
+                (p_sql, p_vals.0),
+                (s_sql, s_vals.0),
+                (r_sql, r_vals.0),
+                (m_sql, m_vals.0),
+                (v_sql, v_vals.0),
+            ])
             .await
     }
 }
@@ -541,6 +675,7 @@ fn decode_account_row(row: &SqlRow) -> Result<AccountRow, StoreError> {
         profile_revision: row.get_i64("profile_revision")?,
         created_at: row.get_i64("created_at")?,
         email: row.get_optional_text("email")?,
+        email_verified_at: row.get_optional_i64("email_verified_at")?,
     })
 }
 
@@ -553,6 +688,21 @@ fn decode_password_reset_row(row: &SqlRow) -> Result<PasswordResetRow, StoreErro
     Ok(PasswordResetRow {
         account_id: row.get_text("account_id")?,
         token_hash,
+        expires_at: row.get_i64("expires_at")?,
+        created_at: row.get_i64("created_at")?,
+    })
+}
+
+/// Decodes a [`SqlRow`] into an [`EmailVerificationRow`].
+fn decode_email_verification_row(row: &SqlRow) -> Result<EmailVerificationRow, StoreError> {
+    let hash_vec = row.get_blob("token_hash")?;
+    let token_hash: [u8; 32] = hash_vec
+        .try_into()
+        .map_err(|_| StoreError::InvalidRow("token_hash must be 32 bytes".to_owned()))?;
+    Ok(EmailVerificationRow {
+        account_id: row.get_text("account_id")?,
+        token_hash,
+        remember: row.get_i64("remember")? != 0,
         expires_at: row.get_i64("expires_at")?,
         created_at: row.get_i64("created_at")?,
     })

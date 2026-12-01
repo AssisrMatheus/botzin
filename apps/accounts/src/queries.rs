@@ -34,6 +34,8 @@ pub enum Accounts {
     CreatedAt,
     /// Optional lowercase e-mail address `email` (used only for password reset).
     Email,
+    /// Unix seconds when the e-mail was verified `email_verified_at` (`NULL` while unverified).
+    EmailVerifiedAt,
 }
 
 impl Iden for Accounts {
@@ -49,6 +51,7 @@ impl Iden for Accounts {
             Self::ProfileRevision => "profile_revision",
             Self::CreatedAt => "created_at",
             Self::Email => "email",
+            Self::EmailVerifiedAt => "email_verified_at",
         }
     }
 }
@@ -165,6 +168,37 @@ impl Iden for PasswordResets {
     }
 }
 
+/// Table and column identifiers for `email_verifications`.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+#[derive(Debug, Clone, Copy)]
+pub enum EmailVerifications {
+    /// Table name `email_verifications`.
+    Table,
+    /// Primary and foreign key `account_id`.
+    AccountId,
+    /// 32-byte `SHA-256(token)` `token_hash`.
+    TokenHash,
+    /// Registration's `remember` flag (`0` or `1`).
+    Remember,
+    /// Unix seconds expiration `expires_at`.
+    ExpiresAt,
+    /// Unix seconds creation (and last send) `created_at`.
+    CreatedAt,
+}
+
+impl Iden for EmailVerifications {
+    fn unquoted(&self) -> &'static str {
+        match self {
+            Self::Table => "email_verifications",
+            Self::AccountId => "account_id",
+            Self::TokenHash => "token_hash",
+            Self::Remember => "remember",
+            Self::ExpiresAt => "expires_at",
+            Self::CreatedAt => "created_at",
+        }
+    }
+}
+
 /// Table and column identifiers for `reset_throttles`.
 // spec: docs/specs/networking/accounts.md#password-reset
 #[derive(Debug, Clone, Copy)]
@@ -203,6 +237,7 @@ pub fn insert_account(
     profile_revision: i64,
     created_at: i64,
     email: Option<&str>,
+    email_verified_at: Option<i64>,
 ) -> BuiltQuery {
     Query::insert()
         .into_table(Accounts::Table)
@@ -216,6 +251,7 @@ pub fn insert_account(
             Accounts::ProfileRevision,
             Accounts::CreatedAt,
             Accounts::Email,
+            Accounts::EmailVerifiedAt,
         ])
         .values_panic([
             id.into(),
@@ -227,6 +263,7 @@ pub fn insert_account(
             profile_revision.into(),
             created_at.into(),
             email.into(),
+            email_verified_at.into(),
         ])
         .build(SqliteQueryBuilder)
 }
@@ -245,6 +282,7 @@ pub fn select_account_by_canonical(username_canonical: &str) -> BuiltQuery {
             Accounts::ProfileRevision,
             Accounts::CreatedAt,
             Accounts::Email,
+            Accounts::EmailVerifiedAt,
         ])
         .from(Accounts::Table)
         .and_where(Expr::col(Accounts::UsernameCanonical).eq(username_canonical))
@@ -265,6 +303,7 @@ pub fn select_account_by_id(account_id: &str) -> BuiltQuery {
             Accounts::ProfileRevision,
             Accounts::CreatedAt,
             Accounts::Email,
+            Accounts::EmailVerifiedAt,
         ])
         .from(Accounts::Table)
         .and_where(Expr::col(Accounts::Id).eq(account_id))
@@ -279,6 +318,58 @@ pub fn update_account_email(account_id: &str, email: Option<&str>) -> BuiltQuery
         .table(Accounts::Table)
         .value(Accounts::Email, email)
         .and_where(Expr::col(Accounts::Id).eq(account_id))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `UPDATE accounts SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?`.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+#[must_use]
+pub fn mark_email_verified(account_id: &str, now: i64) -> BuiltQuery {
+    Query::update()
+        .table(Accounts::Table)
+        .value(
+            Accounts::EmailVerifiedAt,
+            Expr::cust_with_values("COALESCE(email_verified_at, ?)", [now]),
+        )
+        .and_where(Expr::col(Accounts::Id).eq(account_id))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds the update that marks verified the account a live link names, by the link's token hash:
+/// `UPDATE accounts SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = (SELECT account_id
+/// FROM email_verifications WHERE token_hash = ? AND expires_at > ?)`.
+///
+/// `verify` runs it before it spends the link, so the account is never unverified without a live link, the
+/// state in which a registration may replace it.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+#[must_use]
+pub fn mark_email_verified_by_token(token_hash: &[u8], now: i64) -> BuiltQuery {
+    Query::update()
+        .table(Accounts::Table)
+        .value(
+            Accounts::EmailVerifiedAt,
+            Expr::cust_with_values("COALESCE(email_verified_at, ?)", [now]),
+        )
+        .and_where(Expr::cust_with_values(
+            "id = (SELECT account_id FROM email_verifications WHERE token_hash = ? AND expires_at > ?)",
+            [sea_query::Value::from(token_hash.to_vec()), sea_query::Value::from(now)],
+        ))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds the delete of the unverified account `username_canonical` whose link is gone or expired at `now`.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+#[must_use]
+pub fn delete_expired_unverified_account(username_canonical: &str, now: i64) -> BuiltQuery {
+    Query::delete()
+        .from_table(Accounts::Table)
+        .and_where(Expr::col(Accounts::UsernameCanonical).eq(username_canonical))
+        .and_where(Expr::col(Accounts::EmailVerifiedAt).is_null())
+        .and_where(Expr::cust_with_values(
+            "NOT EXISTS (SELECT 1 FROM email_verifications \
+             WHERE email_verifications.account_id = accounts.id AND email_verifications.expires_at > ?)",
+            [now],
+        ))
         .build(SqliteQueryBuilder)
 }
 
@@ -576,5 +667,106 @@ pub fn upsert_reset_throttle(account_id: &str, last_sent_at: i64) -> BuiltQuery 
                 .update_columns([ResetThrottles::LastSentAt])
                 .to_owned(),
         )
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `INSERT INTO email_verifications (...) VALUES (...) ON CONFLICT(account_id) DO UPDATE`.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+#[must_use]
+pub fn upsert_email_verification(
+    account_id: &str,
+    token_hash: &[u8],
+    remember: bool,
+    expires_at: i64,
+    created_at: i64,
+) -> BuiltQuery {
+    Query::insert()
+        .into_table(EmailVerifications::Table)
+        .columns([
+            EmailVerifications::AccountId,
+            EmailVerifications::TokenHash,
+            EmailVerifications::Remember,
+            EmailVerifications::ExpiresAt,
+            EmailVerifications::CreatedAt,
+        ])
+        .values_panic([
+            account_id.into(),
+            token_hash.to_vec().into(),
+            i64::from(remember).into(),
+            expires_at.into(),
+            created_at.into(),
+        ])
+        .on_conflict(
+            OnConflict::column(EmailVerifications::AccountId)
+                .update_columns([
+                    EmailVerifications::TokenHash,
+                    EmailVerifications::Remember,
+                    EmailVerifications::ExpiresAt,
+                    EmailVerifications::CreatedAt,
+                ])
+                .to_owned(),
+        )
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `SELECT ... FROM email_verifications WHERE token_hash = ?`.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+#[must_use]
+pub fn select_email_verification_by_hash(token_hash: &[u8]) -> BuiltQuery {
+    select_email_verification()
+        .and_where(Expr::col(EmailVerifications::TokenHash).eq(token_hash.to_vec()))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `SELECT ... FROM email_verifications WHERE account_id = ?`.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+#[must_use]
+pub fn select_email_verification_by_account(account_id: &str) -> BuiltQuery {
+    select_email_verification()
+        .and_where(Expr::col(EmailVerifications::AccountId).eq(account_id))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `DELETE FROM email_verifications WHERE token_hash = ? AND expires_at > ? RETURNING ...`, the one
+/// statement that reads and spends a link.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+#[must_use]
+pub fn claim_email_verification(token_hash: &[u8], now: i64) -> BuiltQuery {
+    Query::delete()
+        .from_table(EmailVerifications::Table)
+        .and_where(Expr::col(EmailVerifications::TokenHash).eq(token_hash.to_vec()))
+        .and_where(Expr::col(EmailVerifications::ExpiresAt).gt(now))
+        .returning(Query::returning().columns([
+            EmailVerifications::AccountId,
+            EmailVerifications::TokenHash,
+            EmailVerifications::Remember,
+            EmailVerifications::ExpiresAt,
+            EmailVerifications::CreatedAt,
+        ]))
+        .build(SqliteQueryBuilder)
+}
+
+/// The column list shared by the `email_verifications` selects.
+fn select_email_verification() -> sea_query::SelectStatement {
+    let mut select = Query::select();
+    let _ = select
+        .columns([
+            EmailVerifications::AccountId,
+            EmailVerifications::TokenHash,
+            EmailVerifications::Remember,
+            EmailVerifications::ExpiresAt,
+            EmailVerifications::CreatedAt,
+        ])
+        .from(EmailVerifications::Table);
+    select
+}
+
+/// Builds `DELETE FROM email_verifications WHERE account_id = ?`.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+#[must_use]
+pub fn delete_email_verification(account_id: &str) -> BuiltQuery {
+    Query::delete()
+        .from_table(EmailVerifications::Table)
+        .and_where(Expr::col(EmailVerifications::AccountId).eq(account_id))
         .build(SqliteQueryBuilder)
 }

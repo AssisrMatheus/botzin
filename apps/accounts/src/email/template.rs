@@ -1,4 +1,4 @@
-//! Password-reset e-mail template loading and placeholder substitution (`T-513`).
+//! Password-reset and verify-email template loading and placeholder substitution (`T-513`).
 //!
 //! Templates are generated at build time by `packages/email-templates` into
 //! `src/email/templates/generated/password-reset.<locale>.{html,txt,subject}` with only the three
@@ -21,7 +21,21 @@ const RESET_PT_BR_TXT: &str = include_str!("templates/generated/password-reset.p
 /// Brazilian Portuguese subject password-reset template.
 const RESET_PT_BR_SUBJECT: &str = include_str!("templates/generated/password-reset.pt-BR.subject");
 
-/// Supported password-reset e-mail locales.
+/// English HTML verify-email template.
+const VERIFY_EN_HTML: &str = include_str!("templates/generated/verify-email.en.html");
+/// English plain-text verify-email template.
+const VERIFY_EN_TXT: &str = include_str!("templates/generated/verify-email.en.txt");
+/// English subject verify-email template.
+const VERIFY_EN_SUBJECT: &str = include_str!("templates/generated/verify-email.en.subject");
+
+/// Brazilian Portuguese HTML verify-email template.
+const VERIFY_PT_BR_HTML: &str = include_str!("templates/generated/verify-email.pt-BR.html");
+/// Brazilian Portuguese plain-text verify-email template.
+const VERIFY_PT_BR_TXT: &str = include_str!("templates/generated/verify-email.pt-BR.txt");
+/// Brazilian Portuguese subject verify-email template.
+const VERIFY_PT_BR_SUBJECT: &str = include_str!("templates/generated/verify-email.pt-BR.subject");
+
+/// Supported e-mail locales.
 // spec: docs/specs/networking/accounts.md#password-reset
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmailLocale {
@@ -77,19 +91,59 @@ pub fn escape_html(input: &str) -> String {
     out
 }
 
-/// Replaces `{{username}}`, `{{link}}`, and `{{minutes}}` in `template`.
+/// Replaces `{{username}}`, `{{link}}`, `{{assets}}` and the template's own `{{<unit>}}` (`minutes` or
+/// `hours`) in `template`.
 fn fill_placeholders(
     template: &str,
     username: &str,
     link: &str,
-    minutes: &str,
+    (unit, amount): (&str, &str),
     assets: &str,
 ) -> String {
     template
         .replace("{{assets}}", assets)
         .replace("{{username}}", username)
         .replace("{{link}}", link)
-        .replace("{{minutes}}", minutes)
+        .replace(&format!("{{{{{unit}}}}}"), amount)
+}
+
+/// Builds the verification link `<site>/<en|br>/#verify=<token>`.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+#[must_use]
+pub fn build_verify_link(site_url: &str, locale: EmailLocale, token: &str) -> String {
+    let base = site_url.trim_end_matches('/');
+    format!("{base}/{}/#verify={token}", locale.path_segment())
+}
+
+/// Renders the verify-email message for `locale` like [`render_password_reset_email`], with `{{hours}}`.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+#[must_use]
+pub fn render_verify_email(
+    to: &str,
+    locale: EmailLocale,
+    username: &str,
+    link: &str,
+    hours: u64,
+    assets: &str,
+) -> OutgoingEmail {
+    let (html_tpl, txt_tpl, subject_tpl) = match locale {
+        EmailLocale::En => (VERIFY_EN_HTML, VERIFY_EN_TXT, VERIFY_EN_SUBJECT),
+        EmailLocale::PtBr => (VERIFY_PT_BR_HTML, VERIFY_PT_BR_TXT, VERIFY_PT_BR_SUBJECT),
+    };
+    let amount = hours.to_string();
+    let part = ("hours", amount.as_str());
+    OutgoingEmail {
+        to: to.to_owned(),
+        subject: fill_placeholders(subject_tpl.trim(), username, link, part, assets),
+        html: fill_placeholders(
+            html_tpl,
+            &escape_html(username),
+            &escape_html(link),
+            part,
+            &escape_html(assets),
+        ),
+        text: fill_placeholders(txt_tpl, username, link, part, assets),
+    }
 }
 
 /// Builds the reset link `<site>/<en|br>/#reset=<token>`.
@@ -122,15 +176,21 @@ pub fn render_password_reset_email(
 
     OutgoingEmail {
         to: to.to_owned(),
-        subject: fill_placeholders(subject_tpl.trim(), username, link, &minutes_str, assets),
+        subject: fill_placeholders(
+            subject_tpl.trim(),
+            username,
+            link,
+            ("minutes", &minutes_str),
+            assets,
+        ),
         html: fill_placeholders(
             html_tpl,
             &html_username,
             &html_link,
-            &minutes_str,
+            ("minutes", &minutes_str),
             &escape_html(assets),
         ),
-        text: fill_placeholders(txt_tpl, username, link, &minutes_str, assets),
+        text: fill_placeholders(txt_tpl, username, link, ("minutes", &minutes_str), assets),
     }
 }
 
@@ -182,5 +242,32 @@ mod tests {
                 .contains("https://botzin.example/en/#reset=a&b")
         );
         assert!(rendered.text.contains("30"));
+    }
+
+    /// Verifies the verify-email message fills every placeholder, escapes the HTML and builds `#verify=` links.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    #[test]
+    fn renders_verify_templates_with_html_escaping() {
+        assert_eq!(
+            build_verify_link("https://botzin.example/", EmailLocale::PtBr, "tok123"),
+            "https://botzin.example/br/#verify=tok123"
+        );
+        for locale in [EmailLocale::En, EmailLocale::PtBr] {
+            let rendered = render_verify_email(
+                "player@example.com",
+                locale,
+                "Bot<One>",
+                "https://botzin.example/en/#verify=a&b",
+                24,
+                "https://botzin.example/api/account/email/v1",
+            );
+            assert!(rendered.html.contains("Bot&lt;One&gt;"));
+            assert!(rendered.html.contains("#verify=a&amp;b"));
+            assert!(rendered.html.contains("24"));
+            assert!(rendered.text.contains("#verify=a&b"));
+            for part in [&rendered.html, &rendered.text, &rendered.subject] {
+                assert!(!part.contains("{{"), "{part}");
+            }
+        }
     }
 }

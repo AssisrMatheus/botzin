@@ -22,7 +22,7 @@ The scheme follows Lucia's `auth_session.ts`. A token is `id.secret`: the id is 
 the secret is 32 random bytes in base64url, stored as SHA-256. A session expires after 30 days without use and its
 last-use time is refreshed at most once an hour. The cookie `botzin_session` is HttpOnly, Secure, SameSite=Lax,
 Path=/api/account, and carries Max-Age (400 days, the longest browsers keep) only when the player keeps the session
-(REMEMBER ME). The cookie is set once, at login or registration, and never rewritten: the server's inactivity expiry
+(REMEMBER ME). The cookie is set once, at login or e-mail verification, and never rewritten: the server's inactivity expiry
 ends the session. Requests other than GET
 must come from the same origin (`Origin` or `Sec-Fetch-Site`).
 
@@ -39,21 +39,22 @@ error.
 
 All bodies are JSON. Paths are under `/api/account/`.
 
-| Route           | Body                                             | Answer                                                                                 |
-| --------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| `GET health`    |                                                  | 200 `{ "ok": true }`                                                                   |
-| `GET session`   |                                                  | 200 `{ "username" }` or 401                                                            |
-| `POST register` | `{ "username", "key", "remember", "fields" }`    | 201 `{ "username", "revision" }` and the cookie; 409 taken                             |
-| `POST login`    | `{ "username", "key", "remember" }`              | 200 `{ "username", "fields", "revision" }` and the cookie; 401; 429 `{ "retryAfter" }` |
-| `POST logout`   |                                                  | 204, session deleted, cookie cleared                                                   |
-| `GET profile`   |                                                  | 200 `{ "fields", "revision" }` or 401                                                  |
-| `PATCH profile` | `{ "set": { field: value }, "remove": [field] }` | 200 `{ "revision" }` or 401                                                            |
+| Route           | Body                                             | Answer                                                                                                         |
+| --------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `GET health`    |                                                  | 200 `{ "ok": true }`                                                                                           |
+| `GET session`   |                                                  | 200 `{ "username" }` or 401                                                                                    |
+| `POST register` | see [E-mail verification](#e-mail-verification)  | 202 `{ "username" }`, no cookie; 409 taken                                                                     |
+| `POST login`    | `{ "username", "key", "remember", "locale"? }`   | 200 `{ "username", "fields", "revision" }` and the cookie; 401; 403 `email_unverified`; 429 `{ "retryAfter" }` |
+| `POST verify`   | `{ "token" }`                                    | 200 `{ "username", "fields", "revision" }` and the cookie; 410 `verify_expired`                                |
+| `POST logout`   |                                                  | 204, session deleted, cookie cleared                                                                           |
+| `GET profile`   |                                                  | 200 `{ "fields", "revision" }` or 401                                                                          |
+| `PATCH profile` | `{ "set": { field: value }, "remove": [field] }` | 200 `{ "revision" }` or 401                                                                                    |
 
 `fields` maps a profile field name to its stored string. Errors carry `{ "error": "<code>" }`.
 
 ## Bot protection
 
-Cloudflare Turnstile guards `register`, `login` and `forgot` when the worker has the secret `TURNSTILE_SECRET_KEY`.
+Cloudflare Turnstile guards `register`, `login` and `forgot` (never `verify`, whose token is the proof) when the worker has the secret `TURNSTILE_SECRET_KEY`.
 The page reads the public site key from `PUBLIC_BOTZIN_TURNSTILE_SITE_KEY` and Cloudflare's script URL from
 `PUBLIC_BOTZIN_TURNSTILE_SCRIPT` at build time. The widget is in Managed
 mode and renders with `appearance: "interaction-only"`, so players see it only when Cloudflare asks for an
@@ -62,12 +63,40 @@ interaction. The request body carries the token as `turnstile`. The worker verif
 `{ "error": "turnstile_failed" }`. Each token is used once, and the page resets the widget after every attempt.
 Without the secret (local development), the worker does not check, and a page without the site key loads no widget.
 
+## E-mail verification
+
+A new account needs an e-mail address, and nobody logs in to it until its owner opens the link sent to that address
+(owner, 2026-12-01). An `email` is at most 254 characters, `local@domain`, with no spaces and with a dot in the
+domain. The worker stores it lowercase and never returns it. Several accounts may share one address.
+
+- **Register.** `POST register` `{ "username", "key", "remember", "fields", "email", "locale", "turnstile"? }`. A
+  missing or malformed `email` answers 400 `{ "error": "invalid_email" }`. When no e-mail adapter is configured it
+  answers 503 `{ "error": "email_unavailable" }` and creates nothing. Otherwise it stores the account and its fields
+  unverified, sends the link and answers 202 `{ "username" }` with no cookie and no session. A failed send still
+  answers 202; the next login sends the link again.
+- **Log in.** The right username and key for an unverified account answer 403 `{ "error": "email_unverified" }`
+  with no cookie, and send a new link (in the body's `locale`, `en` when absent) unless one was sent in the last 5
+  minutes. A wrong key answers 401 as for any account, so only the account's owner learns that it is unverified.
+- **Verify.** `POST verify` `{ "token" }` marks the account verified, spends the token and answers as a login does:
+  200 `{ "username", "fields", "revision" }` and the session cookie, kept or not as `remember` said at registration.
+  An unknown, spent or expired token answers 410 `{ "error": "verify_expired" }`.
+- **Token.** 32 random bytes in base64url, stored as SHA-256 in `email_verifications` beside the registration's
+  `remember`. A new link replaces the account's earlier one. A token lasts 24 hours and works once.
+- **Link.** `<site>/<en|br>/#verify=<token>`, with `<site>` as for the reset link. The page calls `verify`, then does
+  what a login does (replaces the local profile with the account's and reloads). A refused token opens the login
+  screen with the expired-link message.
+- **Message.** The template `verify-email`, authored and rendered like the reset message, with the placeholders
+  `{{username}}`, `{{link}}`, `{{hours}}` and `{{assets}}`.
+- **Unverified accounts.** An unverified account holds its username while its link is live. Once the link has
+  expired, a registration for that username replaces the account. A completed password reset also verifies the
+  account, because it proves the same address.
+- **Earlier accounts.** Accounts created before the migration `0004_email_verification.sql` count as verified
+  (`email_verified_at` is their creation time), with or without an address.
+
 ## Password reset
 
-E-mail exists only for password reset. Registration takes an optional `email`: at most 254 characters,
-`local@domain`, with no spaces and with a dot in the domain. The worker stores it lowercase and never returns it.
-Several accounts may share one address. A logged-in player sets or clears it with `PUT email` `{ "email": string |
-null }`.
+A reset link goes to the account's e-mail address. A logged-in player sets or clears the address with `PUT email`
+`{ "email": string | null }`; that change is not verified.
 
 | Route              | Body                                     | Answer                                                                                                                                   |
 | ------------------ | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -79,8 +108,10 @@ null }`.
 - **Token.** 32 random bytes in base64url, stored as SHA-256 in `password_resets`. A new request replaces the
   account's earlier token. A token lasts 30 minutes and works once. An account receives at most one e-mail every 5
   minutes, and the worker answers 202 either way.
-- **Link.** `<site>/<en|br>/#reset=<token>`. `<site>` is the var `ACCOUNT_SITE_URL`, or the request's origin when it
-  is unset. The fragment keeps the token out of server logs. The page opens the login screen in reset mode, asks
+- **Link.** `<site>/<en|br>/#reset=<token>`. `<site>` is the var `ACCOUNT_SITE_URL`. When it is unset, the request's
+  origin serves only if it is loopback (local development); otherwise `forgot` and `register` answer 503
+  `email_unavailable`, because a forged `Host` with a matching `Origin` passes the same-origin check and would put
+  another site in a mailed link. The fragment keeps the token out of server logs. The page opens the login screen in reset mode, asks
   `reset/check` for the username (the client key's salt needs it), derives the new key and sends `reset`. The player
   then logs in as usual.
 - **Message.** Templates are authored in MJML with EJS copy in `packages/email-templates`, in English and Brazilian
@@ -119,7 +150,8 @@ namespace, including fields added later. Only device-only fields stay local: `ro
 `avatar.recovery` (crash recovery of the avatar save). A field name matches `^[a-z0-9][a-z0-9._-]{0,63}$`; a value is
 at most 64 KiB; a profile holds at most 64 fields and 512 KiB.
 
-- **Register** uploads the guest's current fields, so the account starts from what the player has.
+- **Register** uploads the guest's current fields, so the account starts from what the player has. The player stays
+  a guest until the verification link logs them in.
 - **Log in** replaces every local field with the account's and removes local fields the account lacks, then reloads
   the page.
 - **Boot** with a live session pulls the account's fields before anything reads the profile. If the service does not
@@ -179,7 +211,7 @@ The ranking lists accounts with a committed match, by points, then `points_reach
 with equal points share a position (1, 1, 3); a page starting inside a tie repeats it. Points have no floor; the
 client shows `max(0, points)`.
 
-**Client.** `apps/game/src/account/standing.ts` reads `GET progression` at boot, after a registration, after a match
+**Client.** `apps/game/src/account/standing.ts` reads `GET progression` at boot, after a match
 report and on sign-out (which clears it), and caches the last answer per username in `botzin.account.v1.standing`
 so the menu still shows the last known standing when the service is down. The cache only decides how the menu looks:
 the menu takes its points and level (`setStanding`), InfoGui shows `max(0, points)` with the pending sum in brackets

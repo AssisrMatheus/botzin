@@ -95,3 +95,4 @@ Latest: [Room heartbeat expiry](2026-11-27-room-heartbeats.md). Previously: [Pub
 
 [CPU players](2026-11-30-cpu-players.md) records the behaviour-tree engine, the three difficulties, room seats and what was not checked.
 [Ranked points](2026-11-30-ranked-points.md) records account points, the match validator, ranking, badges and the room gate, and what was not validated.
+[E-mail verification](2026-12-01-email-verification.md) records the required, verified e-mail at registration, the token and injection rules, and what was not checked.

@@ -5,6 +5,7 @@ import type { PageParams } from './_page-params.ts';
 
 import { m } from '../../__generated__/paraglide/messages.js';
 import { guestChosen } from '../account/account-session.ts';
+import { hasLinkFragment, linkToken } from '../account/link-token.ts';
 import { startAccount } from '../account/start-account.ts';
 import {
   forgetSavedRoom,
@@ -53,17 +54,18 @@ export function GameIsland() {
   const [entry, setEntry] = createSignal<{
     params: PageParams;
     resetToken: string | undefined;
+    verifyToken: string | undefined;
     watch: null | WatchLink;
   }>();
   const [error, setError] = createSignal('');
   onSettled(() => {
     const removeLeaveGuard = installLeaveGuard();
-    // spec: docs/specs/networking/accounts.md#password-reset
-    // A reset link carries its token in the fragment; it is read once here and dropped from the address bar.
-    const resetToken =
-      new URLSearchParams(window.location.hash.slice(1)).get('reset') ??
-      undefined;
-    if (resetToken)
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    // A reset or verification link carries its token in the fragment; it is read once here (only a well-formed token
+    // counts) and dropped from the address bar, so it stays out of the history and any Referer.
+    const resetToken = linkToken(window.location.hash, 'reset');
+    const verifyToken = linkToken(window.location.hash, 'verify');
+    if (hasLinkFragment(window.location.hash))
       window.history.replaceState(
         window.history.state,
         '',
@@ -82,7 +84,12 @@ export function GameIsland() {
               sim: link.sim ?? DEFAULT_SIM
             })
           ));
-        setEntry({ params, resetToken, watch: watching ? link : null });
+        setEntry({
+          params,
+          resetToken,
+          verifyToken,
+          watch: watching ? link : null
+        });
       })
       .catch((reason: unknown) => setError(String(reason)));
     return removeLeaveGuard;
@@ -93,6 +100,7 @@ export function GameIsland() {
         <MatchEntry
           params={value().params}
           resetToken={value().resetToken}
+          verifyToken={value().verifyToken}
           watch={value().watch}
         />
       )}
@@ -105,6 +113,8 @@ function MatchEntry(props: {
   readonly params: PageParams;
   /** A password-reset link's token: the menu opens on the login screen in reset mode. */
   readonly resetToken: string | undefined;
+  /** An e-mail verification link's token: the menu opens on the login screen and verifies it. */
+  readonly verifyToken: string | undefined;
   readonly watch: null | WatchLink;
 }) {
   const [watch, setWatch] = createSignal<WatchLink>();
@@ -117,6 +127,7 @@ function MatchEntry(props: {
     notice?: string;
     resetToken?: string;
     startOnLogin: boolean;
+    verifyToken?: string;
   }>();
   const [duplicateSession, setDuplicateSession] = createSignal(false);
   const [error, setError] = createSignal('');
@@ -257,8 +268,10 @@ function MatchEntry(props: {
         // spec: docs/specs/game/classic-menu.md#owner-exceptions
         // The login screen opens first for a guest who did not come through a room link or back from a match.
         const resetToken = untrack(() => props.resetToken);
+        const verifyToken = untrack(() => props.verifyToken);
         const startOnLogin =
           resetToken !== undefined ||
+          verifyToken !== undefined ||
           (account?.user() === undefined &&
             !admission &&
             navigation.invite === null &&
@@ -272,7 +285,8 @@ function MatchEntry(props: {
             navigation,
             notice,
             resetToken,
-            startOnLogin
+            startOnLogin,
+            verifyToken
           });
       } catch (failure: unknown) {
         if (!mounted()) return;
@@ -358,6 +372,7 @@ function MatchEntry(props: {
                   navigation={ready().navigation}
                   notice={ready().notice}
                   resetToken={ready().resetToken}
+                  verifyToken={ready().verifyToken}
                   startOnLogin={ready().startOnLogin}
                 />
               )}

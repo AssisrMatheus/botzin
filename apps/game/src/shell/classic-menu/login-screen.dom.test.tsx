@@ -220,7 +220,11 @@ const stubDirectory = (rooms: Rooms = []) => {
 
 /** Mounts the menu over a fresh directory and returns what the tests drive. */
 const mount = async (
-  options: { account?: AccountSession; startOnLogin?: boolean } = {}
+  options: {
+    account?: AccountSession;
+    startOnLogin?: boolean;
+    verifyToken?: string;
+  } = {}
 ) => {
   installViewportStubs();
   const data = await loadFixture();
@@ -242,6 +246,7 @@ const mount = async (
       data={data}
       navigation={navigation}
       startOnLogin={options.startOnLogin}
+      verifyToken={options.verifyToken}
     />
   ));
   const user = setupUser();
@@ -273,8 +278,11 @@ const fakeAccount = (user: string | undefined, online: boolean) => {
     },
     /** Has no standing to fetch. */
     refreshStanding: () => Promise.resolve(undefined),
-    /** Accepts the new account. */
-    register: () => Promise.resolve({ kind: 'ok' } as const),
+    /** Records the registration and accepts it without a session. */
+    register: (name: string) => {
+      calls.push(`register ${name}`);
+      return Promise.resolve({ kind: 'ok' } as const);
+    },
     /** Accepts the new password. */
     reset: () => Promise.resolve({ kind: 'ok' } as const),
     /** Names the reset link's account. */
@@ -290,7 +298,16 @@ const fakeAccount = (user: string | undefined, online: boolean) => {
     /** Accepts any address with an at sign. */
     validEmail: (email: string) => email.includes('@'),
     /** Applies the length rule. */
-    validUsername: (name: string) => name.length >= 3
+    validUsername: (name: string) => name.length >= 3,
+    /** Records the token; a token other than `good` is an expired link. */
+    verify: (token: string) => {
+      calls.push(`verify ${token}`);
+      return Promise.resolve(
+        token === 'good'
+          ? ({ kind: 'ok' } as const)
+          : ({ kind: 'failed', reason: 'expired' } as const)
+      );
+    }
   } satisfies AccountSession;
   return { account, calls };
 };
@@ -329,6 +346,75 @@ test('a wrong password shows the error and stays on the login screen', async () 
     await user.click(ui.getByRole('button', { name: 'LOGIN' }));
     await ui.findByText('Wrong username or password.');
     expect(calls).toEqual(['login ze_botz']);
+  } finally {
+    ui.unmount();
+  }
+});
+
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+test('the registration form does not submit without a valid e-mail, then goes back to login with the check-your-e-mail notice and no session', async () => {
+  const { account, calls } = fakeAccount(undefined, true);
+  const { ui, user } = await mount({ account, startOnLogin: true });
+  try {
+    await user.click(await ui.findByRole('button', { name: 'NEW ACCOUNT' }));
+    await user.type(
+      ui.getByLabelText('LOGIN', { selector: 'input' }),
+      'ze_botz'
+    );
+    await user.type(
+      ui.getByLabelText('PASS', { selector: 'input' }),
+      'correct horse'
+    );
+    await user.type(
+      ui.getByLabelText('CONFIRM', { selector: 'input' }),
+      'correct horse'
+    );
+    expect(ui.getByRole('button', { name: 'CREATE' })).toHaveProperty(
+      'disabled',
+      true
+    );
+    await user.type(
+      ui.getByLabelText('E-MAIL', { selector: 'input' }),
+      'ze@x.io'
+    );
+    await user.click(ui.getByRole('button', { name: 'CREATE' }));
+    await ui.findByText('Check your e-mail to confirm the account.');
+    expect(calls).toEqual(['register ze_botz']);
+    expect(ui.getByRole('button', { name: 'LOGIN' })).toBeTruthy();
+    expect(account.user()).toBeUndefined();
+  } finally {
+    ui.unmount();
+  }
+});
+
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+test('a page opened with a verify token calls verify; an expired link opens the login screen with its message', async () => {
+  const { account, calls } = fakeAccount(undefined, true);
+  const { ui } = await mount({
+    account,
+    startOnLogin: true,
+    verifyToken: 'stale'
+  });
+  try {
+    await ui.findByText(/confirmation link has expired/u);
+    expect(calls).toEqual(['verify stale']);
+    expect(ui.getByRole('button', { name: 'LOGIN' })).toBeTruthy();
+  } finally {
+    ui.unmount();
+  }
+});
+
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+test('a good verify token only calls verify (the session reloads the page)', async () => {
+  const { account, calls } = fakeAccount(undefined, true);
+  const { ui } = await mount({
+    account,
+    startOnLogin: true,
+    verifyToken: 'good'
+  });
+  try {
+    await ui.findByRole('button', { name: 'LOGIN' });
+    expect(calls).toEqual(['verify good']);
   } finally {
     ui.unmount();
   }

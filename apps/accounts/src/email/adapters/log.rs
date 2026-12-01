@@ -23,7 +23,12 @@ pub fn extract_action_link(text: &str) -> Option<&str> {
 #[must_use]
 pub fn format_log_entry(message: &OutgoingEmail) -> String {
     let link = extract_action_link(&message.text).unwrap_or("(no link)");
-    format!("[accounts/email:log] to={} link={link}", message.to)
+    // One log line, whatever the values hold: no raw CR, LF or other control character reaches the log.
+    let entry = format!("[accounts/email:log] to={} link={link}", message.to);
+    entry
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
 }
 
 impl EmailAdapter for LogEmailAdapter {
@@ -42,6 +47,20 @@ impl EmailAdapter for LogEmailAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Verifies a CR or LF in a recipient never splits the log line.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    #[test]
+    fn log_entry_never_holds_control_characters() {
+        let msg = OutgoingEmail {
+            to: "a@b.co\r\nforged: line".to_owned(),
+            subject: "x".to_owned(),
+            html: String::new(),
+            text: "https://botzin.example/en/#verify=abc\n".to_owned(),
+        };
+        let entry = format_log_entry(&msg);
+        assert!(!entry.contains('\r') && !entry.contains('\n'));
+    }
 
     /// Verifies the log adapter formats the recipient and reset link from the message text.
     // spec: docs/specs/networking/accounts.md#e-mail-adapters

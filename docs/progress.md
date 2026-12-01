@@ -405,3 +405,7 @@ push` copies a checked release into each app's git-ignored `public/assets/`; eac
   `MatchValidator` Durable Object re-simulating the signed replay, room deleted at the report, ranking and badges from
   committed points, the room gate enforced by the directory, CPU badges, free-plan stepped validation. First validator
   FAIL fixed; the second pass was stopped by the owner. Handoff: `handoff/2026-11-30-ranked-points.md`.
+- 2026-12-01: **T-531 e-mail verification** (owner request). A new account needs an e-mail address and cannot log in
+  until its link is opened; the link also logs in (`POST verify`, 24 hour single-use token, earlier accounts count
+  as verified). Mailed links take their site from `ACCOUNT_SITE_URL` only (loopback aside), closing a forged-`Host`
+  hole in the reset link. Handoff: `handoff/2026-12-01-email-verification.md`.

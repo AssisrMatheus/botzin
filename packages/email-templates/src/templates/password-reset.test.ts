@@ -31,7 +31,10 @@ describe('password-reset e-mail template', () => {
       expect(rendered.subject).not.toContain('\n');
       expect(rendered.subject).not.toContain('\r');
 
-      const expectedPlaceholders = [...ALLOWED_PLACEHOLDERS].toSorted();
+      // The reset keeps every placeholder except the verify-email's `{{hours}}`.
+      const expectedPlaceholders = [...ALLOWED_PLACEHOLDERS]
+        .filter((token) => token !== PLACEHOLDERS.hours)
+        .toSorted();
 
       expect([...extractPlaceholders(rendered.html)].toSorted()).toEqual(
         expectedPlaceholders

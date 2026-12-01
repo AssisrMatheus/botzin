@@ -8,7 +8,7 @@
 // at x 435, 517 and 599 between the small end caps. Display-coloured boxes hide the baked labels and the localized
 // ones are drawn in the art's black Ozone pixel face (8 px caps, regular weight), so every locale reads like the
 // Portuguese screen.
-// Modes (owner, 2026-11-28, T-512): login, register (optional e-mail row in the big display), forgot (username only)
+// Modes (owner, 2026-11-28, T-512): login, register (required e-mail row in the big display), forgot (username only)
 // and reset (the username from the link, read-only, and the new password twice). The `captcha` slot holds the
 // Turnstile widget, which shows itself only when Cloudflare asks for an interaction.
 
@@ -169,6 +169,7 @@ export function LoginScreen(props: LoginScreenProps) {
           onChange={(value) => {
             props.onChange('email', value);
           }}
+          required
           top={350}
           type="email"
           value={props.values.email}
@@ -275,6 +276,8 @@ function Row(props: {
   readonly maxLength: number;
   readonly onChange: (value: string) => void;
   readonly readOnly?: boolean;
+  /** Marks the field required (the register e-mail, spec: docs/specs/networking/accounts.md#e-mail-verification). */
+  readonly required?: boolean;
   readonly top: number;
   readonly type?: 'email' | 'password';
   readonly value: string;
@@ -317,6 +320,7 @@ function Row(props: {
           onValueChange={props.onChange}
           profile="digital"
           readonly={props.readOnly}
+          required={props.required}
           size="fill"
           spellcheck={false}
           surface="embedded"
