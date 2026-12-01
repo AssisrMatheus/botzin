@@ -16,5 +16,5 @@
     "./botzin_sim.wasm": "./dist/botzin_sim.wasm"
   },
   "sideEffects": false,
-  "version": "2026.12.1-16.28.27"
+  "version": "2026.12.1-16.56.3"
 }
