@@ -93,6 +93,7 @@ import {
   particleEmissionOf
 } from '../../render-kit/stack/features/emissive/emissive-decisions.ts';
 import { liquidKindOf } from '../../render-kit/stack/features/liquids/liquid-params.ts';
+import { particleTuning } from '../../render-kit/stack/features/particles/particle-params.ts';
 import { playerSprayShape } from '../../render-kit/stack/features/particles/player-spray.ts';
 import { WORLD_1_WATER } from '../../render-kit/world/world-environment.ts';
 import { cameraTaste } from '../../renderer/camera-taste.ts';
@@ -470,7 +471,11 @@ export const loadSingleCannonEffects = async ({
       return rule;
     }
 
-    const spray = plainWater ? playerSprayShape(name) : undefined;
+    // Off by default (T-517): the contact layers keep the original's particle look at every level. Read at match load.
+    const spray =
+      plainWater && particleTuning.playerSpray
+        ? playerSprayShape(name)
+        : undefined;
     const layer = createParticleLayer({
       capacity: pool.cap,
       emission: particleEmissionOf(emitter.particles),

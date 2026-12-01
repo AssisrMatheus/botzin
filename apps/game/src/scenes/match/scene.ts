@@ -49,6 +49,7 @@ import { createWaterVolume } from '../../render-kit/effects/water-volume.ts';
 import { shapeFactsOf } from '../../render-kit/shapes/shape-detail.ts';
 import { ADDITIVE_LAYER } from '../../render-kit/stack/features/additive-pass.ts';
 import { markSelfLit } from '../../render-kit/stack/features/emissive/emissive-output.ts';
+import { particleTuning } from '../../render-kit/stack/features/particles/particle-params.ts';
 import { bindGraphicsLevers } from '../../render-kit/stack/graphics-levers.ts';
 import { selectMapLook } from '../../render-kit/stack/modern-look.ts';
 import { fluidRegion } from '../../render-kit/world/water-depth.ts';
@@ -623,8 +624,13 @@ export const composeMatch = async (
       heights: playerHeights(content),
       ktx,
       lighting,
-      /** Per-setting quality also covers custom mixes and every apply-to-all Modern level. */
+      /**
+       * The T-483 Modern bot water contact, behind `particles.playerSpray` (off: the original's particles at every
+       * level, owner 2026-12-01, T-517). Per-setting quality also covers custom mixes and every apply-to-all level.
+       */
+      // spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
       modernParticles: () =>
+        particleTuning.playerSpray &&
         matchWorld.graphics.get('particleQuality') !== 'classic',
       volleySize: inFlightPeaks(content).projectiles,
       wasm: sceneObjects.wasm,
