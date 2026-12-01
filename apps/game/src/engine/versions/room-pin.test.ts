@@ -10,6 +10,7 @@ describe('decideRoomPin', () => {
     expect(
       decideRoomPin({
         current: CURRENT,
+        live: true,
         pinned: PINNED,
         published: [CURRENT, PINNED]
       })
@@ -19,6 +20,7 @@ describe('decideRoomPin', () => {
   test('forgets a pin that is no longer published', () => {
     const decision = decideRoomPin({
       current: CURRENT,
+      live: true,
       pinned: PINNED,
       published: [CURRENT]
     });
@@ -29,14 +31,42 @@ describe('decideRoomPin', () => {
 
   test('keeps the admission and does not follow when the list is unreadable', () => {
     expect(
-      decideRoomPin({ current: CURRENT, pinned: PINNED, published: undefined })
-        .kind
+      decideRoomPin({
+        current: CURRENT,
+        live: true,
+        pinned: PINNED,
+        published: undefined
+      }).kind
     ).toBe('unavailable');
+  });
+
+  test('a room without a match in progress never leaves the landing client', () => {
+    expect(
+      decideRoomPin({
+        current: CURRENT,
+        live: false,
+        pinned: PINNED,
+        published: [CURRENT, PINNED]
+      })
+    ).toEqual({ kind: 'stay' });
+    expect(
+      decideRoomPin({
+        current: CURRENT,
+        live: false,
+        pinned: PINNED,
+        published: []
+      })
+    ).toEqual({ kind: 'stay' });
   });
 
   test('stays when the pin is the current client', () => {
     expect(
-      decideRoomPin({ current: PINNED, pinned: PINNED, published: [] })
+      decideRoomPin({
+        current: PINNED,
+        live: true,
+        pinned: PINNED,
+        published: []
+      })
     ).toEqual({ kind: 'stay' });
   });
 });
@@ -46,6 +76,10 @@ describe('resolveRoomPin', () => {
     let fetches = 0;
     const decision = await resolveRoomPin(
       { current: PINNED, pinned: PINNED },
+      () => {
+        fetches++;
+        return Promise.resolve(true);
+      },
       () => {
         fetches++;
         return Promise.resolve([PINNED]);
@@ -59,12 +93,29 @@ describe('resolveRoomPin', () => {
   test('fetches and follows, forgets or reports unavailable', async () => {
     /** Resolves the pin against a published list. */
     const run = (list: readonly string[] | undefined) =>
-      resolveRoomPin({ current: CURRENT, pinned: PINNED }, () =>
-        Promise.resolve(list)
+      resolveRoomPin(
+        { current: CURRENT, pinned: PINNED },
+        () => Promise.resolve(true),
+        () => Promise.resolve(list)
       );
 
     expect((await run([PINNED])).kind).toBe('follow');
     expect((await run([])).kind).toBe('forget');
     expect((await run(undefined)).kind).toBe('unavailable');
+  });
+
+  test('a room in the lobby stays on the landing client without reading the list', async () => {
+    let fetches = 0;
+    const decision = await resolveRoomPin(
+      { current: CURRENT, pinned: PINNED },
+      () => Promise.resolve(false),
+      () => {
+        fetches++;
+        return Promise.resolve([PINNED]);
+      }
+    );
+
+    expect(decision).toEqual({ kind: 'stay' });
+    expect(fetches).toBe(0);
   });
 });

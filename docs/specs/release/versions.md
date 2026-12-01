@@ -325,12 +325,14 @@ match requires (INV-RELEASE-002):
    If the list of published clients cannot be read, the record is kept and the page says the list could not be
    read: the client may still be published.
 
-A saved room admission pins a client the same way (`room-pin.ts`), and the page follows that pin only when the
-published list confirms the client: if it is no longer published, the page forgets the admission, boots on the
-current client and says why; if the list cannot be read, it keeps the admission, does not redirect and says so, since
-an unpublished client's page is a 404 that cannot clear anything.
+A landing always opens the latest published client (owner, 2026-12-01); offline, the installed release answers
+([offline.md](offline.md#serving)). A saved room admission therefore pins its client only while its match is in
+progress (`room-pin.ts`): the admission names the round its seat last learned. The page then follows the pin only
+when the published list confirms the client. If the client is no longer published, the page forgets the admission,
+boots on the current client and says why; if the list cannot be read, it keeps the admission, does not redirect and
+says so. A room in the lobby stays on the latest client, where the directory no longer finds it.
 
-The same reload happens when a room, invite or replay names a client other than the page's. Outside those flows, opening an older game page selects the stable channel automatically. Browser navigation from a dated locale bookmark enters the public locale URL with its original pin so the browser can first check its saved room and match.
+The same reload happens when a room, invite or replay names a client other than the page's. Outside those flows, opening an older game page selects the stable channel automatically. Browser navigation from a dated locale bookmark enters the public locale URL with its original pin so the browser can first check for a round or match in progress.
 
 ## When versions do not fit
 

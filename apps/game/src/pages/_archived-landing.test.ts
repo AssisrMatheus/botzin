@@ -5,12 +5,16 @@ import { redirectArchivedLanding } from './_archived-landing.ts';
 
 const stable = '2026-11-27-16.0.0';
 const old = '2026-11-26-12.0.0';
-const room = JSON.stringify({
-  id: 'room',
-  privateKey: { kty: 'EC' },
-  publicKey: 'key',
-  token: 'token'
-});
+/** A saved seat; `launch` names its round in progress, or null in the lobby. */
+const seat = (launch: null | string) =>
+  JSON.stringify({
+    id: 'room',
+    launch,
+    privateKey: { kty: 'EC' },
+    publicKey: 'key',
+    token: 'token'
+  });
+const room = seat('round');
 /** Captures the replacement requested by the stable fragment on an archived document. */
 const landing = (
   suffix: string,
@@ -65,7 +69,18 @@ test.each([
   expect(landing('version=' + old + route)).toEqual([]);
 });
 
-test('saved room, legacy admission and active match take priority over stable', () => {
+test('a saved room in the lobby opens stable', () => {
+  const pin = 'version=' + old;
+  expect(
+    landing(pin, {
+      'botzin.player.slot.v1.1': 'one',
+      'botzin.player.v1.one.room': seat(null)
+    })
+  ).toHaveLength(1);
+  expect(landing(pin, {}, seat(null))).toHaveLength(1);
+});
+
+test('a room with a round in progress, its legacy admission and an active match take priority over stable', () => {
   const pin = 'version=' + old;
   const profile = {
     'botzin.player.slot.v1.1': 'one',

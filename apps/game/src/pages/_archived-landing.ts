@@ -35,7 +35,8 @@ export const redirectArchivedLanding = (
     query.get('version') === stable ||
     ['match', 'lobby', 'demo', 'host'].some((key) => query.has(key)) ||
     ['r', 's', 'watch'].some((key) => fragment.has(key)) ||
-    parseMembership(storedRoomAdmission(page)) ||
+    // A room in the lobby opens the latest client; only its match in progress keeps the archived one.
+    parseMembership(storedRoomAdmission(page))?.launch ||
     hasMatchRecord(readPlayerKey(page, 'localStorage', ACTIVE_MATCH_KEY))
   )
     return;

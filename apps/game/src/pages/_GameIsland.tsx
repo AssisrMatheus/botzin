@@ -199,9 +199,11 @@ function MatchEntry(props: {
           isVersion(pinned)
         ) {
           // spec: docs/specs/release/versions.md#opening-the-game-during-a-match
-          // WHY: the edge answers an unpublished client with a 404, and a 404 page runs no code to clear the
-          // admission, so the pin is followed only once the list confirms the client is published.
+          // WHY: a landing opens the latest client (owner, 2026-12-01). The pin counts only while the room's match is
+          // in progress, and only for a published client: the edge has no page for another, and a missing page runs
+          // no code to clear the admission.
           const hasVersion = url.searchParams.has('version');
+          const seat = admission;
           const { fetchPublishedClients } = await import('../engine/engine.ts');
           const pin = await resolveRoomPin(
             {
@@ -212,6 +214,9 @@ function MatchEntry(props: {
                   : undefined,
               pinned
             },
+            // The directory finds a room only under the room's own versions, which this page does not run, so the
+            // round the seat last learned stands for the match in progress, as it does in `_archived-landing.ts`.
+            () => Promise.resolve(Boolean(seat?.launch)),
             fetchPublishedClients
           );
           if (!mounted()) return;
