@@ -57,12 +57,13 @@ export type ValidatorEnv = {
 export const DEFAULTS = {
   COLLECT_MS: 15_000,
   GIVE_UP_MS: 3_600_000,
-  // Recreating the match costs about 6 to 7 ms (13 ms on deadcolony), so the step that follows it is small.
-  RESUME_TICKS: 300,
+  // Recreating the match from the staged documents costs at most about 4.6 ms in V8 (deadcolony), so the step that
+  // follows it is small (docs/specs/networking/match-validator.md#step-timing).
+  RESUME_TICKS: 100,
   RETRY_MS: 30_000,
   // Workers Free gives 10 ms of CPU per invocation, alarms included. A unit costs at most about 3.4 µs warm and 5.6 µs
-  // in a cold isolate (`work/t-530/step-timing.md`), so 1 200 units are about 4 ms warm and 7 ms cold.
-  STEP_TICKS: 1200,
+  // in a cold isolate (`work/t-530/step-timing.md`), so 1 000 units are about 4 ms warm and under 6 ms cold.
+  STEP_TICKS: 1000,
   TIMEOUT_MS: 600_000
 } as const;
 

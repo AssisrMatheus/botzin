@@ -510,7 +510,7 @@ describe('MatchValidator', () => {
     const simulated = ticks.filter((tick) => tick > 0);
     expect(simulated.length).toBeGreaterThan(1);
     for (const [index, tick] of simulated.slice(1).entries())
-      expect(tick - (simulated[index] ?? 0)).toBe(1200);
+      expect(tick - (simulated[index] ?? 0)).toBe(1000);
     expect(states).toBeGreaterThan(simulated.length);
     expect(accounts.calls.at(-1)?.body.awards).toEqual(COMMITTED);
     expect(store.data.size).toBe(0);
