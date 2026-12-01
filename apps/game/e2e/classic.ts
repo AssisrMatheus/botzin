@@ -852,7 +852,8 @@ const dprRow = async (url: string): Promise<RowResult> => {
     const expectedWidth = Math.round(cssWidth * dpr * scale);
     const expectedHeight = Math.round(cssHeight * dpr * scale);
     const sizeOk =
-      dpr === 2 &&
+      // Chromium reports the emulated ratio as a float (2.000000089...), so compare with a tolerance.
+      Math.abs(dpr - 2) < 1e-3 &&
       Math.abs(width - expectedWidth) <= 1 &&
       Math.abs(height - expectedHeight) <= 1;
     const sameDescribe = at1 === at2 && at1 !== undefined;

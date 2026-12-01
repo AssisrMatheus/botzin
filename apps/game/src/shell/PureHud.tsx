@@ -453,6 +453,8 @@ export const PureHud = (props: PureHudProps) => {
                 >
                   <Gauge
                     aria-hidden="true"
+                    // Hidden from the tree (the wrapper is the progressbar); the name keeps ui-sdk's Meter check quiet.
+                    aria-label={m.port_status_loading()}
                     class="h-full w-full"
                     max={1}
                     min={0}

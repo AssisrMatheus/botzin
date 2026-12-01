@@ -97,6 +97,13 @@ export const setFootIkSetting = (on: boolean) => {
   resolveMode();
 };
 
+/** Drops the lever's explicit mode and the setting, as a page reload does (tests share this module's state). */
+export const resetGroundDropMode = () => {
+  modeSource.footIk = true;
+  modeSource.lever = undefined;
+  resolveMode();
+};
+
 /** T-537: the lever binding of `groundDrop.mode` (debug builds): reads the mode in use, and a write overrides the setting. */
 // spec: docs/specs/game/engine/animation.md#foot-ik-setting
 export const groundDropModeCell = {
