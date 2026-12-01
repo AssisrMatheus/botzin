@@ -1,5 +1,21 @@
 # @botzin/game
 
+## 2026.12.1-12.19.46
+
+### Minor Changes
+
+- 9cbd712: Creating an account now asks for an e-mail address. A link sent to that address confirms the account and logs you in;
+  until then the account cannot log in. Accounts created earlier are unaffected.
+
+### Patch Changes
+
+- Publish main commit `9cbd7127900acdc1cd561a1bfd924b4fbcec8271`.
+- Updated dependencies [9cbd712](https://github.com/AssisrMatheus/botzin/commit/9cbd7127900acdc1cd561a1bfd924b4fbcec8271)
+  - @botzin/account@2026.12.1-12.19.46
+  - @botzin/i18n@2026.12.1-12.19.46
+  - @botzin/ui@2026.12.1-12.19.46
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+
 ## 2026.12.1-12.6.7
 
 ### Patch Changes

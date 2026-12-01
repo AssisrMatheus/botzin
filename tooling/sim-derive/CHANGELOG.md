@@ -1,5 +1,9 @@
 # @botzin/sim-derive
 
+## 2026.12.1-12.19.46
+
+No changes in this release.
+
 ## 2026.12.1-12.6.7
 
 No changes in this release.
