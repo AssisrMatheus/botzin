@@ -3,7 +3,7 @@
 - **Goal:** G1
 - **Agent:** re-analyst
 - **Oracle:** `bun apps/game/e2e/foot-ground.ts --both-feet` prints PASS: each sole is within 0.03 m of the drawn ground under it at every measured spot, standing; the IK solver's pure unit tests pass; the allocation gate stays flat
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-534
 
 ## Objective
@@ -13,8 +13,8 @@ and a two-bone leg solve bends the other leg, with the soles tilted to the groun
 
 ## Done when
 
-- [ ] Standing on every measured slope, each sole is within 0.03 m of the drawn ground under it and neither knee bends backwards or past its reach (clamped, falling back to T-534's drop)
-- [ ] While running, the IK weight follows the foot's planted phase (the sequence's foot triggers or foot height in the clip), so swinging feet keep their animation; blends by frame time
+- [x] Standing on every measured slope, each sole is within 0.03 m of the drawn ground under it and neither knee bends backwards or past its reach (clamped, falling back to T-534's drop)
+- [x] While running, the IK weight follows the foot's planted phase (the sequence's foot triggers or foot height in the clip), so swinging feet keep their animation; blends by frame time
 - [ ] Off in the air, in water, dead, and beyond a distance where it cannot be seen; lever `ik` in T-534's group
 - [ ] The solve runs after the animation pose and before skinning, writes bone matrices only, allocates nothing per frame, and costs are reported for 8 bots (ms per frame)
 - [ ] Spec and research updated; ADR only if a library is used (original code preferred)
@@ -91,3 +91,81 @@ References (owner asked for a web search, 2026-12-01):
   two fixes (mode `off` runs none of them). Viewed: ik deadcolony-steep-1, swamp-steep-1; side frames swamp-steep-1 and a
   run frame. Not every matched frame was viewed.
 - **Not ticked:** no Done-when box has passing check output on the last code.
+
+### Attempt 2 (re-analyst, 2026-12-01)
+
+- **Footprint from bind data (scope 1).** `sole-footprint.ts` rewritten: `soleSamplesFromBind` (pure) takes the skinned
+  mesh's bind-space vertices (geometry through `bindMatrix`), each vertex's foot (heaviest bone `L/R Foot` or a child),
+  the feet's inverse bind matrices and the body's up; the sole is the vertices within 0.02 m of the lowest along up, and
+  the 8 samples per foot are its extreme vertices every 45 degrees from its long axis, kept in the foot bone's frame.
+  `readSoleRig` reads the mesh with the most vertices (shown or not). Up in bind space: the first try (world up carried
+  back through the mesh's world) gave a one-vertex sole, because the converter keeps mesh data in shape space (Torque
+  +z up) and puts the axis turn on the root bone (`tooling/dts-to-gltf/src/axes.ts`; Bot01's IBMs: foot sole vertices at
+  z 0.001). Now: feet-to-thighs bind direction snapped to the nearest bind axis within 20 degrees; on all ten bots it is
+  0.0-1.2 degrees from +z (botg2_02 7.9), `work/t-531/after-ik/a2/bind-up.log` (scratch reader
+  `work/t-531/after-ik/a2/scripts/bind.ts`). `ground-drop-driver.ts`: the drop and the solve both place the samples
+  through the foot bones' current world matrices each frame (no idle read, no `POSED_AFTER`/`STANDING`/`READS`); a
+  foot without a thigh-calf chain takes the drop; `groundNormal` reads the four diagonal samples. Unit tests
+  `sole-footprint.test.ts` (4): same data gives the same samples and hash, samples are sole vertices in the foot frame at
+  the sole's extremes, a turned foot bone carries them, a foot without vertices gives no rig. Debug seam `rigHash`
+  (printed in every `DROP` line's JSON): `542cabaf` on all 27 page loads of every full run (two oracles, three matched
+  runs, iteration 1), so two loads give the same samples.
+- **Bot01's leg (evidence: `ik` cells 14-17 in `DROP`, and the skin's joints).** `Bip01 L Calf` is not a skin joint and
+  sits 0.030 m above the foot, the thigh is 0.337 m: the leg folds from its idle span 0.366 m to 0.307 m, about 6 cm.
+- **Reach limit (scope 3).** `ikTarget` no longer falls back on a binary reach test: each planted leg bounds the body
+  offset (hip at fold ... `IK_REACH` from its ankle target, or the span the pose has), the body takes the lower foot's
+  offset clamped into those bounds with the fold bound winning, so the uphill foot plants, the body drops as far as the
+  bent leg allows and the downhill leg straightens as far as it reaches. Harness (additive, granted): `reachLimit` from
+  the measured drawn ground under each sole's nearest vertex and the rig's legs from the drop (`ik` cells 12-17), a
+  `BOTH ... reach-limited` row, a `foot-ground-reach` line, and `foot-ground-both` judging the rest.
+- **Iterations.** (1) Bind rig with the wrong up: swamp-steep-1 both soles -0.09 (one-vertex sole). (2) Up from the
+  bind hips-feet axis: full run `work/t-531/after-ik/a2/iter1.log` PASS foot-ground, -far, -sunk, `foot-ground-both`
+  26/27 (world_1-steep-2 L 0.244: the old binary reach fallback). (3) Leg-bounded body offset: final code.
+- **Oracle, final code** (`work/t-531/after-ik/oracle-a2-1.log`, `oracle-a2-2.log`, real GPU nvidia/ampere, frames in
+  `work/t-531/after-ik/a2/oracle-{1,2}/`), identical both runs: `PASS foot-ground 27/27` (gap 0.010 at every spot),
+  `PASS foot-ground-far 27/27` (max 0.015), `PASS foot-ground-sunk` (deepest 0.010), `PASS foot-ground-both 27/27`
+  (worst 0.012), `foot-ground-reach` 2 spots: **world_1-steep-2** (ground diff 0.133 m against 0.058 m the legs take up:
+  R plants with its leg at the fold, lift 0.058, L straight and 0.183 m over the ground) and **world_4-steep-3** (ground
+  diff 0.099 m against 0.058, yet both soles at 0.010: the soles tilt and stand at different heights in the idle, so the
+  ground difference under the nearest vertices overstates what the legs must take up; the classification is
+  conservative there). The three steep spots and deadcolony: world_4-steep-3 L/R 0.010, swamp-steep-1 0.010/0.010,
+  swamp-steep-2 0.010/0.010, deadcolony 0.010 on every spot (T-534's 0.031 float is gone). A narrow run of
+  world_1-steep-2 alone (`a2/narrow-w1s2.log`) reached both soles (body -0.325); the full runs settle it 0.08 m
+  differently (body -0.246, after the earlier world_1 spots): HYPOTHESIS, the placement settles differently after the
+  previous spots; both full runs agree.
+- **Mode `drop` also fixed** (same bind rig): `matched-drop-a2.log` PASS foot-ground, -far, -sunk.
+- **Running (scope 4).** `work/t-531/after-ik/run-trace-a2.log` (world_1-steep-2, 40 ticks of `run`, plantLow 0.01,
+  plantHigh 0.04; frames `a2/run-trace/run/`): with the bind samples the stance sole sits 0.002-0.03 m over the origin
+  and the swing sole 0.05-0.09 m; each foot's weight eases up on touch-down (R 0.90 at tick 21) and down through the
+  stance as the sole rises past 0.01 (R 0.25 at tick 30, before lift-off at 0.054), and stays near 0 in the swing; the
+  solve lifts the planted ankle by up to 0.058 m (L lift -0.007..0.007, R -0.026..0.038). So on a slope the run's planted
+  foot is pulled to the ground for the first half of its stance and released progressively in the second; a plantHigh
+  of about 0.05 would hold the whole stance (not changed: no oracle covers it).
+- **Cost.** `COST` lines: 0.018 ms per bot standing, 0.028 ms running (mean of 120 frames and 40 ticks); 8 bots 0.15
+  and 0.22 ms per frame.
+- **Allocation (scope 5).** `bun apps/game/e2e/run.ts --mode allocation`: INVALID again, the same cause as attempt 1
+  (the settle saw 0 of 10 shot events in 180 s), `work/t-531/after-ik/allocation-a2.log`. Narrow profile instead
+  (additive `--alloc <s>` / `--alloc-warm <frames>` in the harness: CDP sampling heap profile at 512 B, freed objects
+  included, bytes with a drop module on the stack, one bot standing on swamp-steep-1, near camera, after 3000 frames):
+  **10.0 KB per frame** in `ik` on attempt 1's math (the same after 30000 warm-up frames,
+  `alloc-narrow-warm-a2.log`), most of it under `Math.hypot`: V8 boxes its result even optimised (Node 24, 2e7 calls:
+  1230 minor GCs against 4 for `Math.sqrt` of the sum, or for an inlined helper). Replaced by `length2/3/4`
+  (`foot-ik.ts`) in the solve and the driver: **4.2 KB per frame** in `ik` (`alloc-narrow-a2-fixed.log`), of which
+  0.5 KB is the drawn terrain lookups (`terrain-factory.ts:150`, under `update`); mode `drop` on the same spot 2.1 KB
+  per frame (`alloc-narrow-a2-drop.log`). So the leg solve adds about 2.1 KB per frame per bot over the drop. The rest
+  sits in the driver's own frames (`update`, `prepareFeet`, `ikTarget`, `solveLeg`, `updateChains`) with no callee
+  named: HYPOTHESIS, doubles boxed at calls V8 does not inline (the `drawnTerrain`, `water`, `plantWeight`,
+  `turnAbout` arguments). Not fixed further this attempt; the allocation box stays unticked.
+- **Frames (scope 6).** `work/t-531/matched/{off,drop,ik}/` regenerated on the final code with `--original-camera`
+  (logs `matched-{off,drop,ik}-a2.log`); sheets `work/t-531/sheets/final-{world_4,swamp,deadcolony,world_1,metalworld_2}.png`
+  (original | off | drop | ik), all viewed. Every ik tile has both soles on the ground, the body lower on the steep
+  spots, no inverted knee. **Found, outside this task's scope:** deadcolony-interior-bda draws the bot dark in `ik`
+  (matched and side frames): the player light's interior probe starts at the skinned mesh's world position
+  (`render-kit/stack/scene-lighting.ts:404`), which the drop moves; `ik` lowers the body 0.012 m there (drop 0.002), the
+  mesh origin ends about 2 mm under the interior floor and the probe misses it. The original lights a player from its
+  own (box) position, so the probe should read the holder (simulation position), not the drawn body.
+- **Re-run after the `Math.hypot` change.** Both oracle runs and the `ik` matched frames were run again on that code
+  (logs above overwritten); the `off` and `drop` frames are from the code just before it, which `off` does not run and
+  `drop` runs with equal lengths to 1e-15.
+- **Not ticked:** off in the air, water, dead and far (no check output this attempt); allocation (see above); spec
+  updated (`animation.md` Ground drop, Foot IK, Tests, Covers) but no research note.

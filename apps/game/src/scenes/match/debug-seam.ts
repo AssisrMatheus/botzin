@@ -706,6 +706,8 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
             ikCorners: [...drop.corners],
             inWater: drop.flags[1] === 1,
             pivotY: object?.model?.parent?.position.y ?? null,
+            /** T-535: the shape's sole rig hash (bind data: equal page loads print equal hashes) and its samples. */
+            rigHash: drop.rigHash ?? null,
             samples: drop.samples === undefined ? null : [...drop.samples],
             terrain: [...drop.terrain],
             touches: drop.flags[2] === 1,

@@ -89,10 +89,19 @@ everything it reads are unchanged (INV-STRUCTURE-005).
 
 The rule (`render-kit/animation/ground-drop.ts`, pure, no allocation per call):
 
-- **Samples.** Each shape's rest footprint: the four corners of each foot's sole rectangle (vertices whose heaviest bone
-  is `Bip01 L/R Foot` or a child, within 0.02 m of that foot's lowest), read once per shape from the skinned body in its
-  idle root pose, its transition finished (T-535), once the animator has posed it (10 draws, soles within 0.1 m of the origin; `sole-footprint.ts`), body-local, then turned by the bot's yaw (`turnSamples`). The rectangle bounds the
-  sole, so on planar ground its uphill corner is never nearer the ground than a real vertex.
+- **Samples.** Each shape's sole rig, read once per shape from the skinned body's **bind data** (`sole-footprint.ts`,
+  T-535 attempt 2), never from a posed frame, so every page load and idle phase gives the same samples (a read from the
+  idle pose gave a 0.24 x 0.06 m sole in one load and a single point in another). Per foot: the vertices whose heaviest
+  bone is the rig's `L/R Foot` bone or a child, in bind space (geometry through `bindMatrix`); the sole is those within
+  0.02 m of the lowest along the body's up; the samples are the sole's extreme vertices in 8 directions, every 45
+  degrees from its long axis (its principal spread), each kept in the foot bone's own frame through the inverse bind
+  matrix (`soleSamplesFromBind`, pure). The body's up in bind space is the feet-to-thighs bind direction snapped to the
+  nearest bind axis within 20 degrees (bind space is the shape's own, Torque +z up: `tooling/dts-to-gltf/src/axes.ts`
+  puts the axis turn on the root node; the ten bots measure 0.0-1.2 degrees from +z, 7.9 on botg2_02,
+  `work/t-531/after-ik/a2/bind-up.log`). The skinned mesh read is the one with the most vertices, shown or not. Each
+  frame the samples go through the foot bones' current world matrices, with the body offset at 0: the drop and the solve
+  read the feet as posed now. A shape without a skinned mesh or both foot bones gets no drop. `soleRigHash` prints the
+  rig as 8 hex digits (the debug seam's `rigHash`).
 - **Grounds.** Under each sample, the simulation's ray over terrain, statics and interiors (`simLoop.rayT`) and its
   terrain-only ray (`terrainCast.t`) say what is there; where it is terrain the height is the drawn level-of-detail
   triangle's (`TerrainMesh.drawnHeight`), else the collision surface (interiors and statics draw what they collide
@@ -101,7 +110,7 @@ The rule (`render-kit/animation/ground-drop.ts`, pure, no allocation per call):
   `WaterBlock`, and the collision ground under one of its samples (the soles, the box's four world-aligned corners and
   its centre) is within `contact` of its origin (`touchesGround`; `HYPOTHESIS` that this matches the simulation's
   contact closely enough for a presentation rule).
-- **Target.** `clearance - least(originZ + z_i - ground_i)` over the sole samples, clamped to `[-maxDrop, maxLift]`
+- **Target.** `clearance - least(z_i - ground_i)` over the posed sole samples, clamped to `[-maxDrop, maxLift]`
   (`dropTarget`); 0 with no ground.
 - **Motion.** By real frame time (INV-PLATFORM-007; the seconds between the driver's `place` calls, clamped to 0.1 s, so a body still settles while the sim clock is paused or manual): a weight eases to 1 while grounded and to 0 otherwise
   (`1 - exp(-dt / easeMs)`), the target follows at most `rate` m/s and holds in the air; the offset is weight times
@@ -133,13 +142,13 @@ The method is an analytic two-bone solve with the pole from the animated knee (o
 Notes); the code is the port's own, no library.
 
 - **Rig.** The Bip01 leg bones `Bip01 L/R Thigh`, `Calf`, `Foot` (the converted shapes' node names), each leg's chain
-  found once per bot. Each foot's sole corners (the rest footprint's rectangle, [Ground drop](#ground-drop)) and the
-  sole's up direction are read once per shape in the foot bone's own frame, in the idle pose (its transition finished,
-  `bodyBlend` 1: a read during the blend put the corners about 2 cm off) with the body offset at 0
-  (`ground-drop-driver.ts` `readFootRig`). Bone lengths and directions come from the pose each frame; none is typed in.
-- **Samples.** Each frame, with the body offset at 0, the sole corners are placed where the clip puts the feet; the
+  found once per bot; a foot that does not hang off a calf off a thigh has no leg, and that bot takes the drop. The sole
+  samples and the sole's up direction in each foot bone's frame are the bind-data sole rig of
+  [Ground drop](#ground-drop) "Samples". Bone lengths and directions come from the pose each frame; none is typed in
+  (Bot01's calf bone is 0.03 m and not a skin joint, so its leg folds by about 6 cm only; T-536 meets other rigs).
+- **Samples.** Each frame, with the body offset at 0, the sole samples are placed where the clip puts the feet; the
   grounds under them are read as the drop's (drawn terrain, else the collision surface; a sample's collision ray is cast
-  again only when it moved more than 1 mm).
+  again only when it moved more than 1 mm). The ground plane under a sole is read from its four diagonal samples.
 - **Planted weight.** Per foot, 1 while the idle root plays; otherwise from the sole's height over the origin in the
   clip: 1 at or under `plantLow`, 0 at or over `plantHigh`, linear between (`plantWeight`), eased by frame time with
   `easeMs` (INV-PLATFORM-007). The run and jump clips lift the swinging foot, so the solve leaves its swing to the
@@ -153,15 +162,22 @@ Notes); the code is the port's own, no library.
   and calf lengths, bends the knee on the side the animated knee bends (the body's forward for a straight leg), so it
   never inverts, and clamps the target to 0.999 of the leg's reach. The thigh turns about the hip onto the solved knee,
   the calf about the knee onto the solved ankle, and the foot keeps its animated orientation tilted to the ground.
-- **Reach.** Judged each frame on the pose's geometry at full weight, never on the last solve: the lower foot's drop
-  must fit `[-maxDrop, maxLift]`, and each planted leg's hip, lowered by that drop, must be within its fold
-  (`|thigh - calf|`) and 0.999 of its length of its ankle target, give or take 1 cm (a leg at its limit flips with the
-  idle's breathing on a tighter margin), or within the span the pose already has (the idle legs stand nearly straight, and the lower foot's target is its own ankle). Otherwise the solve's weight eases out and the body
-  back to the drop's target (the nearer sole), and both ease in again once it holds.
+- **Reach.** Judged each frame on the pose's geometry at full weight, never on the last solve (T-535 attempt 2). Each
+  planted leg bounds the body offset: with its hip lowered by the offset, its ankle target (same x and z as the
+  animated ankle) must lie between the leg's fold (`|thigh - calf|` plus the solve's 0.001 margin) and 0.999 of its
+  length, or within the span the pose already has (the idle legs stand nearly straight, and the lower foot's target is
+  its own ankle). The body takes the lower foot's offset clamped into the intersection of those bounds, and the fold
+  bound wins where they cross: where the ground under the two feet differs by more than the legs take up, the uphill
+  foot plants, the body drops as far as that bent leg allows and the downhill leg straightens as far as it reaches
+  (the reach limit; a sole never sinks to let the other reach). Only when that offset is outside `[-maxDrop, maxLift]`
+  does the solve's weight ease out and the body go back to the drop's target (the nearer sole); both ease in again once
+  it fits. The harness classifies a spot as reach-limited from the measured ground difference and the rig's leg
+  lengths (`e2e/foot-ground.ts` `reachLimit`).
 - **Where it runs.** In the match driver's `place`, after the animator wrote the pose to the bones (and after the dev
   pose's pin) and before the renderer builds the world and skinning matrices; it writes bone `matrix` and `matrixWorld`
-  only, and the next frame's pose overwrites them. Scratch arrays and matrices are made once: nothing is allocated per
-  frame. It skips the solve (the body takes the nearer sole's drop) for a bot further than `ikRange` (40 m) from the
+  only, and the next frame's pose overwrites them. Scratch arrays and matrices are made once, and lengths are plain
+  square roots (`length2/3/4`: V8 boxes `Math.hypot`'s result even optimised). The measured residue is about 4.2 KB per
+  frame for one bot in `ik` and 2.1 KB in `drop` (T-535 attempt 2, the harness's `--alloc`); it is not yet zero. It skips the solve (the body takes the nearer sole's drop) for a bot further than `ikRange` (40 m) from the
   eye: at 800x600 and 90 degrees horizontal a 0.03 m sole error there is under 1 px. Crossing `ikRange` snaps the
   solve off or on instead of easing (an eased change would leave the legs unsolved for several frames, and is not
   visible at that distance).
@@ -197,6 +213,9 @@ drives the kit's pose state and clip player (no `AnimationMixer`). The kit holds
   independent easing, the rate limit and mode `off` (`ground-drop.test.ts`); the drawn terrain height against a ray onto
   the drawn level-of-detail mesh near and far (`packages/terrain-view/src/terrain-factory.test.ts`); the drawn gap at
   every spot near and with the eye 80 m away (`apps/game/e2e/foot-ground.ts`).
+- The sole rig: equal bind data gives equal samples and hash, the samples are sole vertices in the foot bone's frame
+  reaching the sole's extremes, a turned foot bone carries them, and a foot without vertices gives no rig
+  (`sole-footprint.test.ts`); every page load prints the same `rigHash` on the harness's `DROP` lines.
 
 ## Covers
 
@@ -207,7 +226,7 @@ drives the kit's pose state and clip player (no `AnimationMixer`). The kit holds
 - `apps/game/src/scenes/match/animation-driver.ts` the match's choice of root, arm and image sequences and the use of the kit's pose state and clip player (T-383)
 - `apps/game/src/scenes/match/data/image-animation-table.ts` the mapping from weapon and image state to sequences, as data (T-383)
 - `apps/game/src/scenes/match/driver.ts` the dev pose's parser is a dep handed over by the debug seam (T-393)
-- `apps/game/src/render-kit/animation/ground-drop.ts`, `ground-drop-params.ts` and `sole-footprint.ts` the ground drop rule, its lever group and the rest footprint (T-534)
+- `apps/game/src/render-kit/animation/ground-drop.ts`, `ground-drop-params.ts` and `sole-footprint.ts` the ground drop rule, its lever group and the bind-data sole rig (T-534, T-535)
 - `apps/game/src/scenes/match/ground-drop-driver.ts` the ground drop's ground sources and the body pivot it moves (T-534), and the foot IK's rig, samples, weights and bone writes (T-535)
 - `apps/game/src/render-kit/animation/foot-ik.ts` the foot IK's two-bone solve, foot tilt, planted weight and ankle height (T-535)
 - `packages/terrain-view/src/terrain-factory.ts` `drawnHeight`, the drawn level-of-detail height under a point (T-534)

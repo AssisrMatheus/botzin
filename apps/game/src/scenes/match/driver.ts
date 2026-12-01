@@ -1086,7 +1086,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
         dropInput.dt = dropClock[1];
         dropInput.holder = object.holder;
         dropInput.model = object.model;
-        // T-535: idle root with its transition finished, so the rest footprint is never read from a blended pose.
+        // T-535: idle root with its transition finished: both feet count as planted (the run and jump clips read their soles).
         dropInput.resting = entity.bodySequence === 0 && entity.bodyBlend >= 1;
         dropInput.x = pose.position[0];
         dropInput.y = pose.position[1];

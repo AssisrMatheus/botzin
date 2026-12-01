@@ -16,6 +16,12 @@
 // `(+cos yaw, -sin yaw)`, level, at the bot's z + 0.25, 90 degrees horizontal: `work/t-531/original/provenance.md`) into
 // `--matched` (default `work/t-531/matched/<groundDrop.mode>`). `--lever` sets a lever through the page's `?levers=`.
 // `--run-trace <ticks>` prints the drop's cost standing and running (`COST`) and a per-tick trace of a run (`RUN`).
+// A spot whose drawn ground under the two soles differs by more than the rig's legs can take up (`reachLimit`: the rig's
+// leg lengths and spans from the drop, never a spot id) is reach-limited: it prints `BOTH ... reach-limited`, is listed on a
+// `foot-ground-reach` line with both gaps, and `foot-ground-both` judges every other spot (orchestrator grant, T-535).
+// `--alloc <seconds>` prints an `ALLOC` line: bytes a sampling heap profile attributes to the ground drop's modules per frame,
+// after `--alloc-warm <frames>` drawn frames (default 3000).
+// The `DROP` line's JSON carries `rigHash`: the shape's sole rig hash, equal on every page load.
 //
 // The last line is `PASS|FAIL foot-ground ...`: PASS when every spot was measured and every planted foot (the one whose
 // sole vertex is nearest the ground under it) is within `--limit` (default 0.05 m) of the drawn ground. The gap is measured, not fixed here (T-534, T-535).
@@ -23,6 +29,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { ProfileNode, SamplingProfile } from './allocation-profile.ts';
 import type { Browser } from './browser.ts';
 
 import { createBrowser } from './browser.ts';
@@ -233,6 +240,172 @@ const num = (value: null | number | undefined, digits = 3) =>
 
 /** A foot's gap: its sole vertex nearest the ground, to the drawn ground (metres); null when missing. */
 const drawnGap = (foot: Foot) => foot?.nearest?.drawnClearance ?? null;
+
+/** Frames drawn before `--alloc` samples (the allocation gate's settle: V8's TurboFan invocation threshold). */
+const WARM_FRAMES = 3000;
+/** The ground drop's modules: a sampled allocation with one of them on its stack is the drop's (`--alloc`). */
+const DROP_MODULES =
+  /\/(ground-drop-driver|ground-drop|foot-ik|sole-footprint)\.ts/;
+
+/**
+ * T-535 (additive): `--alloc <seconds>`: a V8 sampling heap profile (CDP `HeapProfiler`, 512 B interval, freed objects
+ * included, as the allocation gate takes it) over that many seconds of a standing bot, near camera, after 3000 drawn
+ * frames, and the bytes sampled
+ * with a ground-drop module on the stack, per drawn frame. A narrow check of the drop's frame path, not the gate.
+ */
+const profileDrop = async (browser: Browser, seconds: number) => {
+  const endpoint = new URL((await browser.run(['get', 'cdp-url'])).trim());
+  const targets = (await (
+    await fetch(`http://${endpoint.host}/json/list`)
+  ).json()) as { type: string; webSocketDebuggerUrl: string }[];
+  const target = targets.find((item) => item.type === 'page');
+
+  if (target === undefined) throw new Error('no CDP page');
+
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  const replies = new Map<number, (result: unknown) => void>();
+  let next = 0;
+
+  await new Promise<void>((done, fail) => {
+    socket.addEventListener('open', () => {
+      done();
+    });
+    socket.addEventListener('error', () => {
+      fail(new Error('CDP connection failed'));
+    });
+  });
+  socket.addEventListener('message', (event: MessageEvent) => {
+    const message = JSON.parse(String(event.data)) as {
+      id?: number;
+      result?: unknown;
+    };
+
+    if (message.id !== undefined) replies.get(message.id)?.(message.result);
+  });
+
+  /** Sends one CDP command and waits for its result. */
+  const send = (method: string, params: object = {}) =>
+    new Promise<unknown>((done) => {
+      next += 1;
+      replies.set(next, done);
+      socket.send(JSON.stringify({ id: next, method, params }));
+    });
+
+  try {
+    // Warm-up as the gate's settle (rule v2 part E): 3000 drawn frames, V8's TurboFan invocation threshold, so the profile
+    // sees the optimised frame path, not the interpreter's boxed numbers.
+    await browser.evaluate(
+      '(() => { window.__dropFrames = 0; const tick = () => { window.__dropFrames += 1; window.__dropRaf = requestAnimationFrame(tick); }; tick(); return true; })()'
+    );
+    for (
+      let drawn = 0;
+      drawn < Number(flag('alloc-warm') ?? WARM_FRAMES);
+      drawn =
+        (await browser.evaluate<number>('window.__dropFrames')) ?? Infinity
+    ) {
+      await Bun.sleep(POLL_MS);
+    }
+    await browser.evaluate(
+      '(() => { cancelAnimationFrame(window.__dropRaf); return true; })()'
+    );
+    await send('HeapProfiler.enable');
+    await send('HeapProfiler.startSampling', {
+      includeObjectsCollectedByMajorGC: true,
+      includeObjectsCollectedByMinorGC: true,
+      samplingInterval: 512
+    });
+    await browser.evaluate(
+      '(() => { window.__dropFrames = 0; const tick = () => { window.__dropFrames += 1; window.__dropRaf = requestAnimationFrame(tick); }; tick(); return true; })()'
+    );
+    await Bun.sleep(seconds * 1000);
+
+    const frames =
+      (await browser.evaluate<number>(
+        '(() => { cancelAnimationFrame(window.__dropRaf); return window.__dropFrames; })()'
+      )) ?? 0;
+    const { profile } = (await send('HeapProfiler.stopSampling')) as {
+      profile: SamplingProfile;
+    };
+    let bytes = 0;
+    let total = 0;
+    const sites = new Map<string, number>();
+    /** Walks the tree: a node's own bytes count as the drop's when a drop module is on its stack. */
+    const walk = (node: ProfileNode, inDrop: string | undefined) => {
+      const here = DROP_MODULES.test(node.callFrame.url)
+        ? `${node.callFrame.functionName || '(anonymous)'} ${node.callFrame.url.replace(/^.*\//, '')}:${String(node.callFrame.lineNumber + 1)}`
+        : inDrop;
+
+      total += node.selfSize;
+      if (here !== undefined && node.selfSize > 0) {
+        // The site: the drop frame, and the function that allocated when it is another one (a callee of the drop).
+        const leaf = `${node.callFrame.functionName || '(anonymous)'} ${node.callFrame.url.replace(/^.*\//, '')}:${String(node.callFrame.lineNumber + 1)}`;
+        const key = leaf === here ? here : `${here} <- ${leaf}`;
+
+        bytes += node.selfSize;
+        sites.set(key, (sites.get(key) ?? 0) + node.selfSize);
+      }
+      for (const child of node.children) walk(child, here);
+    };
+
+    walk(profile.head, undefined);
+
+    return { bytes, frames, sites: [...sites], total };
+  } finally {
+    socket.close();
+  }
+};
+
+/** `IK_REACH` of `foot-ik.ts`: the solve stretches a leg to this share of thigh plus calf. */
+const IK_REACH = 0.999;
+
+/**
+ * T-535: whether a spot is past the rig's leg reach, from the measured drawn ground under each sole's nearest vertex and
+ * the rig's legs as the drop reports them (`ik` cells 12-17: each leg's animated hip-ankle span, thigh and calf). The
+ * uphill leg can shorten from its span to its fold (`|thigh - calf|` plus the solve's margin) and the downhill leg
+ * lengthen to `IK_REACH` of its length; a ground difference past that sum by more than the both-feet limit leaves the
+ * downhill sole over the limit whatever the body does. Never decided from a spot id.
+ */
+const reachLimit = (row: {
+  drop?: unknown;
+  reading: Reading;
+}): { absorb: null | number; diff: null | number; limited: boolean } => {
+  const none = { absorb: null, diff: null, limited: false };
+
+  if ('error' in row.reading) return none;
+
+  const groundL = row.reading.left?.nearest?.drawnGround ?? null;
+  const groundR = row.reading.right?.nearest?.drawnGround ?? null;
+  const ik = (row.drop as null | undefined | { ik?: number[] })?.ik;
+
+  if (
+    groundL === null ||
+    groundR === null ||
+    ik === undefined ||
+    ik.length < 18
+  )
+    return none;
+
+  /** One leg's fold, reach and animated span (0 left, 1 right). */
+  const leg = (side: number) => {
+    const span = ik[12 + side] ?? 0;
+    const thigh = ik[14 + side * 2] ?? 0;
+    const calf = ik[15 + side * 2] ?? 0;
+
+    return {
+      fold: Math.abs(thigh - calf) + (thigh + calf) * (1 - IK_REACH),
+      reach: (thigh + calf) * IK_REACH,
+      span
+    };
+  };
+  const up = groundL >= groundR ? leg(0) : leg(1);
+  const down = groundL >= groundR ? leg(1) : leg(0);
+  const absorb =
+    Math.max(0, up.span - up.fold) + Math.max(0, down.reach - down.span);
+  const diff = Math.abs(groundL - groundR);
+  const limit = Number(flag('both-limit') ?? BOTH_LIMIT);
+
+  return { absorb, diff, limited: diff - absorb > limit };
+};
 
 /** The same vertex's gap to the simulation's ground. */
 const collisionGap = (foot: Foot) => foot?.nearest?.collisionClearance ?? null;
@@ -544,6 +717,16 @@ const measureMap = async (
       // T-535 (additive): `--run-trace <ticks>`: the ground drop's cost standing, then the bot runs forward (W held) for
       // that many ticks; each tick prints the feet's planted weights and sole heights in the clip, and four frames from
       // a camera that follows the bot's right side go to `<out>/run/<spot>-<tick>.png`.
+      const allocSeconds = Number(flag('alloc') ?? 0);
+
+      if (allocSeconds > 0) {
+        const alloc = await profileDrop(browser, allocSeconds);
+
+        console.log(
+          `ALLOC ${spot.id} ground drop ${String(alloc.bytes)} B sampled over ${String(alloc.frames)} frames (${num(alloc.frames === 0 ? 0 : alloc.bytes / alloc.frames, 1)} B/frame; page total ${String(alloc.total)} B) sites ${JSON.stringify(alloc.sites)}`
+        );
+      }
+
       const runTicks = Number(flag('run-trace') ?? 0);
 
       if (runTicks > 0) {
@@ -806,6 +989,7 @@ if (import.meta.main) {
         !('error' in (row as { reading: Reading }).reading)
     );
     const overBoth: string[] = [];
+    const reachLimited: string[] = [];
     let worst = 0;
 
     for (const row of both) {
@@ -813,6 +997,20 @@ if (import.meta.main) {
 
       const left = drawnGap(row.reading.left);
       const right = drawnGap(row.reading.right);
+      // T-535 (granted by the orchestrator): a spot whose drawn ground under the two soles differs by more than the rig's
+      // legs can take up (`reachLimit`) is judged by `foot-ground` (nearer sole) only and printed on its own line.
+      const reach = reachLimit(row);
+
+      if (reach.limited) {
+        reachLimited.push(
+          `${row.spot.id} (ground diff ${num(reach.diff)} m, legs take up ${num(reach.absorb)} m, L ${num(left)} R ${num(right)})`
+        );
+        console.log(
+          `BOTH ${row.spot.id.padEnd(28)} slope ${num(row.spot.slope, 1).padStart(5)} L ${num(left)} R ${num(right)} reach-limited`
+        );
+        continue;
+      }
+
       const bad =
         left === null ||
         right === null ||
@@ -834,7 +1032,10 @@ if (import.meta.main) {
       overBoth.length === 0 && both.length === spots.length ? 'PASS' : 'FAIL';
 
     console.log(
-      `${bothVerdict} foot-ground-both ${String(both.length)}/${String(spots.length)} spots measured, ${String(overBoth.length)} with a sole over the ${String(bothLimit)} m limit (${overBoth.join(', ') || 'none'}), worst ${num(worst)} m (each sole's nearest vertex - drawn ground under it)`
+      `foot-ground-reach ${String(reachLimited.length)} reach-limited spots, judged by foot-ground only: ${reachLimited.join('; ') || 'none'}`
+    );
+    console.log(
+      `${bothVerdict} foot-ground-both ${String(both.length)}/${String(spots.length)} spots measured (${String(reachLimited.length)} reach-limited, above), ${String(overBoth.length)} with a sole over the ${String(bothLimit)} m limit (${overBoth.join(', ') || 'none'}), worst ${num(worst)} m (each sole's nearest vertex - drawn ground under it)`
     );
   }
 

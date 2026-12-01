@@ -8,6 +8,20 @@
 // Pure functions over typed arrays in one y-up frame (the scene's: x east, y up, z south): no three.js, no allocation per
 // call. The driver (`scenes/match/ground-drop-driver.ts`) reads the bones, calls these and writes the bone matrices.
 
+/**
+ * Vector lengths as plain square roots: `Math.hypot` returns a boxed number in V8 even in optimised code (2e7 calls: 1230
+ * minor GCs against 4, Node 24, T-535 attempt 2), which made the leg solve allocate about 10 KB per frame.
+ */
+export const length2 = (x: number, y: number) => Math.sqrt(x * x + y * y);
+
+/** The length of (x, y, z) (see `length2`). */
+export const length3 = (x: number, y: number, z: number) =>
+  Math.sqrt(x * x + y * y + z * z);
+
+/** The length of (x, y, z, w) (see `length2`). */
+export const length4 = (x: number, y: number, z: number, w: number) =>
+  Math.sqrt(x * x + y * y + z * z + w * w);
+
 /** Slots of a {@link solveTwoBone} record: inputs (x y z each), then outputs. */
 export const IK_HIP = 0;
 export const IK_KNEE = 3;
@@ -62,13 +76,13 @@ export const solveTwoBone = (io: Float64Array) => {
   const ax = (io[IK_ANKLE] ?? 0) - hx;
   const ay = (io[IK_ANKLE + 1] ?? 0) - hy;
   const az = (io[IK_ANKLE + 2] ?? 0) - hz;
-  const thigh = Math.hypot(kx, ky, kz);
-  const calf = Math.hypot(kx - ax, ky - ay, kz - az);
+  const thigh = length3(kx, ky, kz);
+  const calf = length3(kx - ax, ky - ay, kz - az);
   // The weighted target, relative to the hip.
   const tx = ax + ((io[IK_TARGET] ?? 0) - hx - ax) * weight;
   const ty = ay + ((io[IK_TARGET + 1] ?? 0) - hy - ay) * weight;
   const tz = az + ((io[IK_TARGET + 2] ?? 0) - hz - az) * weight;
-  const wanted = Math.hypot(tx, ty, tz);
+  const wanted = length3(tx, ty, tz);
   const far = (thigh + calf) * IK_REACH;
   const near = Math.abs(thigh - calf) + (thigh + calf) * (1 - IK_REACH);
 
@@ -85,7 +99,7 @@ export const solveTwoBone = (io: Float64Array) => {
   const uy = ty / wanted;
   const uz = tz / wanted;
   // The bend direction: the animated knee's offset from the hip-ankle line, else the pole; made normal to u.
-  const alen = Math.hypot(ax, ay, az);
+  const alen = length3(ax, ay, az);
   let px = 0;
   let py = 0;
   let pz = 0;
@@ -98,7 +112,7 @@ export const solveTwoBone = (io: Float64Array) => {
     pz = kz - az * along;
   }
 
-  if (Math.hypot(px, py, pz) <= thigh * 1e-4) {
+  if (length3(px, py, pz) <= thigh * 1e-4) {
     px = io[IK_POLE] ?? 0;
     py = io[IK_POLE + 1] ?? 0;
     pz = io[IK_POLE + 2] ?? 0;
@@ -110,7 +124,7 @@ export const solveTwoBone = (io: Float64Array) => {
   py -= uy * pu;
   pz -= uz * pu;
 
-  const plen = Math.hypot(px, py, pz);
+  const plen = length3(px, py, pz);
 
   if (plen > 0) {
     px /= plen;
@@ -151,8 +165,8 @@ export const rotationBetween = (
   const bx = v[bAt] ?? 0;
   const by = v[bAt + 1] ?? 0;
   const bz = v[bAt + 2] ?? 0;
-  const la = Math.hypot(ax, ay, az);
-  const lb = Math.hypot(bx, by, bz);
+  const la = length3(ax, ay, az);
+  const lb = length3(bx, by, bz);
 
   if (la <= 0 || lb <= 0) {
     out[at] = 0;
@@ -183,7 +197,7 @@ export const rotationBetween = (
     }
   }
 
-  const len = Math.hypot(x, y, z, w);
+  const len = length4(x, y, z, w);
 
   out[at] = x / len;
   out[at + 1] = y / len;
@@ -201,7 +215,7 @@ export const scaleRotation = (q: Float64Array, at: number, weight: number) => {
   const y = q[at + 1] ?? 0;
   const z = q[at + 2] ?? 0;
   let w = q[at + 3] ?? 1;
-  const sin = Math.hypot(x, y, z);
+  const sin = length3(x, y, z);
 
   if (w < 0) w = -w;
 
@@ -240,7 +254,7 @@ export const groundNormal = (
   let nx = d1y * d2z - d1z * d2y;
   let ny = d1z * d2x - d1x * d2z;
   let nz = d1x * d2y - d1y * d2x;
-  let len = Math.hypot(nx, ny, nz);
+  let len = length3(nx, ny, nz);
 
   if (!(len > 0)) {
     out[at] = 0;
@@ -256,7 +270,7 @@ export const groundNormal = (
   nz /= len;
 
   // Tilt from up, limited and weighted: the normal is (sin t * horizontal, cos t).
-  const horizontal = Math.hypot(nx, nz);
+  const horizontal = length2(nx, nz);
   const tilt = Math.atan2(horizontal, ny);
   const limited = (tilt > maxTilt ? maxTilt : tilt) * weight;
 
