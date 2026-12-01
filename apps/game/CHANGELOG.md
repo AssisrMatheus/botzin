@@ -1,5 +1,13 @@
 # @botzin/game
 
+## 2026.12.1-13.9.23
+
+### Patch Changes
+
+- df702cf: Bots stepping in or landing on water show the original's particles at every graphics level; the Modern drop
+  silhouettes are off by default.
+- Publish main commit `df702cf16d52bae30d05f25acd2073aa80c2eaba`.
+
 ## 2026.12.1-12.58.5
 
 ### Patch Changes
