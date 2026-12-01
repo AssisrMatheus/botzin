@@ -37,7 +37,14 @@ import {
   Vector3
 } from 'three/webgpu';
 
-import { EARTH_RADIUS } from './clouds-math.ts';
+import { applyHorizonLayer, horizonWeight } from '../../horizon-layer.ts';
+import {
+  EARTH_RADIUS,
+  MEDIUM_PROFILE_SHARE,
+  SLAB_SHARE_MAX,
+  SLAB_SHARE_POWER,
+  SLAB_SHARE_START
+} from './clouds-math.ts';
 
 /** The clouds' render order: after the opaque list (the sky at -1000, the bans at -990), before water and particles. */
 export const CLOUDS_RENDER_ORDER = -900;
@@ -48,18 +55,12 @@ export const DOME_RADIUS = 5000;
 /** Creates the uniforms every cloud node reads; `clouds.ts` writes them. */
 // spec: docs/modern-rendering/clouds.md#1-the-cloud-description
 export const createCloudUniforms = () => ({
-  alphaLower: uniform(0),
-  alphaUpper: uniform(0),
   ambDown: uniform(new Vector3()),
   ambientGain: uniform(0.9),
   ambSide: uniform(new Vector3()),
   ambUp: uniform(new Vector3()),
-  banLower: uniform(0),
-  banUpper: uniform(0),
   base: uniform(1500),
-  boxHalf: uniform(1),
   flash: uniform(0),
-  fogColour: uniform(new Vector3(0.6, 0.6, 0.6)),
   g0: uniform(0.7),
   g1: uniform(-0.2),
   jumpA: uniform(new Vector2()),
@@ -73,7 +74,6 @@ export const createCloudUniforms = () => ({
   shadowStrength: uniform(0.55),
   sigma: uniform(0.01),
   skyAffect: uniform(1),
-  sphereHeight: uniform(1),
   steps: uniform(12),
   sunBase: uniform(new Vector3(1, 1, 1)),
   sunGain: uniform(1.4),
@@ -155,25 +155,6 @@ export const twoPhaseTap = (
     .add(texture(map, at.add(u.jumpB)).level(lod).mul(float(1).sub(u.weightA)));
 };
 
-/** The fog bans' alpha at a view direction (clouds-math.ts `banFog` at `h = d.y x half / max( |d.x|, |d.z| )`). */
-export const banFog = (d: Node<'vec3'>, u: CloudUniforms) => {
-  const h = d.y.mul(u.boxHalf).div(max(d.x.abs(), d.z.abs()).max(1e-4));
-  const lowerToUpper = h
-    .sub(u.banLower)
-    .div(u.banUpper.sub(u.banLower).max(1e-6))
-    .saturate();
-  const upperToTop = h
-    .sub(u.banUpper)
-    .div(u.sphereHeight.sub(u.banUpper).max(1e-6))
-    .saturate();
-
-  return select(
-    h.lessThanEqual(u.banUpper),
-    mix(float(1), u.alphaLower, lowerToUpper),
-    mix(u.alphaLower, u.alphaUpper, upperToTop)
-  );
-};
-
 /** Lights one cloud sample (section 4): anchored sun by height, two scattering octaves, powder, ambient, flash. */
 export const light = (
   sunDepth: Node<'float'>,
@@ -207,6 +188,16 @@ export const light = (
     .add(vec3(0.8, 0.85, 1).mul(u.flash).mul(ambientT));
 };
 
+/** `clouds-math.ts` `slabShare` on the GPU: the slab's expected column over Low's for a cover (T-517 Part I). */
+// spec: docs/modern-rendering/clouds.md#one-coverage-at-every-level-t-517-part-i
+export const slabShareNode = (cover: Node<'float'>) =>
+  cover
+    .sub(SLAB_SHARE_START)
+    .div(1 - SLAB_SHARE_START)
+    .saturate()
+    .pow(SLAB_SHARE_POWER)
+    .mul(SLAB_SHARE_MAX);
+
 /** Low's colour and alpha along view direction `d` (clouds.md "Low", steps 2 to 8). */
 // spec: docs/modern-rendering/clouds.md#low
 const layerColour = (
@@ -220,7 +211,9 @@ const layerColour = (
     t.mul(u.pixelAngle).div(max(d.y, 0.05)).div(u.texelMetres).max(1e-4)
   ).max(0);
   const tap = twoPhaseTap(map, hit, lod, u);
-  const density = smoothstep(0.05, 0.6, tap.r);
+  const cover = smoothstep(0.05, 0.6, tap.r);
+  // T-517 Part I: the slab's expected density for this cover, so Low covers the sky as High and Ultra do.
+  const density = cover.mul(slabShareNode(cover));
   const dv = u.sigma
     .mul(density)
     .mul(tap.g)
@@ -283,7 +276,11 @@ const marchColour = (
     const profile = smoothstep(0, 0.08, hf).mul(
       float(1).sub(smoothstep(tap.g.mul(0.75), tap.g.max(1e-4), hf))
     );
-    const rho = smoothstep(0.05, 0.6, tap.r).mul(profile);
+    const cover = smoothstep(0.05, 0.6, tap.r);
+    // T-517 Part I: the slab's expected density for this cover over Medium's profile (clouds-math.ts `slabShare`).
+    const rho = cover
+      .mul(slabShareNode(cover).div(MEDIUM_PROFILE_SHARE).min(1))
+      .mul(profile);
     const sigmaS = u.sigma.mul(rho).max(1e-6);
     // The live sun march: three taps at 25, 75 and 175 m toward the sun, then the baked depth for the rest.
     const near = float(0).toVar();
@@ -303,10 +300,12 @@ const marchColour = (
         .div(u.thickness.mul(0.05))
         .saturate();
       const below = q.y.greaterThanEqual(u.base).select(1, 0);
+      const columnCover = smoothstep(0.05, 0.6, column.r);
 
       near.addAssign(
         u.sigma
-          .mul(smoothstep(0.05, 0.6, column.r))
+          .mul(columnCover)
+          .mul(slabShareNode(columnCover).div(MEDIUM_PROFILE_SHARE).min(1))
           .mul(inside)
           .mul(below)
           .mul(length)
@@ -404,9 +403,16 @@ export const createCloudDome = (
             ? layerColour(map, d, u)
             : marchColour(map, d, u)
           : source(d);
-      const fog = banFog(d, u).mul(u.skyAffect);
+      // T-517 Part I: the horizon layer (the original's fog bans in the mission's colour as Classic displays it), the
+      // one profile the sky and the fog draw too. A cloud in the band fades out as well as taking its colour: the
+      // original clips its cloud layers below the lower ban (`sky.ts` `cloudKeep`) and blends the bans over them, so
+      // the painted box (iceland's mountains) shows through the band as Classic shows it, not a wall of cloud.
+      // spec: docs/modern-rendering/fog.md#the-horizon-layer-t-517-part-i
+      const fog = horizonWeight(d).mul(u.skyAffect).toConst();
 
-      out.assign(vec4(mix(cloud.rgb, u.fogColour, fog), cloud.a));
+      out.assign(
+        vec4(applyHorizonLayer(cloud.rgb, fog), cloud.a.mul(float(1).sub(fog)))
+      );
     });
 
     return out;

@@ -283,6 +283,10 @@ unclamped linear HDR additive composite (`additive-pass.ts`), Khronos PBR Neutra
 `fog.volumeDensity` 0.25, `probeGain` 0.3; `iceland` `sunGain` 2.15, `exposureBias` -0.22; `swamp` `sunSaturation` 0.4,
 `fog.saturation` 0.5, `exposureBias` 0; unused liquid foam fields `openWaterFoam`/`shoreFoam` removed).
 
+T-517 Part J adds two GI fields to the rows, `giSkyBoost` and `giSunBoost` (1 by default; world_4 3 and 3, iceland 3
+and 2, swamp 2.5 and 1): the sky's and the sun's share of the indirect light only, chosen against Classic region luma
+([`global-illumination.md`](global-illumination.md#indirect-boost-t-517-part-j)).
+
 Measured on the 7 sinks (`bot` pose, `1280x720`, real GPU `nvidia/ampere`, `high=false`, `frame-compare look` crop
 `26,43,896,640`; `work/look-pass/a/{ultra,medium}/`, sheets `work/look-pass/a/sheets/*.jpg`, run records
 `work/runs/0876599f-0bff7ff8d46782bb/t517a-{ultra,medium}.result`):
@@ -309,6 +313,28 @@ deltas vs Classic (ultra): `world_1` hill `3.6°`, `metalworld_2` steel `2.6°` 
 rock `7.8°` / lava `4.3°` / sky `3.9°`, `world_3` water `1.8°`, `swamp` storm clouds `7.5°` / brown water `13.5°`
 (low-sat 0.24), `world_5` tan deck `9.9°` / grey deck `9.8°` (down from `26°`), `iceland` water `11.0°` / snow `14.4°`
 (low-sat 0.06-0.11).
+
+## Map moods (T-517 Part I)
+
+The rule later look work on a map is judged against (owner, 2026-12-01, after Blizzard's method in the WoW: Forever
+interview: match the original first, then decide each zone's mood from four questions, any deviation true to the
+original's intent). Each row answers the four questions from the mission's own data (`<map>.mis` `Sky` and `Sun`) and
+the clean Classic frame (`work/look-pass/i/after/sink-<map>/{bot,sky}.classic.png`, Rec. 709 luma of the sRGB bytes,
+`work/look-pass/i/classic-mood.txt`), and says what a `MAP_LOOKS` row (`modern-look.ts`) may change. Everything else
+stays the original's: the sky's hue (within 10 degrees of the Classic frame's sky band at every level) and the horizon,
+which the fog's horizon layer paints in the mission's colour ([`fog.md`](fog.md#the-horizon-layer-t-517-part-i)), the
+liquid surfaces ([`water.md`](water.md#surface-colour-through-the-modern-output-t-517-part-g)), and the grade bounds
+`clampMapGrade` enforces (white balance within 0.06, tints within 0.035, contrast within 0.1, saturation 0.7 to 1.3).
+
+| Map          | How far you see (fog start to visible distance; volumes) | How dark (Classic luma p5 bot / sky)   | How vivid (Classic mean chroma) | Feeling (sky, sun, fog)                                                    | The Modern grade may                                                                                    |
+| ------------ | -------------------------------------------------------- | -------------------------------------- | ------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| world_1      | 300 to 500 m; a storm volume at 0 (off)                  | 30 / 37: deep shade under a bright sky | 40: warm, moderate              | late-afternoon desert: painted sunset box, grey 0.82 haze                  | deepen the canyon shade and warm the sun; never cool or blue the sky (it is the painted sunset)         |
+| world_3      | 100 to 1000 m; dense 0 to 75 m volume over the sea       | 104 / 113: nothing dark                | 84: one saturated cyan-blue     | sunken, calm, airy: sky_day, pure blue fog (0, 0.5, 1)                     | add depth below the surface; keep the milky cyan, never cobalt; no darkening of the sea                 |
+| world_4      | 300 to 500 m; a thin volume at 190 to 197 m              | 30 / 41: charcoal crevices             | 93 to 131: the most saturated   | volcanic heat: red sky (sky_redsky), orange fog                            | keep the orange saturation and the dark crevices; never neon, never pink                                |
+| world_5      | 400 to 500 m; a 0 to 5 m floor volume                    | 70 / 34: a dark sky over a lit deck    | 46: ochre and slate             | a space dock at night: painted sky_space with its moon, amber horizon      | brighten nothing in the sky; keep the amber band and the warm deck; contrast on the deck only           |
+| swamp        | 200 to 500 m; a 10 to 41 m mist volume                   | 52 / 37: the darkest, mid-greys only   | 18 to 21: nearly grey           | a storm night: sky_nightsky, blue moon, grey-violet fog                    | moody and dark, low saturation; never violet or purple clouds; the mud stays grey-violet, not red-brown |
+| metalworld_2 | 1000 to 1200 m; three green volumes from 0 to 60 m       | 66 / 11: black void under the decks    | 39 to 52: one green             | toxic steelworks: sky_greenclouds, green fog (0.4, 0.7, 0.4)               | the void may go darker (`abyssShade`); the green keeps its hue, never yellow or neon                    |
+| iceland      | 300 to 500 m; a 0 to 71 m volume the sink stands in      | 142 / 131: nothing dark, near white    | 8 to 15: pale pink and white    | a calm snowfield: pink sky_iceland with mountains, grey haze, falling snow | keep the snow textured and unclipped; the pink sky and the mountains stay visible; no overcast          |
 
 ## Covers
 

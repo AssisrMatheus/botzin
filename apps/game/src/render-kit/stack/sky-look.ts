@@ -114,6 +114,14 @@ export const fogLookLevers = defineLevers(
       cite: "Modern fog: the sky ray height (sine of its elevation) over which the skybox's fog eases from all of it at the horizon to `skyAffect`, so fogged ground and sky meet without a seam (fog.md 'Sky'; T-455)",
       number: [0.2, 0.01, 1, 0.01]
     },
+    horizonFalloff: {
+      cite: "Modern fog: stretches the horizon layer's band above the lower ban (1 = the original's fog bans from the mission's `visibleDistance` and fog volumes, `sky-state.ts` `skyBansInto`; above 1 the band climbs higher, below 1 it hugs the horizon; fog.md 'The horizon layer'; T-517 Part I)",
+      number: [1, 0.25, 4, 0.05]
+    },
+    horizonStrength: {
+      cite: "Modern fog: the horizon layer's weight over the Modern sky, clouds and far fog (1 = the original's bans whole: the mission's `fogColor` as Classic displays it at the horizon; 0 = no layer; fog.md 'The horizon layer'; T-517 Part I)",
+      number: [1, 0, 1, 0.01]
+    },
     marchSteps: {
       cite: "Modern fog: the per-fragment march's steps at `medium` (and `high`/`ultra` until the fog volume), 4 to 16 (fog.md 'Parameters'; T-455)",
       number: [12, 4, 16, 1]

@@ -26,7 +26,8 @@ import {
 import type { LightingContribution } from '../../lighting-contributions.ts';
 import type { LightingDesc } from '../../scene-lighting.ts';
 
-import { activeLook } from '../../modern-look.ts';
+import { HORIZON_LAYER, setHorizonBans } from '../../horizon-layer.ts';
+import { activeLook, saturatedInto } from '../../modern-look.ts';
 import { skyLookParams } from '../../sky-look.ts';
 import {
   type MutableSkyBans,
@@ -279,30 +280,36 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
   const hueVector = new Vector3();
 
   /**
-   * The bans' fog colour over the clouds (T-460 fix): the map's horizon (`Sky.fogColor`, linear) times the sky-to-fog
-   * tint, the colour the Modern fog and the Classic bans draw there. It was never written, so every map's clouds faded
-   * to the uniform's grey 0.6 at the horizon, and dusk clouds there stayed grey-white.
+   * The horizon layer's sky-to-fog tint (T-460 fix, T-517 Part I): the layer paints the map's horizon (`Sky.fogColor`)
+   * times this tint, so dusk clouds at the horizon warm with a lever-moved sun's sky; 1 at the mission's own sun.
    */
   const writeFogColour = (tint: readonly [number, number, number]) => {
-    u.fogColour.value.set(
-      host.horizon[0] * tint[0],
-      host.horizon[1] * tint[1],
-      host.horizon[2] * tint[2]
-    );
+    HORIZON_LAYER.tint.value.set(tint[0], tint[1], tint[2]);
   };
 
   writeFogColour([1, 1, 1]);
 
+  /** The mission's sun colour with the look's saturation, written in place by `writeLight`. */
+  const lookSun: [number, number, number] = [1, 1, 1];
+  /** The `activeLook.version` the cloud light was last written for (-1: never). */
+  let lookVersion = -1;
+
   /** Writes the anchored sun colours and ambient for the current sun (load and lighting changes only). */
   const writeLight = () => {
+    // T-517 Part I: the clouds take the Modern look's sun (its saturation, `activeLook.sunSaturation`), as the ground
+    // does (`scene-lighting.ts` `applySunColour`); the gain stays the clouds' own (`cloudLight`). With the mission's raw
+    // colour swamp's blue moon (0.45, 0.4, 1) lit the clouds violet while its ground took the look's greyed sun.
+    // spec: docs/modern-rendering/clouds.md#the-clouds-take-the-looks-sun-t-517-part-i
+    saturatedInto(lookSun, host.missionSun.color, activeLook.sunSaturation, 1);
+    lookVersion = activeLook.version;
     const base = anchoredSunColour(
-      host.missionSun.color,
+      lookSun,
       missionSine,
       u.base.value / 1000,
       toSun.y
     );
     const top = anchoredSunColour(
-      host.missionSun.color,
+      lookSun,
       missionSine,
       (u.base.value + u.thickness.value) / 1000,
       toSun.y
@@ -462,6 +469,7 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
       noise?.dispose();
       bake.dispose();
       host.fogTint?.([1, 1, 1]);
+      writeFogColour([1, 1, 1]);
       sky.dispose();
       cube.dispose();
 
@@ -487,6 +495,7 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
       sky.frame(toSun, skyLookParams.turbidity);
       writeLevers();
       bakeIfChanged();
+      if (activeLook.version !== lookVersion) writeLight();
       u.toSun.value.copy(toSun);
       setIfChanged(u.shadowFade, smoothstep(0, 0.087, toSun.y));
 
@@ -536,14 +545,9 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
       skyBansInto(host.sky, camera.position, bans);
       const box = skyBox(host.sky.visibleDistance);
 
-      // Each value is written only on a change: a double stored into a uniform's tagged `value` is a new heap number
-      // (T-340), and these stay the same while the camera's height does (T-466).
-      setIfChanged(u.banLower, bans.lower);
-      setIfChanged(u.banUpper, bans.upper);
-      setIfChanged(u.alphaLower, bans.alphaLower);
-      setIfChanged(u.alphaUpper, bans.alphaUpper);
-      setIfChanged(u.boxHalf, box.half);
-      setIfChanged(u.sphereHeight, box.sphereHeight);
+      // The horizon layer's profile (T-517 Part I): the same values the Classic sky writes, on a change only, so a
+      // scene with no Classic sky still fades its clouds into the band.
+      setHorizonBans(bans, box.half, box.sphereHeight);
 
       dome.mesh.position.copy(camera.position);
       // Inside the far plane (the maps' is the sky's visible distance, 500 m on world_1): the depth test still lets

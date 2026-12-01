@@ -70,6 +70,17 @@ export type MapLook = Readonly<{
     /** Multiplies the mission's fog volume layers (1 = the seed; below 1 clears a playfield that stands in one). */
     volumeDensity: number;
   }>;
+  /**
+   * Multiplies the sky's contribution to the indirect light only (`gi.skyBoost`, T-517 Part J): the sky ambient and the
+   * probes' sky, never the drawn sky. 1 = the `ambient` balance as is.
+   */
+  // spec: docs/modern-rendering/global-illumination.md#indirect-boost-t-517-part-j
+  giSkyBoost: number;
+  /**
+   * Multiplies the sun's contribution to the indirect light only (`gi.sunBoost`, T-517 Part J): the sun bounce the
+   * probes gather, never the direct sun. 1 = the sun light as is.
+   */
+  giSunBoost: number;
   /** Bounded procedural 32^3 display LUT grade anchored to this map's mission palette (T-517, ADR 0051 Amendment 2). */
   grade: MapGrade;
   /** Irradiance added from below (linear, down-facing normals): a bright or coloured ground's bounce (acid, lava). */
@@ -138,6 +149,8 @@ export const DEFAULT_MAP_LOOK: MapLook = {
     valleyStart: 150,
     volumeDensity: 1
   },
+  giSkyBoost: 1,
+  giSunBoost: 1,
   grade: {
     contrast: 0.06,
     highlightTint: [0.022, 0.006, -0.014],
@@ -203,6 +216,10 @@ export const MAP_LOOKS: Readonly<
     classicSkyBox: true,
     exposureBias: -0.22,
     fog: { saturation: 0.85 },
+    // T-517 Part J: snow 15 and the bot 18 darker than Classic at every level with boost 1; a 3x sky and 2x sun
+    // boost bring both within 5 (work/look-pass/j).
+    giSkyBoost: 3,
+    giSunBoost: 2,
     grade: {
       contrast: 0.06,
       highlightTint: [0, -0.004, 0.006],
@@ -272,6 +289,9 @@ export const MAP_LOOKS: Readonly<
   // exposureBias (0.20) so matte terrain mud (Part D) reads as dark rich earth instead of near-black.
   swamp: {
     ambient: 0.9,
+    // T-517 Part I: the mission's painted night box (`sky_nightsky.dml`) under the Modern clouds: the atmosphere drew a
+    // violet sky (hue 25 to 29 degrees from the clean Classic frame's grey-blue, `work/look-pass/i/before/`).
+    classicSkyBox: true,
     cloudLight: 0.62,
     exposureBias: 0.2,
     fog: {
@@ -283,6 +303,10 @@ export const MAP_LOOKS: Readonly<
     },
     // T-517 Part G: violet-grey balance (was +G/-B [0.98, 1.04, 0.95], which turned the Classic frame's
     // violet-grey mud red-brown); the water is compensated through the inverse grade, so it keeps Classic's colour.
+    // T-517 Part J: the mud 21 darker than Classic at every level with boost 1; a 2.5x sky boost brings it within 2
+    // at medium and ultra (work/look-pass/j).
+    giSkyBoost: 2.5,
+    giSunBoost: 1,
     grade: {
       contrast: 0.08,
       highlightTint: [0, -0.004, 0.01],
@@ -361,8 +385,15 @@ export const MAP_LOOKS: Readonly<
   // and charcoal crevices with magma orange bounce on undersides.
   world_4: {
     ambient: 0.22,
-    exposureBias: 0.05,
+    // T-517 Part J sweep (`work/look-pass/j/sweep6`): at 0.85 with the boosts below the lit sand is level with Classic
+    // and the shaded rock 3/255 under it; at 0.05 both sat 22 to 30 under.
+    exposureBias: 0.85,
     fog: { saturation: 1.1 },
+    // T-517 Part J: lit:shaded luma 4.7 (ultra) to 6.4 (medium) against Classic's 2.8; with the frame's level
+    // matched (exposure +0.75, not a GI field) a 3x sky and 3x sun boost give the shaded rock within 4 and a ratio of
+    // 3.1 (work/look-pass/j).
+    giSkyBoost: 3,
+    giSunBoost: 3,
     grade: {
       contrast: 0.08,
       highlightTint: [0.014, 0.014, -0.012],
@@ -525,6 +556,8 @@ export const activeLook: ActiveLook = {
     valleyStart: 0,
     volumeDensity: 1
   },
+  giSkyBoost: 1,
+  giSunBoost: 1,
   grade: {
     contrast: 0,
     highlightTint: [0, 0, 0],
@@ -560,6 +593,8 @@ const resolve = () => {
   activeLook.liquids = row.liquids;
   activeLook.outputSaturation = row.outputSaturation;
   activeLook.probeGain = row.probeGain;
+  activeLook.giSkyBoost = row.giSkyBoost;
+  activeLook.giSunBoost = row.giSunBoost;
   activeLook.exposureBias = row.exposureBias + p.exposureBias;
   activeLook.fog.saturation = row.fog.saturation * p.fogSaturation;
   activeLook.fog.valleyDensity = row.fog.valleyDensity * p.valleyDensity;

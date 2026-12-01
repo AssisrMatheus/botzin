@@ -587,3 +587,227 @@ entries, 0 broken`.
   `Spec-unchanged`): `emissives.md` (layer node: the transmittance stays 1 on a liquid), `quality-tiers.md`
   (`graphics-levers.ts`: boolean write only), `lighting-shadows.md` and `specs/game/scenes/match.md` (`world.ts`: the
   underwater gate, specified in fog.md), `reference-frame.md` (`modern-look.ts`: foam strengths, specified in water.md).
+
+### Part I (2026-12-01, Claude Opus)
+
+Horizon layer, sky hue and level agreement, map moods. Frames and measures under `work/look-pass/i/` (real GPU
+`nvidia/ampere`, `high=false`, muted, 1280x720, `--poses bot,sky --no-triggers`, global `--levers` `sink.projectile`,
+`sink.explosion` false, `clouds.speed` 0, `clouds.evolvePeriod` 600, one boot per map with `classic`, `low`, `medium`,
+`high`, `ultra` as `--variants`; `before/` is the unchanged tree, `after/` the final one). Measure: `tools/skyhue.py`
+(Part G's sky band (100,30)-(1050,170) of the `sky` pose, plus a low-sky band (100,170)-(1050,330)), `tools/cross.py`
+(before and after against the same clean Classic frame, plus Part F's terrain strip and bot box).
+
+- **Measurement first.** The Classic variant still drew the sink's held projectile, because the scene's own boot frames
+  run before the variants' levers apply: Part G's world_5 and world_4 Classic sky bands measured a white-blue blob
+  (world_5's "24 to 28 degrees" was mostly that). With the levers passed globally world_4's Classic is clean; world_5's
+  still draws a smaller blob, masked (blue glow dilated 60 px, world_5 only, 41 to 49 % of the band).
+- **Changes per file:**
+  - `stack/horizon-layer.ts` (new): the horizon layer. The original's fog bans (`skyBansInto` profile, `banFog` at the
+    ray's height on the box, stretched by `fog.horizonFalloff`, times `fog.horizonStrength`) in the mission's
+    `fogColor x` sky tint as Classic displays it (`classicSurfaceThroughOutput`); geometry by the original's linear fog
+    ramp (`fogDistance` to `visibleDistance`), its colour kept under the curve's linear range (`LINEAR_RANGE`). Uniforms
+    written on a change only; the colour is the sky's own fog colour object.
+  - `stack/world-fog-layers-node.ts`: the layer after the Modern fog, for `sky` marks (whole) and geometry (ramp
+    share); additive and multiplicative blends untouched; premultiplied by coverage.
+  - `stack/sky.ts`: writes the bans each frame through `setHorizonBans` (change only), hands the layer its fog colour,
+    clears it on dispose; the ban mesh is `classic-only` (hidden while the Modern fog draws; the layer draws its profile).
+  - `stack/world-fog-modern.ts`: writes the ramp on every seed (`setHorizonRamp`).
+  - `stack/sky-look.ts`: levers `fog.horizonStrength` (1, 0 to 1), `fog.horizonFalloff` (1, 0.25 to 4).
+  - `features/clouds/clouds-dome.ts`: the dome's horizon mix is the layer (its own ban uniforms and `banFog` node
+    removed), the cloud's alpha falls by the layer's weight (the original clips its layers below the lower ban);
+    Low's density and Medium's (and its sun march) scaled by `slabShareNode`.
+  - `features/clouds/clouds-math.ts`: `slabShare( cover )` (the slab's expected column over Low's, from the noise bake:
+    `tools/slabnoise.py`, `tools/slabshare.py`), `MEDIUM_PROFILE_SHARE`.
+  - `features/clouds/clouds.ts`: writes the bans and the sky tint into the layer (no own ban uniforms); clouds lit by
+    the look's sun saturation (`saturatedInto`, rewritten on an `activeLook.version` change).
+  - `features/clouds/clouds-params.ts`: iceland (0.75) and swamp (0.8) back to the default coverage 0.5.
+  - `stack/modern-look.ts`: swamp `classicSkyBox: true` (sky field only).
+  - Tests: `horizon-layer.test.ts` (new: each sink's layer colour is its mission's `fogColor`, the bans' own object;
+    each sink's profile is `skyBansInto` at four camera heights; falloff; ramp; bans `classic-only`; mutation guard:
+    the fog node reaches the layer's uniforms for geometry and sky and not for additive, the dome's colour and alpha
+    reach it: removing the layer from the fog node and the dome fails 2 tests, checked and restored),
+    `clouds-math.test.ts` (`slabShare` within 0.03 of the integration), `clouds-params.test.ts` (coverages).
+  - Docs: `fog.md` "The horizon layer (T-517 Part I)", the as-built bullet, lever rows, Covers (`horizon-layer.ts`);
+    `clouds.md` section 6 note, section 1 coverage text, "The clouds take the look's sun", "One coverage at every
+    level"; `reference-frame.md` "Map moods (T-517 Part I)" (the four questions per map, what a grade row may change);
+    `architecture/levers.md` (the two levers).
+- **Existing layer?** Yes, in two halves: the Classic bans (drawn under the Modern fog, colour through the grade
+  uncompensated) and the dome's own `banFog` mix (raw colour). Both now read the one layer; no second horizon term.
+- **Cause per map:**
+  - **world_5:** the horizon band (bans and Modern fog through the grade, uncompensated) read maroon over the amber
+    original; layer off 13.0 degrees in the low sky, on 2.3 (`sw1/`). The sky band itself was within 2 degrees against a
+    clean Classic frame before and after.
+  - **swamp:** the atmosphere drew a violet sky and the clouds took the mission's blue-violet moon, at overcast 0.8,
+    hiding the painted night box. Coverage was the main term (0.8: 24 degrees, 0.6: 7.8, 0.5: 1.3 to 2.6 at every
+    level, `sw1/`, `sw5/`); the grade alone moved it to 15 (`nograde`), the sun saturation alone not at all.
+  - **iceland:** overcast 0.75 covered the painted pink sky and mountains (low sky 52 to 58 degrees); 0.5 gives sky
+    0.3 to 0.8, low sky 6 to 11 (`ice1/`). Low and Medium also read overcast where Ultra had gaps (the two cloud models):
+    fixed by `slabShare`.
+  - **world_4, world_1, world_3, metalworld_2:** low and medium were thicker cloud than high and ultra (world_4 low
+    10.5): `slabShare`. world_3 regressed to 12 to 23 with the first geometry share (`(1 - T)^2`, then the inverse curve
+    of its saturated fog colour under the 0.4-opacity sea): the ramp share and `LINEAR_RANGE` bring it back to 4 to 6.
+- **Numbers: sky band hue delta against the clean Classic frame, degrees, low / medium / high / ultra** (target 10):
+
+  | Map          | Before (`before/`)        | After (`after/`)      |
+  | ------------ | ------------------------- | --------------------- |
+  | world_1      | 1.2 / 1.5 / 1.3 / 1.3     | 1.0 / 0.6 / 1.3 / 1.2 |
+  | world_3      | 6.8 / 5.8 / 5.0 / 6.3     | 5.6 / 5.3 / 4.3 / 5.7 |
+  | world_4      | 6.7 / 6.3 / 4.4 / 4.3     | 6.3 / 5.5 / 4.3 / 4.2 |
+  | world_5      | 0.3 / 2.1 / 2.1 / 1.7     | 1.7 / 2.6 / 1.7 / 1.7 |
+  | swamp        | 29.0 / 29.0 / 24.8 / 25.0 | 2.6 / 1.5 / 1.3 / 1.3 |
+  | metalworld_2 | 8.9 / 6.5 / 10.8 / 8.8    | 1.1 / 0.5 / 2.3 / 2.0 |
+  | iceland      | 30.2 / 38.4 / 8.9 / 8.9   | 0.6 / 0.8 / 0.8 / 0.3 |
+
+  (`before-cross.txt`, `after-cross.txt`; the before run's own Classic frames carried the projectile, so both columns
+  use the after run's Classic, which this change cannot alter.) Low sky band after (`after-hues.txt`): within 10 except
+  world_5 medium to ultra 10.4 to 11.3 (41 % of the band masked) and iceland medium 11.1.
+
+- **Geometry** (`cross.py`, Part F regions): terrain and bot within 1.5 degrees of before on world_1, world_3, world_4,
+  world_5, metalworld_2 and iceland (metalworld_2's mixed bot box moves 24 to 43 between boots of the same tree,
+  `attr/`). swamp terrain 22 to 27 -> 37 to 45 degrees (Classic chroma 11, tolerance 12, already failing before): the
+  layer over the far mud and the sky cube's fainter clouds lift its luma toward Classic (28 -> 41, Classic 59) while the
+  hue of that near-grey region swings; Part G's grade conflict, not tuned here.
+- **Checks:** `after/` `PASS modern summary: 16/16` and `12/12`, 0 console and 0 WebGPU errors in every run (`before`,
+  `it1`, `sw1`, `sw5`, `ice1`, `w3`, `attr`, `wedge` too); all-classic `feature:caster` (`classic-caster/`, 1280x720)
+  `PASS 3/3`, byte-identical (`cmp` front, side, top) to `work/look-pass/a/classic-before/feature-caster/`;
+  `bun test src/render-kit` 840 pass, 1 fail (`map-environment.test.ts` reads `work/scripts/decompiled/...swamp.mis`,
+  absent in this worktree; not this change); `horizon-layer.test.ts` 8/8, clouds tests 29/29; `tsc --noEmit` 0
+  errors; ESLint clean on the 13 edited files; doc-links `PASS doc-links check: 9366 citations in 2026 files, 590 Covers
+entries, 0 broken`.
+- **Frame cost** (`perf-ultra.txt`, Ultra variant, 300 frames, Inspector): the scene pass, where the layer runs, p50
+  0.415 -> 0.384 (world_1), 0.590 -> 0.587, 0.499 -> 0.503, 0.441 -> 0.443, 0.429 -> 0.436, 0.519 -> 0.512
+  (metalworld_2, the heaviest), 0.360 -> 0.345 ms: no measurable cost. Whole-frame p50 on metalworld_2 3.160 -> 2.887
+  ms (the before boot had spikes).
+- **Frames viewed:** `before-sky.jpg`, `it1-sky.jpg`, `sw1-sky.jpg`, `ice1-sky.jpg`, `after-sky.jpg`, `sheet-i.jpg`
+  (Classic | low | medium | ultra, sky pose, seven maps, and before/after for world_5, swamp, iceland), `sheet-i-bot.jpg`
+  (bot pose, five levels), iceland and swamp crops. Seen: world_5's amber horizon band is back; swamp's grey-blue night
+  box with dark clouds at every level; iceland's pink sky and mountains at every level; world_4 and world_5 low and
+  medium clouds now as sparse as ultra.
+- **Left:** (1) one `after/` boot showed a dark wedge on iceland's snow at ultra only (`sheet-i-bot.jpg`), a cloud
+  shadow in the fog volume at that boot's cloud phase; not reproduced in `wedge/` (ultra, ultra without cloud shadows,
+  ultra without the layer). (2) The classic variant draws the held projectile on world_5 even with the levers passed
+  globally (harness: the levers should apply before the scene's first frames). (3) swamp terrain hue (above). (4) world_5
+  and iceland low sky slightly over 10 at some levels (extra region, not the target band). (5) The atmosphere still draws
+  on world_3 and world_4 (no `classicSkyBox`); their sky band is within 6.3.
+
+### Part J (2026-12-01, Claude Opus)
+
+Indirect boost, canopy transmission, effect opacity audit. Frames and measures under `work/look-pass/j/` (real GPU
+`nvidia/ampere`, `high=false`, muted, 1280x720, `--poses bot,sky --no-triggers`; levers `levers-measure.json`: sink
+fx off, clouds frozen, `rebake.blendMs`/`debounceMs`/`maxWaitMs` 0, `frameBudgetMs` 8, `maxLatencyMs` 500 and the
+lightning flash gains 0; measure `j/tools/regions.py`, region luma (Rec. 709 of the sRGB bytes) against the same boot's
+Classic variant; liquids with Part H's `g/tools/liquid.py`).
+
+- **Harness finding (affects Parts G and H numbers too):** `modern.ts` shoots a variant 20 frames after setting it,
+  before a lighting rebake (debounce 150 ms, up to 2 s, blend 600 ms) ends, so a variant that moves a GI lever or the
+  level can show the previous lighting. The perf frames run after the shot, so `j/tools/variants.py` runs each variant
+  twice (`<name>-w` warms, `<name>` is measured). Four replicate captures of one variant then agree within 1.4 luma on
+  the terrain (`j/rep/`). The sink camera also lands elsewhere now and then (world_5 `high` in `after/`, world_4
+  `ultra-s8u4` in `sweep4/`): those frames are discarded, not measured. Not changed: the harness is the oracle.
+- **Changes per file:**
+  - `stack/features/indirect-boost.ts` (new): `skyIndirectBoost`, `sunIndirectBoost` (lever x map value),
+    `skyIndirectLevel` (the sky ambient's level), `probeSunRadianceInto` (the sun the probe rays gather),
+    `flatSunBounceInto` (the open-ground first bounce `a E (1 - n.y) / 2` where no probe gathers). Pure.
+  - `stack/features/probe-gi-params.ts`: `gi.skyBoost`, `gi.sunBoost` levers (1, 0 to 8, `rebake`).
+  - `stack/features/probe-gi.ts`: the bake's `sunRadiance` through `probeSunRadianceInto` (sun boost).
+  - `stack/features/ambient.ts`: `skyLevel` through `skyIndirectLevel` (sky boost; feeds the sky ambient uniform and
+    the probes' sky), the `intensity` uniform written once the probes exist, a sky-boost write updates it live; the
+    flat-ground sun bounce uniform (`onFrameUpdate`, written in place, no allocation) added to the sky ambient where the
+    probes do not replace it.
+  - `stack/modern-look.ts` (GI fields only): `MapLook.giSkyBoost`, `giSunBoost` (default 1), resolved into
+    `activeLook`; rows world_4 3/3, iceland 3/2, swamp 2.5/1.
+  - Tests: `features/indirect-boost.test.ts` (6): levers default 1 and rebake; each boost is its own; the sky boost
+    scales the sky level and the sun boost does not; the sun boost scales the probes' sun and leaves the light object
+    unchanged; the flat bounce's value, its boost and zero below the horizon; the boosted rows reach `activeLook` and
+    leave `sunGain`, `sunSaturation`, `exposureBias`, `zenithShade`, `cloudLight`, `ambient` as the row has them.
+    Mutations run: the map value dropped from `sunIndirectBoost` fails 3; `activeLook.giSkyBoost` dropped from
+    `resolve` fails 1.
+  - Docs: `global-illumination.md` "Indirect boost (T-517 Part J)", parameter rows, Covers (`indirect-boost.ts`);
+    `reference-frame.md` (the rows' GI fields); `architecture/levers.md` (`gi.skyBoost`, `gi.sunBoost`).
+- **Causes found:**
+  - world_4: the shaded rock is 33 to 41 dark, but the lit sand is 38 dark too and the bot 38: the frame's level, not
+    GI. Lit:shaded luma is 4.7 (ultra) to 6.4 (medium) against Classic's 2.8: GI too weak for the sun. A sweep with
+    `look.exposureBias` (`j/sweep6/`) separates the two: +0.8 stops alone brings the lit sand to +0.4; with it a 3x sky
+    and 3x sun boost give the shaded rock -3.3 and lit +7.5, ratio 3.07 (kept a little above Classic's 2.78 so the
+    Modern shadows stay readable, not flatter than the original). Matching the shade without the exposure would need
+    8x and 6x, a GI boost compensating exposure, and would overshoot once exposure is fixed. So: 3/3, and the exposure
+    is left to the grade/exposure owner (see "Needs").
+  - iceland: snow 15 and bot 18 dark at every level, ice bed 34 to 38: the sky ambient. The bed stays 24 to 31 dark
+    at any boost that keeps the snow within 10 (`sweep3`: 6x gives the bed -16 and the snow +12). The rest of the bed
+    gap is mostly red (R 158 against 195): the scene's blue cast, which the snow shows too (+15 blue against Classic's
+    neutral snow, equal with the boost divided out), so it is not the boost (sun colour or grade, `HYPOTHESIS`).
+  - swamp: mud 21 dark at every level: the sky ambient; 2.5x gives -1.5 at every level. The sun boost does nothing
+    useful on the moonlit map (1).
+  - Low and medium had no sun term in the indirect light at all; the flat bounce gives them the probes' open-ground
+    bounce (default +1 to +3 luma on world_4's shade, 0 on the open maps' terrain).
+- **Canopy transmission: no change needed.** Cut-outs (alpha-tested, transparent or no depth write: foliage) are
+  left out of the static BVH by default (`bake-geometry.ts` `isCutout`, `bake.cutouts` `exclude`, ADR 0027 Decision 4),
+  so neither the probe rays, the sky visibility nor the static sun shadow are blocked by leaves: transmission is
+  already 1 and untinted. swamp's tree at low..ultra (`j/swamp-sky.jpg`) shows no dark patch on the tree or the
+  ground under it (Part F fixed it in the pre-pass normals). Tinting by leaf albedo would need cut-outs in the BVH
+  with an any-hit transmission (a `bake.cutouts` value carrying the leaf albedo as a filter): not done, nothing to fix.
+- **Numbers** (region luma minus Classic; before `j/before/`, the tree at HEAD, after `j/after/`; target 10):
+
+  | Map, region     | before low / med / high / ultra | after low / med / high / ultra            | in-boot pre (med / ultra) |
+  | --------------- | ------------------------------- | ----------------------------------------- | ------------------------- |
+  | world_4 shade   | -38.8 / -41.2 / -33.9 / -32.0   | -26.6 / -29.1 / -22.3 / -22.0             | -40.2 / -32.8             |
+  | world_4 lit     | -39.8 / -39.3 / -37.9 / -38.2   | -30.2 / -29.7 / -26.4 / -27.4             | -39.9 / -38.3             |
+  | world_4 terrain | -36.4 / -36.8 / -34.6 / -35.5   | -29.0 / -28.9 / -27.7 / -27.8             | -37.0 / -34.5             |
+  | world_4 bot     | -37.2 / -37.8 / -38.1 / -36.2   | -26.9 / -26.8 / -25.5 / -25.2             | -39.0 / -36.4             |
+  | iceland snow    | -14.5 / -15.1 / -14.3 / -15.8   | +2.6 (`icelow/`) / -2.3 / -5.9 / -1.4     | -15.1 / -14.9             |
+  | iceland bot     | -20.3 / -16.0 / -22.6 / -17.7   | +7.5 (`icelow/`) / +8.1 / -1.0 / -0.9     | -18.2 / -22.7             |
+  | iceland ice bed | -34.2 / -35.7 / -36.7 / -38.0   | -24.3 (`icelow/`) / -23.5 / -27.3 / -31.4 | -34.7 / -38.0             |
+  | swamp mud       | -21.1 / -21.3 / -21.5 / -21.5   | -0.6 / -1.3 / -2.2 / -1.6                 | -34.4 / -21.5             |
+  | swamp bot       | +1.1 / -0.7 / +1.8 / +2.0       | +17.4 / +17.6 / +14.1 / +13.1             | -6.9 / +3.5               |
+
+  iceland Part H liquid box (per-channel max difference, `j/after-liquids.txt`): low 30.9 (`icelow/`), medium 29.0,
+  high 33.6, ultra 36.9 (Part H: 41.5 / 41.6 to 42.8 / 42.4 to 43.7 / 44.1; in-boot pre 41.2 / 44.1). swamp water box
+  4.7 / 13.8 / 6.1 / 4.7 (Part H 6.3 / 15.2 to 16.7 / 7.9 to 8.7 / 6.6). iceland `low` in `after/` read -22.6 on the
+  snow: a transient on the first level switch after Classic (`icelow/`, four warmed captures, reads +2.6 and -1.3).
+  swamp's bot is 13 to 18 brighter than Classic's near-silhouette bot; the four levels agree within 4.5.
+
+- **Other maps, no regression** (after minus before, medium / ultra): world_1 bot +7.4 / +0.1, terrain +0.3 / +0.2;
+  world_3 bot +0.5 / -1.6, terrain +0.2 / +0.5; world_5 bot -0.4 / +5.0, terrain +1.4 / -0.5; metalworld_2 bot +7.3 /
+  -4.2, terrain +5.4 / -0.9, shade +15.1 / +15.6 (toward Classic, 111.5; the `before` run had no warm-ups). Level
+  agreement (bot and terrain, low..ultra, after): every map within 10 except metalworld_2's bot (129.9 to 144.4, 14.5;
+  13 before, `before-regions.txt`) and world_5 `high` (moved camera, discarded). world_4's, world_1's, world_5's and
+  metalworld_2's whole-frame gaps against Classic (-25 to -45, +22 to +27) are the frame's level, not GI.
+- **Effect opacity audit** (frames `g/final-fx/`, `g/final-fx-sheet.jpg`, `g/final-fx-expl.jpg`, `g/shots-sheet.jpg`,
+  `j/smoke-ice.jpg`; no table value changed):
+
+  | Class (blend)                                                                         | Classic vs Modern medium/ultra                                                 | Verdict                                                                                                                                                                                                                                                                                    |
+  | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+  | Held projectile trail (additive)                                                      | white core, soft edge in both; Modern without Classic's lavender rim           | checked, matches (Part G)                                                                                                                                                                                                                                                                  |
+  | Explosion fire (additive)                                                             | white core, orange-yellow edge, compact in real shots                          | checked, matches (Part G)                                                                                                                                                                                                                                                                  |
+  | Explosion smoke (inverse alpha, lit)                                                  | white-grey puff in shots; sink phases differ                                   | checked, no visible gap                                                                                                                                                                                                                                                                    |
+  | Embers (GPU extra, fire only)                                                         | none on smoke, mist, bubbles                                                   | checked (Part C, oracle 3)                                                                                                                                                                                                                                                                 |
+  | Weapon debris trails (`WeaponDebrisTrail1/2`, inverse alpha, colour 0.1 at alpha 0.7) | Modern trail cores 4 to 9 luma, wide, full height; Classic 63 to 80, thin arcs | **open**: the frames catch different debris at different ages (Classic in flight, Modern landed with whole trails), so the gap is not shown to be opacity. Next step: one boot, `sink.explosionPhase` fixed, `classic` and `ultra` variants of `particleQuality` only, crop the same trail |
+  | world_5 projectile sparkle trails (additive)                                          | dotted trail in shots                                                          | checked, matches                                                                                                                                                                                                                                                                           |
+  | Snow (iceland), mist, bubbles                                                         | flakes same size and density; swamp bubbles the original sprites               | checked (Part C, oracle 3)                                                                                                                                                                                                                                                                 |
+  | Lightning flashes                                                                     | not compared (zeroed for measuring)                                            | not checked                                                                                                                                                                                                                                                                                |
+  | Signs, decals, foliage cut-outs                                                       | sign glow fixed in Part F; cut-outs opaque in both                             | checked                                                                                                                                                                                                                                                                                    |
+  | Player water contact                                                                  | lever `particles.playerSpray`, off                                             | not touched (brief)                                                                                                                                                                                                                                                                        |
+
+- **Checks:** every capture `PASS modern summary` with 0 console and 0 WebGPU errors (`after-*.log`, sweeps), except
+  one WebGPU `Invalid TextureView "colorAttachment_0"` on world_3 `high` in `before-b.log` (before any edit; not
+  reproduced in `after-b.log`); all-classic `feature:caster` (`j/classic-caster/`, 1280x720) `PASS 3/3` and
+  byte-identical (`cmp` front, side, top) to `work/look-pass/a/classic-before/feature-caster/`; `bun test
+src/render-kit` 872 pass, 0 fail; `tsc --noEmit` (apps/game) 0 errors; ESLint on the six edited files 0 issues;
+  doc-links `PASS doc-links check: 9354 citations in 2026 files, 590 Covers entries, 0 broken`. Only comment wrapping
+  and an import sort changed after the frame runs.
+- **GPU time** (`j/perf.txt`, perf of the measured variant; scene pass p50 is where the new term runs): ultra scene
+  pass before / after: world_1 0.390 / 0.387, world_3 0.562 / 0.554, world_4 0.500 / 0.516, world_5 0.451 / 0.454,
+  swamp 0.435 / 0.434, metalworld_2 0.535 / 0.536, iceland 0.361 / 0.358 ms. Frame p50 on the heaviest map at ultra
+  (metalworld_2) 2.897 / 2.957 ms; frame means in `before/` carry rebake spikes (no warm-ups), so they are not compared.
+- **Frames viewed:** `j/sheet-j.jpg` (Classic | medium | ultra after, bot view, seven maps), `j/sheet-j-before-after.jpg`
+  (world_4, iceland, swamp: Classic | before medium | after medium | before ultra | after ultra), `j/before-sheet.jpg`,
+  `j/boxes.jpg` (the regions), `j/w4-s.jpg`, `j/w4-u.jpg`, `j/sw-m.jpg`, `j/chk1.jpg`, `j/swamp-sky.jpg`,
+  `j/smoke-ice.jpg`. world_4's shaded walls are lifted but still darker than Classic's (the frame level); iceland's snow
+  and swamp's mud read as Classic's; the other four maps look unchanged.
+- **Probe bakes:** none cached under `work/`; the probes bake at load and a boost change (lever or map row, through
+  `GiLook` and `AmbientLook`) rebakes them.
+- **Left:** (1) world_4's exposure: +0.75 stops (`exposureBias` 0.05 to 0.8) would bring its lit sand, terrain and bot
+  within 10 and, with this part's boost, the shaded rock within 4; not a GI field, so not changed. (2) iceland's blue
+  cast on snow and bed (+15 blue). (3) The debris-trail comparison at a matched phase. (4) metalworld_2's bot level
+  spread (14.5, was 13). (5) Worktree links (not in git): `packages/*/dist`, `work/{converted,assets,sim,scripts,t-183}`,
+  `apps/game/public/assets`; `packages/*/dist` added to the shared `.git/info/exclude`.

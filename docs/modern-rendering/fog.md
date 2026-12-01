@@ -250,6 +250,9 @@ plan above, this section is the record.
   that clear colour takes the same `c x T + L` of its ray as the bans above it and the far ground beside it. With
   Clouds above `classic`, `@pmndrs/sky`'s ground half (73, 27, 0) drew under the horizon instead; marked `sky`, it takes
   the same fog. Measured: `work/gaps/before` against `work/gaps/after`.
+- **Horizon layer (T-517 Part I).** The far layer that paints the original's horizon gradient: see "The horizon
+  layer" below. While the layers draw, the Classic bans are hidden (`classic-only`) and the layer draws their profile
+  inside the sky's and the fog's own nodes.
 - **Liquid surfaces (T-517 Part H).** A water material carrying a Modern liquid hook is marked `own-haze`: it fogs
   itself with the original's haze (`world-fog.ts` `liquidHazeAndFog`, never held at 0) and the layer node returns its
   colour unchanged, at every evaluator ([`water.md`](water.md#the-liquid-surface-keeps-the-originals-haze-t-517-part-h)).
@@ -270,6 +273,54 @@ plan above, this section is the record.
 - **Not built (T-455 scope):** lightning in the fog, storm breathing and rain gain (T-465, weather), the water's
   removal of the refracted segment's fog (no Modern water yet, T-461), the wobble, a blend across the surface.
 
+### The horizon layer (T-517 Part I)
+
+The Modern fog has three jobs, as the owner's reference (Blizzard's WoW: Forever interview, Digital Foundry, November 2026) splits them: a faint far layer standing in for the zone's sky (the layer list's distance layer and the sky's
+`skyAffect` share), a second far layer that paints the stylised horizon gradient of the original look, and the near
+gameplay fog where the volume and its shafts live. The second one is this layer.
+
+**What the original does.** Its horizon is the fog bans (`Sky::render` `sky.cc:682-740`, `sky.ts`): the mission's
+`fogColor` (`mRealFogColor`, `sky.cc:174`), whole at and below the lower ban, fading linearly to `alphaLower` at the
+upper ban and to `alphaUpper` at the box's top, blended over the painted box and its cloud layers (which are clipped
+below the lower ban, `cloudKeep`). The heights come from the mission's `visibleDistance` (the box's size) and its fog
+volumes with the camera's height (`sky-state.ts` `skyBansInto`): above every volume the band is 0 to 60 box units
+(about 10 degrees on a 500 m map); inside a volume it climbs and can cover the whole sky (iceland and world_1 at the
+sink stand in their 0 to 71 m volume). Geometry is fogged by the linear ramp from `fogDistance` to `visibleDistance`.
+
+**What Modern did before.** The bans were marked `sky` and took the layer fog; at the horizon the sky took all of the
+Modern fog's in-scatter. Both then went through the Modern grade and curve, so the band no longer displayed as the
+original's colour (world_5's amber band read maroon: low-sky hue 13 degrees from Classic with the layer off,
+`work/look-pass/i/sw1/`).
+
+**The layer** (`horizon-layer.ts`): per fragment, the bans' alpha at the ray's height on the box's side
+(`h = d.y x half / max( |d.x|, |d.z| )`, the profile `clouds-math.ts` `banFog` reads), times `fog.horizonStrength`, mixes
+the colour toward `fogColor x tint` as Classic displays it: through the mounted grade's inverse table and the curve's
+exact inverse (`classicSurfaceThroughOutput`, as the liquid surfaces; the colour itself when no Modern grade is
+mounted). `tint` is the sky-to-fog tint of a lever-moved sun (1 at the mission's). Where it applies:
+
+- **Sky** (`sky`, `sky-backdrop`: the painted box, the atmosphere, the backdrop): after the Modern fog, weight as above.
+- **Clouds** (`clouds-dome.ts`, every level, the sky cube's layer too): the cloud's colour takes the layer and its alpha
+  falls by the same weight, so a cloud in the band fades out as the original's clipped layers do and the painted box
+  (iceland's mountains) shows through it instead of a wall of cloud.
+- **Geometry**: the weight times the original's linear fog factor between the mission's fog distance and visible
+  distance (`horizonFarShare`, as the `fog` levers move them), so the near gameplay fog stays Modern and a far ground
+  point meets the sky just above it in one colour. On geometry the colour is first scaled, hue kept, so its peak stays
+  under the curve's linear range (`LINEAR_RANGE`, the linear value of Neutral's start of compression): a far point can
+  lie under a translucent surface, which blends before the curve, and the inverse of a saturated display colour in the
+  curve's shoulder (world_3's (0, 0.5, 1): blue 1 inverts to about 4.4) outweighed its 0.4-opacity sea. Additive and
+  multiplicative blends take no layer.
+- **Not**: `own-haze` liquids (they keep the original's own haze, Part H) and Classic (the layer node is the Modern
+  fog's; the Classic sky draws its own bans).
+
+The same node draws it at every evaluator (closed form at Low, march at Medium, volume at High and Ultra), so it is
+identical at every level. Cost: a few ALU ops and, where the weight is above 1/1024, one 3D tap of the inverse grade;
+no pass, no texture, no per-frame allocation (the uniforms are written on a change: the bans from `sky.ts` and
+`clouds.ts`, the ramp from `world-fog-modern.ts`). Measured at Ultra (`work/look-pass/i/perf-ultra.txt`): the scene
+pass p50 moved by -0.03 to +0.01 ms on the seven sinks.
+
+Sky band hue against the clean Classic frame (`work/look-pass/i/after-hues.txt`, `before-cross.txt`): see the T-517
+attempt log, Part I.
+
 ### Levers (the `fog` group, `sky-look.ts`)
 
 | Lever                               | Default | Drives                                                                        |
@@ -282,6 +333,8 @@ plan above, this section is the record.
 | `fog.horizonBlend`                  | 0.2     | the ray height over which the sky eases to `skyAffect`                        |
 | `fog.marchSteps`                    | 12      | the march's steps                                                             |
 | `fog.modernUnderwater`              | off     | the Modern underwater medium in place of the original's filter (T-517 Part H) |
+| `fog.horizonStrength`               | 1       | the horizon layer's weight (1 = the original's bans whole; T-517 Part I)      |
+| `fog.horizonFalloff`                | 1       | the horizon band's stretch above the lower ban (1 = the original's)           |
 | `fog.underwaterDensityScale`        | 1       | the underwater medium's density                                               |
 
 `fog.colour`, `fog.distanceScale` and `fog.visibleScale` move both models: the distance layer is reseeded from them.
@@ -502,6 +555,7 @@ Beyond the shared oracles in [`frame.md`](frame.md):
 - `apps/game/src/render-kit/stack/world-fog-layers.ts` the layer model, the seed, the evaluators on numbers, the levels
 - `apps/game/src/render-kit/stack/world-fog-layers-node.ts` the layer uniforms and the scene fog node
 - `apps/game/src/render-kit/stack/world-fog-modern.ts` the Modern half of the fog model
+- `apps/game/src/render-kit/stack/horizon-layer.ts` the horizon layer: the original's bans and fog ramp over the Modern sky, clouds and far fog (T-517 Part I)
 - `apps/game/src/render-kit/stack/features/fog.ts` drawing Classic's fog or the layers per level
 - `apps/game/src/render-kit/world/underwater-filter.ts` the underwater medium in place of the water filter
 - `apps/game/src/scenes/match/validation/features/fog.ts` the fog feature scene and its frame check

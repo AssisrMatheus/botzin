@@ -193,7 +193,17 @@ tunable (the whole Modern vertex displacement; at 1 the mission trains' crest is
 rebuilding the level at the next frame
 ([`modern-rendering/water.md`](../modern-rendering/water.md#foam-behind-a-lever-t-517-part-h)). The group `fog`
 (`stack/sky-look.ts`) gains `fog.modernUnderwater` (off): the Modern underwater medium in place of the original's
-filter ([`modern-rendering/fog.md`](../modern-rendering/fog.md#underwater)).
+filter ([`modern-rendering/fog.md`](../modern-rendering/fog.md#underwater)). T-517 Part I adds `fog.horizonStrength`
+(1, 0 to 1) and `fog.horizonFalloff` (1, 0.25 to 4): the horizon layer's weight over the Modern sky, clouds and far fog,
+and the stretch of its band above the lower ban, 1 being the original's fog bans
+([`modern-rendering/fog.md`](../modern-rendering/fog.md#the-horizon-layer-t-517-part-i)).
+
+The group `gi` (T-464, bound with `graphics`; `features/probe-gi-params.ts`) gains two indirect boosts (T-517 Part J):
+`gi.skyBoost` (1) scales the sky's contribution to the indirect light only (the sky ambient at every Modern level and the
+sky the probe rays see) and `gi.sunBoost` (1) the sun's (the sun the probes gather at their hits and the flat-ground
+sun bounce where no probe gathers). Each multiplies the map's `MAP_LOOKS` value (`giSkyBoost`, `giSunBoost`); neither
+touches the direct sun, the drawn sky, the clouds or bloom. A write rebakes the probes
+([`modern-rendering/global-illumination.md`](../modern-rendering/global-illumination.md#indirect-boost-t-517-part-j)).
 
 ## Simulation debug commands (T-183)
 

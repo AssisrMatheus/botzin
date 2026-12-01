@@ -42,6 +42,11 @@ import {
   Vector4
 } from 'three/webgpu';
 
+import {
+  applyHorizonLayer,
+  horizonFarShareNode,
+  horizonWeight
+} from './horizon-layer.ts';
 import { activeLook } from './modern-look.ts';
 import {
   type FogLayer,
@@ -510,7 +515,30 @@ export const layerFogNode = (
       smoothstep(0, max(fog.horizonBlend, 1e-3), d.y)
     );
 
-    return vec4(sky ? mix(colour, fogged, skyWeight) : fogged, output.a);
+    // T-517 Part I: the horizon layer, the original's fog bans (the mission's colour as Classic displays it, whole at
+    // and below the lower ban and fading up the box), over the sky and over geometry by the original's linear fog ramp
+    // (fog distance to visible distance), so the near gameplay fog stays Modern. Additive and multiplicative blends add no colour of their own: no layer.
+    // spec: docs/modern-rendering/fog.md#the-horizon-layer-t-517-part-i
+    const skyColour = sky ? mix(colour, fogged, skyWeight) : fogged;
+    const lightOnly =
+      material.blending === AdditiveBlending ||
+      material.blending === MultiplyBlending;
+
+    if (lightOnly) return vec4(skyColour, output.a);
+
+    const horizon = horizonWeight(d).mul(
+      sky ? float(1) : horizonFarShareNode(distance)
+    );
+    // A premultiplied surface's layer colour is weighted by its coverage, as its in-scatter is.
+    const layered = premultiplied
+      ? applyHorizonLayer(
+          skyColour.div(max(output.a, 1e-4)),
+          horizon,
+          !sky
+        ).mul(output.a)
+      : applyHorizonLayer(skyColour, horizon, !sky);
+
+    return vec4(layered, output.a);
   })();
 
   LAYER_FOG_NODES.add(node);

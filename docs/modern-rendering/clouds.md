@@ -135,7 +135,8 @@ levers carry the look values; the mission carries the facts (wind, fog colour, `
 state gives the sun (absent by default: the mission's own). The light's colours are **anchored to the mission**: the
 sky model supplies only ratios, so at the mission's sun the clouds take the mission's `Sun.color` and `Sun.ambient`
 ([`time-of-day-weather.md`](time-of-day-weather.md), sections 2.1 and 2.3). The map's coverage is a look value of the description:
-overcast on the rain and storm maps (iceland, swamp, deadcolony), what the designer sets elsewhere, and overridable by
+overcast on deadcolony, the default 0.5 elsewhere (iceland and swamp since T-517 Part I: their painted skies are patchy,
+"One coverage at every level"), and overridable by
 the `weather.coverage` lever ([`time-of-day-weather.md`](time-of-day-weather.md), "4.1 Which maps have what" and section 3.3).
 
 ```ts
@@ -1008,6 +1009,10 @@ Torque height each frame (a pure function; no sky file changes) and writes four 
 lands, its sky term replaces `banFog` with the fog model's sky evaluation (`fog.md`, "Sky"); `skyAffect` keeps its
 meaning.
 
+**T-517 Part I.** The dome now draws the fog's horizon layer in place of its own `banFog` mix: the same profile, in the
+mission's colour as Classic displays it, and the cloud's alpha falls by the layer's weight too, as the original clips its
+cloud layers below the lower ban ([`fog.md`](fog.md#the-horizon-layer-t-517-part-i)). `clouds.skyAffect` still scales it.
+
 A second fade keeps the layer from aliasing at grazing angles: `alpha x smoothstep( 0, 0.03, d.y )`, the
 `horizonFade` of `SkyMesh` (`three-skymesh-src`).
 
@@ -1875,6 +1880,29 @@ mounted its colour goes through the same inverse grade and curve as the liquid s
 [`water.md`](water.md#surface-colour-through-the-modern-output-t-517-part-g)), so it displays as Classic shows it. The
 atmosphere's blue read as another place on those maps (sky hue 71 to 150 degrees from the clean Classic frame,
 `work/look-pass/validate/`); with the box, world_1's sky band is within 1.4 degrees (`work/look-pass/g/final-hues.txt`).
+
+### The clouds take the look's sun (T-517 Part I)
+
+The clouds were lit by the mission's raw `Sun.color` while the ground took the Modern look's (`scene-lighting.ts`
+`applySunColour`: `saturatedInto( mission, activeLook.sunSaturation, sunGain )`). Swamp's moon (0.45, 0.4, 1) then lit
+its clouds violet over a ground lit by the look's greyed sun (`sunSaturation` 0.4). `clouds.ts` `writeLight` now anchors
+the look's saturation of the mission colour (gain 1: the clouds keep `cloudLight`), rewritten when `activeLook.version`
+moves.
+
+### One coverage at every level (T-517 Part I)
+
+Low and Medium read the cloud map's cover (`smoothstep( 0.05, 0.6, R )`) as density directly; High and Ultra erode it
+with the slab's 3D base noise (`clouds-volume.ts` `slabDensity`: Schneider's remap of `base x profile` from
+`1 - cover`, then the detail erosion). The base noise is narrow (5 % to 95 % between 0.71 and 0.84 over the 64^3 bake,
+read with a numpy port of `NOISE3`, `work/look-pass/i/tools/slabnoise.py`), so the slab is close to a threshold on the
+cover: nothing under 0.33, about half Low's column at full cover. Low read overcast where Ultra showed blue gaps
+(iceland, world_4: Part F's "levels disagree"). Low and Medium now scale their density by the slab's expected column
+over Low's, `slabShare( cover )` (`clouds-math.ts`; 0, 0.08, 0.18, 0.27, 0.41, 0.53 at covers 0.3 to 1, the same within
+0.03 at every column height, `slabshare.py`; Medium over its own profile's 0.8 share, its sun march too). Neither model
+is replaced. The map coverages of iceland (0.75) and swamp (0.8) are back to the default 0.5: their missions' painted
+skies are patchy (iceland's pink sky and mountains, swamp's night box with its clouds), and overcast hid them (sky hue
+from the clean Classic frame 23 to 58 degrees before, within 2 at 0.5, `work/look-pass/i/ice1/`, `sw5/`). Swamp shows
+its painted night box (`classicSkyBox`, as world_1, world_5, iceland and metalworld_2).
 
 ## Covers
 

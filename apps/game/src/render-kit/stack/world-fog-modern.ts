@@ -5,6 +5,7 @@
 // spec: docs/modern-rendering/fog.md#the-modern-fog-as-built
 import type { FogSky } from './world-fog.ts';
 
+import { setHorizonRamp } from './horizon-layer.ts';
 import { activeLook } from './modern-look.ts';
 import { createLayerFogUniforms } from './world-fog-layers-node.ts';
 import {
@@ -64,6 +65,8 @@ export const createModernFog = (sky: FogSky) => {
     uniforms.skyAffect.value = look.skyAffect;
     uniforms.horizonBlend.value = tuning.horizonBlend;
     uniforms.setMarchSteps(tuning.marchSteps);
+    // T-517 Part I: the horizon layer's geometry share follows the original's fog ramp as the levers move it.
+    setHorizonRamp(mission.distance, mission.visibleDistance);
     lookVersion = activeLook.version;
   };
   /** The `activeLook.version` the layers were seeded from (T-467). */

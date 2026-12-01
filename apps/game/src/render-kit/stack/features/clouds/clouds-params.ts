@@ -94,9 +94,11 @@ export const cloudsNeedRebuild = (previous: CloudsParams, next: CloudsParams) =>
  */
 // spec: docs/modern-rendering/clouds.md#1-the-cloud-description
 export const MAP_COVERAGE: Readonly<Record<string, number>> = {
-  deadcolony: 0.8,
-  iceland: 0.75,
-  swamp: 0.8
+  // T-517 Part I: iceland (0.75) and swamp (0.8) take the default 0.5 now. Overcast hid the missions' painted skies,
+  // which show a patchy sky (iceland's pink sky and mountains, swamp's night box with its clouds): sky hue against the
+  // clean Classic frame went from 52 to 58 degrees (iceland, low sky) and 23 to 29 (swamp) to within 2 at 0.5 at every
+  // level (`work/look-pass/i/ice1/`, `work/look-pass/i/sw5/`).
+  deadcolony: 0.8
 };
 
 /** A map's coverage: its entry, else the `clouds.coverage` default. */

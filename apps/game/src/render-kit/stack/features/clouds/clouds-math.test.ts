@@ -21,6 +21,7 @@ import {
   rayPlane,
   rayShell,
   shadowOffset,
+  slabShare,
   sunOpticalDepth,
   sunScatter,
   tilingNoise,
@@ -260,5 +261,26 @@ describe('the High map and the Ultra order (clouds.md High, Ultra)', () => {
     expect([...seen].toSorted((a, b) => a - b)).toEqual(
       Array.from({ length: 16 }, (_, i) => i)
     );
+  });
+});
+
+// spec: docs/modern-rendering/clouds.md#one-coverage-at-every-level-t-517-part-i
+describe('the slab share Low and Medium take (T-517 Part I)', () => {
+  test("follows the slab's expected column over Low's within 0.03", () => {
+    // `work/look-pass/i/tools/slabshare.py`: the slab's column over the 64^3 noise bake and its height profile, divided
+    // by Low's `cover x thickness`, at column heights 0.3, 0.6 and 0.9 (the same within 0.03).
+    const measured: readonly (readonly [number, number])[] = [
+      [0.3, 0.009],
+      [0.4, 0.078],
+      [0.5, 0.183],
+      [0.6, 0.272],
+      [0.8, 0.404],
+      [1, 0.507]
+    ];
+
+    for (const [cover, share] of measured) {
+      expect(Math.abs(slabShare(cover) - share)).toBeLessThan(0.03);
+    }
+    expect(slabShare(0.2)).toBe(0);
   });
 });

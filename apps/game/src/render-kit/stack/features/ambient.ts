@@ -76,6 +76,7 @@ import {
 } from './ambient-params.ts';
 import { collectBakeGeometry } from './bake-geometry.ts';
 import { type GridPlacement, gridSample } from './grid-sample.ts';
+import { flatSunBounceInto, skyIndirectLevel } from './indirect-boost.ts';
 import {
   createRebakeScheduler,
   DEFAULT_REBAKE_TUNING,
@@ -270,8 +271,17 @@ export const createAmbient = (context: AmbientContext) => {
    * also scales the interim hemisphere; the probes' sun bounce is not scaled by it.
    */
   // spec: docs/modern-rendering/reference-frame.md#look-calibration
-  const skyLevel = () => tuning.intensity * activeLook.ambient;
-  const intensity = uniform(skyLevel());
+  // T-517 Part J: times the sky's indirect boost (`gi.skyBoost` x the look's `giSkyBoost`); the drawn sky never reads it.
+  // spec: docs/modern-rendering/global-illumination.md#indirect-boost-t-517-part-j
+  const skyLevel = () =>
+    skyIndirectLevel(
+      tuning.intensity,
+      activeLook.ambient,
+      probes.tuning(),
+      activeLook
+    );
+  // Written once `probes` exists (`skyLevel` reads its `gi` levers), then on every look or lever change.
+  const intensity = uniform(0);
   // T-467: the anchor's hue mix and the ground bounce of the map's look (`MAP_LOOKS`), read each frame.
   const ambientHue = uniform(activeLook.ambientHue).onFrameUpdate(
     () => activeLook.ambientHue
@@ -319,6 +329,26 @@ export const createAmbient = (context: AmbientContext) => {
       };
     },
     sun: lighting.sun
+  });
+
+  intensity.value = skyLevel();
+  // T-517 Part J: the flat-ground sun bounce where no probe gathers (GI quality low and medium, and outside the probe
+  // grid), times the sun's indirect boost, so every level has the bounced sun the probes give. Written each frame from
+  // the sun light in place (no allocation); the direct sun is that light, only read here.
+  // spec: docs/modern-rendering/global-illumination.md#indirect-boost-t-517-part-j
+  const flatBounceValue = new Vector3();
+  const flatBounce = uniform(flatBounceValue).onFrameUpdate(() => {
+    const at = lighting.sun.position;
+    const length = Math.hypot(at.x, at.y, at.z);
+
+    return flatSunBounceInto(
+      flatBounceValue,
+      lighting.sun,
+      length > 0 ? at.y / length : 0,
+      tuning.groundAlbedo,
+      probes.tuning(),
+      activeLook
+    );
   });
   /** The last lighting seen, to turn a lever's change into an event (6 compares a frame, nothing allocated). */
   const seen = {
@@ -826,8 +856,10 @@ export const createAmbient = (context: AmbientContext) => {
         : (bounceNode.getGINode().sample(screenUV) as Node<'vec3'>).rgb
             .mul(Math.PI)
             .div(max(occlusion ?? float(1), float(1e-3)));
+    // T-517 Part J: the flat-ground sun bounce joins the sky ambient where the probes do not replace it.
+    const open = sky.add(flatBounce.mul(float(1).sub(normalWorld.y).mul(0.5)));
     const probed =
-      probe === undefined ? sky : mix(sky, probe.irradiance, probe.weight);
+      probe === undefined ? open : mix(open, probe.irradiance, probe.weight);
     // T-467: the map look's ground bounce on down-facing normals (an acid lake's green, the magma's orange under the
     // overhangs), irradiance, so the lighting model's albedo / pi takes it as it takes the sky's.
     const lit = probed.add(
@@ -1562,6 +1594,8 @@ export const createAmbient = (context: AmbientContext) => {
       );
 
       probes.setTuning(values);
+      // The sky boost also scales the sky ambient (live) besides the probes' sky (the rebake below).
+      if ('skyBoost' in values) intensity.value = skyLevel();
       if (effects.has('screen')) writeBounceTuning();
       if (effects.has('bounce')) refreshContributions();
       if (effects.has('bvh') && bvh?.shaded === true) {

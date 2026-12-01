@@ -803,6 +803,40 @@ pre-pass, `rg11b10ufloat-renderable` or the scene history it builds nothing and 
   faint near-field tint (the red block's lit face on the ground beside it); at 40 it is plain and slightly noisy
   (`work/t-464/frames/bounce-redblock-off-on-i40.png`: off, 10, 40).
 
+## Indirect boost (T-517 Part J)
+
+Two controls scale the sky's and the sun's contribution to the indirect light without touching their direct or drawn
+look, so shaded ground keeps its readability without a flat ambient and without a brighter sky (the method Blizzard
+describes for World of Warcraft's GI; Digital Foundry, November 2026). Each is a `gi` lever times the map's look value
+(`MAP_LOOKS` `giSkyBoost`, `giSunBoost`, beside `probeGain`; 1 by default), in `features/indirect-boost.ts`:
+
+- **Sky boost.** Scales the sky ambient's level (`ambient.intensity` times `look.ambient`, the T-467 Classic balance)
+  at every Modern level, and the sky coefficients the probe rays take on a miss (the bake's sky, through the same
+  level).
+- **Sun boost.** Scales the sun radiance the probe rays gather at their hits (the bake's `sunRadiance`, the bounced sun
+  only). Where no probe gathers (GI quality low and medium, outside the probe grid, before the load bake shows) the
+  ambient adds the flat-ground first bounce the probes would give on open ground, `a E (1 - n.y) / 2` with `E` the sun
+  colour times its intensity times `max(toSun.y, 0)` and `a` the `ambient.groundAlbedo` (0.3), times the same boost.
+  It is unshadowed and ignores the surroundings, so in a canyon it gives less than the probes (world_4: the shaded
+  wall 31 luma at medium against 38 at ultra).
+
+Neither reaches the sun light the materials take directly (`RealtimeLambertModel.direct` reads the light object, which
+the boost only reads), the sky the screen shows, the clouds or bloom. The per-frame cost is one `vec3` multiply-add
+in the ambient term (scene pass p50 at ultra within 0.02 ms on all seven sinks); a boost change rebakes the probes.
+
+**How the map values were chosen** (`work/look-pass/j/`; region luma, Rec. 709 of the sRGB bytes, at 1280x720 against
+the same boot's Classic variant; rule: the shaded and sun-lit terrain within 10 of Classic where its baked lighting
+defines them, with a lit-to-shaded luma ratio no flatter than Classic's):
+
+| Map     | Sky | Sun | Why                                                                                                                                                                                                                                  |
+| ------- | --- | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| world_4 | 3   | 3   | Lit:shaded 4.7 to 6.4 against Classic's 2.8. The lit sand is also 38 dark at boost 1, which is the frame's level, not GI: with exposure +0.75 the shaded rock is within 4 and the ratio 3.1. Without it the rock reads 22 to 29 dark |
+| iceland | 3   | 2   | Snow 15 and the bot 18 dark at every level; both within 5 after                                                                                                                                                                      |
+| swamp   | 2.5 | 1   | Mud 21 dark at every level; within 2 after (the moon gives no sun to bounce)                                                                                                                                                         |
+
+The boost does not reach the iceland bed under its shallow water (still 24 to 31 dark, Part H's liquid box 29 to 37,
+was 41 to 45) or the snow's blue cast (+15 in blue against Classic's neutral snow, the same with the boost divided out).
+
 ## Parameters
 
 | Parameter                  | Meaning                                                                   | Range           | Apply                                      |
@@ -825,6 +859,8 @@ pre-pass, `rg11b10ufloat-renderable` or the scene history it builds nothing and 
 | `gi.backfaceRatio`         | Share of back-face hits that marks a probe inside geometry                | 0.1 to 0.5      | geometry-only bake                         |
 | `gi.storage`               | `sh` (second-order spherical harmonics) or `octahedral` (with visibility) | enum            | `rebuild`                                  |
 | `gi.intensity`             | Scale of the probe irradiance (look value)                                | 0 to 2          | `live`                                     |
+| `gi.skyBoost`              | The sky's share of the indirect light only, times the map's `giSkyBoost`  | 0 to 8          | `rebake` (GiLook); the sky ambient `live`  |
+| `gi.sunBoost`              | The sun's share of the indirect light only, times the map's `giSunBoost`  | 0 to 8          | `rebake` (GiLook)                          |
 | `gi.slices`, `gi.steps`    | SSGI sampling (`probes+ssgi`)                                             | 1 to 4, 4 to 32 | `live`                                     |
 | `gi.radius`                | SSGI world radius, metres                                                 | 1 to 25         | `live`                                     |
 
@@ -945,4 +981,5 @@ Beyond the shared oracles in [`frame.md`](frame.md) and [`lighting-rebakes.md`](
 - `apps/game/src/render-kit/stack/features/probe-gi-params.ts` what a GI level asks of the probes and the `gi` levers
 - `apps/game/src/render-kit/stack/features/probe-gi-bakes.ts` the probe buffers, bake kernels and gather
 - `apps/game/src/render-kit/stack/features/probe-gi.ts` the probe GI controller
+- `apps/game/src/render-kit/stack/features/indirect-boost.ts` the indirect boost: the sky and sun boosts and the flat-ground sun bounce
 - `apps/game/src/scenes/match/validation/features/gi.ts` the probe GI feature scene and its frame check

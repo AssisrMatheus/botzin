@@ -19,6 +19,7 @@ import type * as ProbeBakesModule from './probe-gi-bakes.ts';
 import type { StaticBvh } from './static-bvh.ts';
 
 import { activeLook } from '../modern-look.ts';
+import { probeSunRadianceInto } from './indirect-boost.ts';
 import { type RebakeEntry, type RebakeScheduler } from './lighting-rebake.ts';
 import {
   DEFAULT_GI_TUNING,
@@ -107,9 +108,15 @@ export const createProbeGi = (context: ProbeGiContext) => {
     const toSun = values.toSun.value;
 
     toSun.copy(sun.position).normalize();
-    values.sunRadiance.value
-      .set(sun.color.r, sun.color.g, sun.color.b)
-      .multiplyScalar(sun.intensity * tuning.cloudTransmittance);
+    // T-517 Part J: the bounced sun only, times the sun's indirect boost (the light itself is only read).
+    // spec: docs/modern-rendering/global-illumination.md#indirect-boost-t-517-part-j
+    probeSunRadianceInto(
+      values.sunRadiance.value,
+      sun,
+      tuning.cloudTransmittance,
+      tuning,
+      activeLook
+    );
     values.rays.value = setup.rays;
     values.range.value = tuning.rayRange;
     values.sunBias.value = tuning.sunBias;

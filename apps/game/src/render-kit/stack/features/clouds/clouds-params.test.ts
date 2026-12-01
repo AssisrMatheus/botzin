@@ -63,7 +63,10 @@ describe('Ultra keeps a history only under a temporal anti-aliasing (raymarching
 describe('the clouds levers', () => {
   test('defaults validate and the coverage defaults to the map', () => {
     expect(cloudsLevers.defaults.coverage).toBe(-1);
-    expect(mapCoverage('swamp', 0.45)).toBe(0.8);
+    // T-517 Part I: swamp and iceland show their painted skies at the default coverage.
+    expect(mapCoverage('swamp', 0.45)).toBe(0.45);
+    expect(mapCoverage('iceland', 0.45)).toBe(0.45);
+    expect(mapCoverage('deadcolony', 0.45)).toBe(0.8);
     expect(mapCoverage('world_1', 0.45)).toBe(0.45);
     expect(mapCoverage(undefined, 0.45)).toBe(0.45);
   });

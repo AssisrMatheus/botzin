@@ -47,6 +47,11 @@ import {
 
 import { classicSurfaceThroughOutput } from './features/liquid-output.ts';
 import { LIQUID_COMPENSATION } from './features/output-transform.ts';
+import {
+  clearHorizonBans,
+  HORIZON_LAYER,
+  setHorizonBans
+} from './horizon-layer.ts';
 import { activeLook } from './modern-look.ts';
 import { skyCloudParams } from './sky-cloud-params.ts';
 import { cloudSpeed, windDirection } from './sky-cloud-rules.ts';
@@ -140,7 +145,7 @@ export const createSky = ({
   params,
   textureSize
 }: SkyOptions) => {
-  const { half, radius } = skyBox(params.visibleDistance);
+  const { half, radius, sphereHeight } = skyBox(params.visibleDistance);
   const [first] = faces;
   const boxData = skyFaces(half, textureSize, bottom !== undefined);
   const geometry = new BufferGeometry();
@@ -499,9 +504,14 @@ export const createSky = ({
   banMaterial.depthTest = false;
   banMaterial.depthWrite = false;
   banMaterial.fog = false;
-  // T-455: under the Modern fog the bans (box texel and fog colour) take the same horizon fog as the box, so the
-  // Classic fog colour never shows as a band against the layer fog.
-  markModernFog(banMaterial, 'sky');
+  // T-517 Part I: under the Modern fog the bans are hidden and the horizon layer draws their profile in the mission's
+  // colour as Classic displays it, inside the sky's and the fog's own nodes (`horizon-layer.ts`), so the band no longer
+  // goes through the Modern grade uncompensated (world_5's amber band read maroon) and every Modern sky (box,
+  // atmosphere, clouds) takes it alike. (T-455 had the bans take the layer fog as the box does.)
+  // spec: docs/modern-rendering/fog.md#the-horizon-layer-t-517-part-i
+  markModernFog(banMaterial, 'classic-only');
+  // The layer reads this colour object itself: the inspector's fog colour moves it with the bans'.
+  HORIZON_LAYER.colour.value = color.value;
   banMaterial.side = DoubleSide;
   banMaterial.toneMapped = false;
 
@@ -568,6 +578,9 @@ export const createSky = ({
   const setCameraHeight = (camera: { readonly y: number }) => {
     const state = skyBansInto(params, camera, bansScratch);
 
+    // The horizon layer's profile: the bans this camera height draws (written on a change only).
+    setHorizonBans(state, half, sphereHeight);
+
     syncBoxColour();
     encodedBlend.value = skyBansParams.encodedBlend ? 1 : 0;
     cloudEncoded.value = skyCloudParams.encodedBlend ? 1 : 0;
@@ -633,6 +646,7 @@ export const createSky = ({
       boxMaterial.dispose();
       banMaterial.dispose();
       backdropMaterial.dispose();
+      clearHorizonBans();
     },
     /**
      * Centres the sky on the camera (three.js coordinates, so the Torque height is `y`) and re-fogs for its height. With the

@@ -558,3 +558,34 @@ export const groundShadow = (
 
   return 1 + (transmittance - 1) * strength * fade;
 };
+
+/**
+ * The High and Ultra slab's expected column density over Low's, for a cloud map cover `c` (`smoothstep( 0.05, 0.6, R )`)
+ * (T-517 Part I): the slab erodes the cover by its 3D base noise (`clouds-volume.ts` `slabDensity`, Schneider's remap
+ * of `base x profile` from `1 - cover`, then the detail erosion), and its base noise is narrow (5 % to 95 % between
+ * 0.71 and 0.84 over the 64^3 bake), so the slab is close to a threshold on the cover: under cover 0.33 it draws no
+ * cloud, at full cover about half Low's column. Integrated over the bake's own noise and the slab's height profile
+ * (`work/look-pass/i/tools/slabshare.py`, numpy port of `NOISE3`): 0.00, 0.08, 0.18, 0.27, 0.41, 0.53 at covers 0.3,
+ * 0.4, 0.5, 0.6, 0.8, 1, the same within 0.03 for every column height. Low and Medium scale their density by it, so the
+ * two cloud models cover the sky alike at every level.
+ */
+// spec: docs/modern-rendering/clouds.md#one-coverage-at-every-level-t-517-part-i
+export const slabShare = (cover: number) =>
+  SLAB_SHARE_MAX *
+  Math.max(
+    0,
+    Math.min(1, (cover - SLAB_SHARE_START) / (1 - SLAB_SHARE_START))
+  ) **
+    SLAB_SHARE_POWER;
+
+/** {@link slabShare}: the cover under which the slab draws nothing. */
+export const SLAB_SHARE_START = 0.33;
+/** {@link slabShare}: the slab's column over Low's at full cover. */
+export const SLAB_SHARE_MAX = 0.53;
+/** {@link slabShare}: the curve between the two. */
+export const SLAB_SHARE_POWER = 0.8;
+/**
+ * Medium's height profile (`clouds-dome.ts` `marchColour`) integrates to about 0.8 of Low's `cover x thickness`
+ * column (0.74 to 0.83 over column heights 0.3 to 0.9), so Medium takes {@link slabShare} over it.
+ */
+export const MEDIUM_PROFILE_SHARE = 0.8;

@@ -143,9 +143,17 @@ export const giLevers = defineLevers(
       cite: "debug A/B: the probes' share of the ambient (1 = probes replace the sky ambient where they exist, 0 = the sky ambient alone, i.e. GI quality medium's term); live",
       number: [1, 0, 1, 0.05]
     },
+    skyBoost: {
+      cite: 'T-517 Part J: scales the sky\'s contribution to the indirect light only (the sky ambient at every Modern level and the sky the probe rays see), times the map\'s `giSkyBoost`; not the drawn sky, the direct sun or bloom (global-illumination.md "Indirect boost"); rebakes the probes',
+      number: [1, 0, 8, 0.05]
+    },
     sunBias: {
       cite: "the sun ray's origin off a probe ray's hit along its normal, metres (global-illumination.md Pitfalls, self-hits); rebakes",
       number: [0.05, 0.001, 1, 0.005]
+    },
+    sunBoost: {
+      cite: 'T-517 Part J: scales the sun\'s contribution to the indirect light only (the sun the probe rays gather at their hits), times the map\'s `giSunBoost`; not the direct sun, which the materials take from the light; no effect without probes (GI quality low and medium) (global-illumination.md "Indirect boost"); rebakes the probes',
+      number: [1, 0, 8, 0.05]
     },
     texturedAlbedo: {
       cite: "mean albedo assumed for a textured material's texture (the BVH albedo is material colour x this; a mean per texture from the content pipeline replaces it: `userData.giAlbedo`). T-464 HYPOTHESIS look value; rebuilds the BVH",
@@ -176,7 +184,9 @@ export type GiTuning = {
   normalBias: number;
   rayRange: number;
   share: number;
+  skyBoost: number;
   sunBias: number;
+  sunBoost: number;
   texturedAlbedo: number;
 };
 
@@ -198,7 +208,9 @@ export const DEFAULT_GI_TUNING: Readonly<GiTuning> = {
   normalBias: 0.3,
   rayRange: 192,
   share: 1,
+  skyBoost: 1,
   sunBias: 0.05,
+  sunBoost: 1,
   texturedAlbedo: 0.5
 };
 
@@ -227,6 +239,8 @@ export const GI_EFFECT: Readonly<Record<keyof GiTuning, GiEffect>> = {
   normalBias: 'live',
   rayRange: 'rebake',
   share: 'live',
+  skyBoost: 'rebake',
   sunBias: 'rebake',
+  sunBoost: 'rebake',
   texturedAlbedo: 'bvh'
 };
