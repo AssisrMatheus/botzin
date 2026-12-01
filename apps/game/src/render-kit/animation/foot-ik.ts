@@ -9,18 +9,26 @@
 // call. The driver (`scenes/match/ground-drop-driver.ts`) reads the bones, calls these and writes the bone matrices.
 
 /**
- * Vector lengths as plain square roots: `Math.hypot` returns a boxed number in V8 even in optimised code (2e7 calls: 1230
- * minor GCs against 4, Node 24, T-535 attempt 2), which made the leg solve allocate about 10 KB per frame.
+ * Vector lengths as `** 0.5`. `Math.hypot` returns a boxed number in V8 even in optimised code (2e7 calls: 1230 minor GCs
+ * against 4, Node 24, T-535 attempt 2), and in V8's mid tier (Maglev, where the browser's frame path sits for thousands of
+ * frames) `Math.sqrt`, `Math.atan2`, `Math.min`, `Math.max` and `Number.isNaN` call a builtin with boxed numbers, 16-32 B a
+ * call; `**`, `Math.atan`, `Math.sin`, `Math.cos`, `Math.exp` and `Math.abs` do not (Node 24.22, V8 13.6, `--no-turbofan`,
+ * T-535 attempt 3, `work/t-531/after-ik/a3/`). The frame path's code here and in the driver keeps to the second list, and
+ * passes numbers through `Float64Array` cells, never as arguments or return values a non-inlined call would box.
  */
-export const length2 = (x: number, y: number) => Math.sqrt(x * x + y * y);
+export const length2 = (x: number, y: number) => (x * x + y * y) ** 0.5;
 
 /** The length of (x, y, z) (see `length2`). */
 export const length3 = (x: number, y: number, z: number) =>
-  Math.sqrt(x * x + y * y + z * z);
+  (x * x + y * y + z * z) ** 0.5;
 
 /** The length of (x, y, z, w) (see `length2`). */
 export const length4 = (x: number, y: number, z: number, w: number) =>
-  Math.sqrt(x * x + y * y + z * z + w * w);
+  (x * x + y * y + z * z + w * w) ** 0.5;
+
+/** `atan2(y, x)` for `y >= 0` and `x >= 0` with `Math.atan` (see `length2`): the angle of a first-quadrant vector. */
+const angleOf = (y: number, x: number) =>
+  x > 0 ? Math.atan(y / x) : y > 0 ? Math.PI / 2 : 0;
 
 /** Slots of a {@link solveTwoBone} record: inputs (x y z each), then outputs. */
 export const IK_HIP = 0;
@@ -135,7 +143,7 @@ export const solveTwoBone = (io: Float64Array) => {
   // The knee's distance along u (law of cosines) and off it.
   const a = (thigh * thigh - calf * calf + reach * reach) / (2 * reach);
   const h2 = thigh * thigh - a * a;
-  const h = h2 > 0 ? Math.sqrt(h2) : 0;
+  const h = h2 > 0 ? h2 ** 0.5 : 0;
 
   io[IK_OUT_KNEE] = hx + ux * a + px * h;
   io[IK_OUT_KNEE + 1] = hy + uy * a + py * h;
@@ -206,11 +214,17 @@ export const rotationBetween = (
 };
 
 /**
- * Scales the rotation quaternion at `q[at..at+4]` (`x y z w`) to `weight` of its angle about the same axis, in place: 0 is
- * no turn, 1 the whole turn (a slerp from the identity).
+ * Scales the rotation quaternion at `q[at..at+4]` (`x y z w`) to `weights[weightAt]` of its angle about the same axis, in
+ * place: 0 is no turn, 1 the whole turn (a slerp from the identity). The weight is read from a cell (see `length2`).
  */
 // spec: docs/specs/game/engine/animation.md#foot-ik
-export const scaleRotation = (q: Float64Array, at: number, weight: number) => {
+export const scaleRotation = (
+  q: Float64Array,
+  at: number,
+  weights: Float64Array,
+  weightAt: number
+) => {
+  const weight = weights[weightAt] ?? 1;
   const x = q[at] ?? 0;
   const y = q[at + 1] ?? 0;
   const z = q[at + 2] ?? 0;
@@ -221,7 +235,7 @@ export const scaleRotation = (q: Float64Array, at: number, weight: number) => {
 
   if (sin <= 0 || weight >= 1) return;
 
-  const half = Math.atan2(sin, w) * (weight > 0 ? weight : 0);
+  const half = angleOf(sin, w) * (weight > 0 ? weight : 0);
   const s = (Math.sin(half) / sin) * ((q[at + 3] ?? 1) < 0 ? -1 : 1);
 
   q[at] = x * s;
@@ -230,20 +244,26 @@ export const scaleRotation = (q: Float64Array, at: number, weight: number) => {
   q[at + 3] = Math.cos(half);
 };
 
+/** Slots of a {@link groundNormal} input after the four corners (x y z each, cells 0-11). */
+export const NORMAL_MAX_TILT = 12;
+export const NORMAL_WEIGHT = 13;
+/** Cells of a {@link groundNormal} input. */
+export const NORMAL_CELLS = 14;
+
 /**
- * The ground's unit normal under a sole from its four corner points (`points`, x y z each in the y-up frame: the corners'
- * x and z with the ground height under each as y, in rectangle order), tilted at most `maxTilt` radians from straight up
- * and only `weight` of the way from up; written into `out[at..at+3]`. The normal is the cross product of the diagonals, so
- * a planar ground gives its exact normal and a step under one corner a mean one.
+ * The ground's unit normal under a sole from its four corner points (`points` 0-11, x y z each in the y-up frame: the
+ * corners' x and z with the ground height under each as y, in rectangle order), tilted at most `points[NORMAL_MAX_TILT]`
+ * radians from straight up and only `points[NORMAL_WEIGHT]` of the way from up; written into `out[at..at+3]`. The normal
+ * is the cross product of the diagonals, so a planar ground gives its exact normal and a step under one corner a mean one.
  */
 // spec: docs/specs/game/engine/animation.md#foot-ik
 export const groundNormal = (
   points: Float64Array,
-  maxTilt: number,
-  weight: number,
   out: Float64Array,
   at: number
 ) => {
+  const maxTilt = points[NORMAL_MAX_TILT] ?? 0;
+  const weight = points[NORMAL_WEIGHT] ?? 0;
   // d1 = p2 - p0, d2 = p3 - p1.
   const d1x = (points[6] ?? 0) - (points[0] ?? 0);
   const d1y = (points[7] ?? 0) - (points[1] ?? 0);
@@ -271,7 +291,7 @@ export const groundNormal = (
 
   // Tilt from up, limited and weighted: the normal is (sin t * horizontal, cos t).
   const horizontal = length2(nx, nz);
-  const tilt = Math.atan2(horizontal, ny);
+  const tilt = angleOf(horizontal, ny);
   const limited = (tilt > maxTilt ? maxTilt : tilt) * weight;
 
   if (horizontal <= 0 || limited <= 0) {
@@ -289,27 +309,47 @@ export const groundNormal = (
   out[at + 2] = nz * s;
 };
 
-/**
- * How planted a foot is from its sole's height in the clip (body-local, over the origin, metres): 1 at or under `low`, 0
- * at or over `high`, linear between. The run and jump clips lift the swinging foot, so its weight falls and the solve
- * leaves its swing to the animation.
- */
-// spec: docs/specs/game/engine/animation.md#foot-ik
-export const plantWeight = (height: number, low: number, high: number) =>
-  high <= low
-    ? height <= low
-      ? 1
-      : 0
-    : height <= low
-      ? 1
-      : height >= high
-        ? 0
-        : 1 - (height - low) / (high - low);
+/** What {@link plantWeight} and {@link ankleHeight} read of the drop's levers. */
+export type FootLimits = Readonly<{
+  /** Clearance the sole's lowest corner keeps over the ground, metres. */
+  clearance: number;
+  /** A sole this high over the origin in the clip is swinging, metres. */
+  plantHigh: number;
+  /** A sole at or under this height over the origin in the clip is planted, metres. */
+  plantLow: number;
+}>;
 
 /**
- * The ankle height (y) that puts the sole's lowest corner at `clearance` over the ground under it: `rel` holds each
- * corner's offset from the ankle (x y z, after the foot's tilt), `grounds` the ground height under each corner (`NaN` for
- * none, skipped). Returns `NaN` when no corner has a ground.
+ * How planted a foot is from its sole's height in the clip (body-local, over the origin, metres, read from
+ * `cells[at]`), written into `cells[at + 1]`: 1 at or under `plantLow`, 0 at or over `plantHigh`, linear between. The run
+ * and jump clips lift the swinging foot, so its weight falls and the solve leaves its swing to the animation.
+ */
+// spec: docs/specs/game/engine/animation.md#foot-ik
+export const plantWeight = (
+  cells: Float64Array,
+  at: number,
+  limits: FootLimits
+) => {
+  const height = cells[at] ?? 0;
+  const low = limits.plantLow;
+  const high = limits.plantHigh;
+
+  cells[at + 1] =
+    high <= low
+      ? height <= low
+        ? 1
+        : 0
+      : height <= low
+        ? 1
+        : height >= high
+          ? 0
+          : 1 - (height - low) / (high - low);
+};
+
+/**
+ * The ankle height (y) that puts the sole's lowest corner at `limits.clearance` over the ground under it, written into
+ * `out[outAt]`: `rel` holds each corner's offset from the ankle (x y z, after the foot's tilt), `grounds` the ground
+ * height under each corner (`NaN` for none, skipped). Writes `NaN` when no corner has a ground.
  */
 // spec: docs/specs/game/engine/animation.md#foot-ik
 export const ankleHeight = (
@@ -317,19 +357,22 @@ export const ankleHeight = (
   grounds: Float64Array,
   groundsAt: number,
   count: number,
-  clearance: number
+  limits: FootLimits,
+  out: Float64Array,
+  outAt: number
 ) => {
   let most = Number.NEGATIVE_INFINITY;
 
   for (let i = 0; i < count; i += 1) {
     const ground = grounds[groundsAt + i] ?? Number.NaN;
 
-    if (Number.isNaN(ground)) continue;
+    // `ground <= Infinity` is false only for NaN (see `length2`: `Number.isNaN` boxes in Maglev).
+    if (!(ground <= Number.POSITIVE_INFINITY)) continue;
 
-    const need = ground + clearance - (rel[i * 3 + 1] ?? 0);
+    const need = ground + limits.clearance - (rel[i * 3 + 1] ?? 0);
 
     if (need > most) most = need;
   }
 
-  return most === Number.NEGATIVE_INFINITY ? Number.NaN : most;
+  out[outAt] = most === Number.NEGATIVE_INFINITY ? Number.NaN : most;
 };

@@ -8,7 +8,7 @@
 //
 //   bun apps/game/e2e/foot-ground.ts [--map <map>] [--only <spot id>] [--limit <metres>] [--sunk <metres>] [--out <dir>]
 //     [--timeout <s>] [--both-feet] [--original-camera] [--matched <dir>] [--lever <group.key>=<value> ...]
-//     [--run-trace <ticks>]
+//     [--run-trace <ticks>] [--states] [--bots <all|class,...>] [--alloc <s>]
 //
 // T-535 (additive): `--both-feet` prints a `BOTH` row per spot with each sole's nearest vertex clearance to the drawn ground
 // under it and a `PASS|FAIL foot-ground-both` line (both soles within `--both-limit`, default 0.03 m, near camera).
@@ -22,6 +22,14 @@
 // `--alloc <seconds>` prints an `ALLOC` line: bytes a sampling heap profile attributes to the ground drop's modules per frame,
 // after `--alloc-warm <frames>` drawn frames (default 3000).
 // The `DROP` line's JSON carries `rigHash`: the shape's sole rig hash, equal on every page load.
+// T-536 (additive): `--bots <all|class or shape dir,...>` measures each bot of `docs/research/bot-roster.md` (both clients
+// play it, `?roster=`) on the roster spots (`ROSTER_SPOTS`: a flat, a gentle and a steep spot of swamp and world_1, unless
+// `--only` or `--map`), its frames to `<--out, default work/t-531/roster>/<shape dir>/<spot>.png`, the summary lines per bot
+// after a `BOT <class> summary` line, and a last `PASS|FAIL foot-ground-roster` line.
+// T-535 (additive): `--states` runs, on world_1 before its spots, a jump, a stand in shallow water and a death from the first
+// world_1 spot, printing a `STATE` line per tick (the drop's grounded weight, offset and each leg's IK weight) and a
+// `PASS|FAIL foot-ground-states` line: the offset and IK weights are 0 in the air, in water and when dead, and ease back
+// to full on landing.
 //
 // The last line is `PASS|FAIL foot-ground ...`: PASS when every spot was measured and every planted foot (the one whose
 // sole vertex is nearest the ground under it) is within `--limit` (default 0.05 m) of the drawn ground. The gap is measured, not fixed here (T-534, T-535).
@@ -78,6 +86,48 @@ type Foot = null | {
   vertices: number;
 };
 
+/** T-535: one sole sample of `match.footGround`. */
+type SoleSample = {
+  clearance: null | number;
+  drawnGround: null | number;
+  point: [number, number, number];
+};
+
+/**
+ * T-535: a sole's heel and toe (its samples furthest back and forward along the bot's facing, Torque `(sin yaw, cos yaw)`),
+ * their clearances to the drawn ground, the sole's pitch along the facing and the drawn ground's pitch between the same two
+ * points, degrees (positive rises forward). Null without samples.
+ */
+const heelToe = (samples: null | SoleSample[] | undefined, yaw: number) => {
+  if (samples === null || samples === undefined || samples.length === 0)
+    return null;
+
+  const fx = Math.sin(yaw);
+  const fy = Math.cos(yaw);
+  /** A sample's place along the facing. */
+  const along = (s: SoleSample) => s.point[0] * fx + s.point[1] * fy;
+  const sorted = [...samples].sort((a, b) => along(a) - along(b));
+  const heel = sorted[0];
+  const toe = sorted.at(-1);
+
+  if (heel === undefined || toe === undefined) return null;
+
+  const run = along(toe) - along(heel);
+  /** The pitch of a rise over the heel-to-toe run, degrees. */
+  const degrees = (rise: number) =>
+    run > 0 ? (Math.atan2(rise, run) * 180) / Math.PI : 0;
+
+  return {
+    groundPitch:
+      heel.drawnGround === null || toe.drawnGround === null
+        ? null
+        : degrees(toe.drawnGround - heel.drawnGround),
+    heel: heel.clearance,
+    solePitch: degrees(toe.point[2] - heel.point[2]),
+    toe: toe.clearance
+  };
+};
+
 /** `match.footGround`. */
 type Reading =
   | {
@@ -90,6 +140,11 @@ type Reading =
       originDrawnSurface: string;
       right: Foot;
       skinnedMeshes: string[];
+      /** T-535: each sole sample of the drop's rig where the drawn pose puts it, the drawn ground under it. */
+      soles?: {
+        left: null | SoleSample[];
+        right: null | SoleSample[];
+      };
     }
   | { error: string };
 
@@ -355,6 +410,68 @@ const profileDrop = async (browser: Browser, seconds: number) => {
   }
 };
 
+/** T-536: one bot of `docs/research/bot-roster.md`'s registration table: its class, shape directory and generation. */
+type RosterBot = { dir: string; g2: boolean; id: string };
+
+/**
+ * T-536: the bots `--bots` names: `all` is every row of the registration table of `docs/research/bot-roster.md` (item,
+ * display name, class, shape directory), else a comma list of classes or shape directories from it.
+ */
+const rosterBots = (wanted: string): RosterBot[] => {
+  const table = readFileSync(
+    join(ROOT, 'docs', 'research', 'bot-roster.md'),
+    'utf8'
+  );
+  const rows = [
+    ...table.matchAll(
+      /^\|\s*\d+\s*\|\s*(G[12])[^|]*\|\s*(\w+)\s*\|\s*(\w+)\s*\|/gmu
+    )
+  ].map((match) => ({
+    dir: match[3] ?? '',
+    g2: match[1] === 'G2',
+    id: match[2] ?? ''
+  }));
+
+  if (wanted === 'all') return rows;
+
+  const names = wanted.split(',').map((name) => name.trim().toLowerCase());
+
+  return rows.filter(
+    (row) =>
+      names.includes(row.id.toLowerCase()) ||
+      names.includes(row.dir.toLowerCase())
+  );
+};
+
+/** T-536: the spots `--bots` measures unless `--only` or `--map` says otherwise: a flat, a gentle and a steep one of two maps. */
+const ROSTER_SPOTS = /^(swamp|world_1)-(flat|gentle|steep)-1$/u;
+
+/** T-535 `--states`: what one tick of the drop seam and the bot's pose read. */
+type StateTick = {
+  alive: number;
+  ikL: number;
+  ikR: number;
+  ms: number;
+  offset: number;
+  solved: number;
+  touches: number;
+  weight: number;
+  wet: number;
+  z: number;
+};
+
+/** T-535 `--states`: the verdict of each phase, filled by `measureMap` on world_1. */
+const stateVerdicts: string[] = [];
+/** T-535 `--states`: the grounded weight under which the drop counts as off, and over which it counts as back on. */
+const STATE_OFF = 0.05;
+const STATE_ON = 0.95;
+/** T-535 `--states`: world_1's one `WaterBlock` (`world_1.mis`, `render-kit/effects/water-volume.test.ts`): x, y extent, top. */
+const WORLD_1_WATER_BOX = {
+  surface: -6.7925 + 50,
+  x: [-112, 400],
+  y: [-592, -80]
+} as const;
+
 /** `IK_REACH` of `foot-ik.ts`: the solve stretches a leg to this share of thigh plus calf. */
 const IK_REACH = 0.999;
 
@@ -471,14 +588,17 @@ const measureMap = async (
   spots: Spot[],
   url: string,
   out: string,
-  matched?: string
+  matched?: string,
+  bot?: RosterBot
 ) => {
   const browser = createBrowser({});
   const levers = leverDiff();
-  const leverQuery =
+  // T-536 (additive): `--bots` gives both clients one bot of the roster (`?roster=`, the G2 room for a G2 bot).
+  const leverQuery = `${
     Object.keys(levers).length === 0
       ? ''
-      : `&levers=${encodeURIComponent(JSON.stringify(levers))}`;
+      : `&levers=${encodeURIComponent(JSON.stringify(levers))}`
+  }${bot === undefined ? '' : `&roster=${bot.id}${bot.g2 ? '&difficulty=g2' : ''}`}`;
   const rows: unknown[] = [];
   /** Feeds the manual clock `ms` in steps of at most 32. */
   const step = async (ms: number) => {
@@ -617,6 +737,182 @@ const measureMap = async (
     };
   };
 
+  /** T-535 `--states`: steps the manual clock 32 ms, waits two frames and reads one tick. */
+  const stateTick = async (id: number) =>
+    need<null | StateTick>(`(async () => {
+      window.botzin.match.advance(32);
+      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      const s = window.botzin.match.snapshot();
+      const b = s?.entities.find((e) => e.kind === 'bot' && e.id === ${String(id)});
+      const d = window.botzin.match.groundDrop(${String(id)});
+      if (b === undefined || d === null || d === undefined) return null;
+      const reach = d.ik[0];
+      return { alive: d.alive ? 1 : 0, ikL: d.weight * d.ik[1] * reach * d.ik[7], ikR: d.weight * d.ik[2] * reach * d.ik[7], ms: performance.now(), offset: d.offset, solved: d.ik[7], touches: d.touches ? 1 : 0, weight: d.weight, wet: d.inWater ? 1 : 0, z: b.curr.position[2] };
+    })()`);
+  /** T-535 `--states`: prints one tick. */
+  const logTick = (phase: string, tick: number, t: StateTick) => {
+    console.log(
+      `STATE ${phase.padEnd(5)} tick ${String(tick).padStart(3)} ms ${t.ms.toFixed(0)} z ${num(t.z)} touches ${String(t.touches)} wet ${String(t.wet)} alive ${String(t.alive)} weight ${num(t.weight)} offset ${num(t.offset)} ikL ${num(t.ikL)} ikR ${num(t.ikR)} solved ${String(t.solved)}`
+    );
+  };
+  /**
+   * T-535 `--states`: from a settled spot, a jump (air, then landing), shallow water and a death. Each phase's verdict goes to
+   * `stateVerdicts`.
+   */
+  const states = async (spot: Spot, me: number, other: number | undefined) => {
+    const placed = await place(spot, me, other);
+
+    if ('error' in placed) {
+      stateVerdicts.push(`FAIL setup ${placed.error}`);
+
+      return;
+    }
+
+    // Air and landing: a tapped space bar, then ticks until the bot has been back on the ground for 30 ticks.
+    /** The space bar down or up: down on one tick and up on the next, as `swamp-player-water.ts` jumps. */
+    const space = (down: boolean) =>
+      browser.evaluate(
+        `window.dispatchEvent(new KeyboardEvent('${down ? 'keydown' : 'keyup'}', { code: 'Space', bubbles: true }))`
+      );
+
+    await space(true);
+
+    const air: StateTick[] = [];
+    let landedAt = -1;
+    let left = false;
+    const after: StateTick[] = [];
+    let phase = 'jump';
+
+    for (let tick = 0; tick < 150; tick += 1) {
+      if (tick === 1) await space(false);
+      // No lift-off from the jump within 30 ticks: the bot is put 6 m over its spot and falls (also off the ground).
+      if (tick === 30 && !left) {
+        phase = 'fall';
+        console.log(
+          `STATE note: no lift-off 30 ticks after the jump; placing the bot 6 m over ${spot.id}`
+        );
+        await browser.evaluate(
+          `window.botzin.sim.placeBot(${String(me)}, ${JSON.stringify([spot.position[0], spot.position[1], spot.position[2] + 6])})`
+        );
+      }
+
+      const t = await stateTick(me);
+
+      if (t === null) break;
+      logTick(phase, tick, t);
+      if (t.touches === 0) {
+        left = true;
+        air.push(t);
+      } else if (left && landedAt < 0) landedAt = t.ms;
+      if (landedAt >= 0) after.push(t);
+      if (after.length >= 30) break;
+    }
+
+    // In the air: once off the ground for 4 ease times (`groundDrop.easeMs` 80), the weight, offset and IK weights are 0.
+    const settledAir = air.filter((t) => t.ms - (air[0]?.ms ?? 0) >= 320);
+    const airBad = settledAir.filter(
+      (t) =>
+        t.weight > STATE_OFF ||
+        Math.abs(t.offset) > 0.005 ||
+        t.ikL > STATE_OFF ||
+        t.ikR > STATE_OFF
+    );
+
+    stateVerdicts.push(
+      `${air.length > 0 && settledAir.length > 0 && airBad.length === 0 ? 'PASS' : 'FAIL'} air (${phase}) ${String(settledAir.length)}/${String(air.length)} airborne ticks judged, worst weight ${num(Math.max(...settledAir.map((t) => t.weight)))} offset ${num(Math.max(...settledAir.map((t) => Math.abs(t.offset))))} ik ${num(Math.max(...settledAir.map((t) => Math.max(t.ikL, t.ikR))))}`
+    );
+
+    // Landing: the weight is back over `STATE_ON` within 500 ms of touch-down and stays there.
+    const back = after.find((t) => t.weight >= STATE_ON);
+    const last = after.at(-1);
+
+    stateVerdicts.push(
+      `${back !== undefined && back.ms - landedAt <= 500 && last !== undefined && last.weight >= STATE_ON ? 'PASS' : 'FAIL'} landing weight back over ${String(STATE_ON)} ${back === undefined ? 'never' : `${(back.ms - landedAt).toFixed(0)} ms`} after touch-down, last weight ${num(last?.weight)} ik L ${num(last?.ikL)} R ${num(last?.ikR)}`
+    );
+
+    // Water: the first point of world_1's block whose simulation ground lies 0.3-1.2 m under the surface (a bot standing
+    // on the bottom with its origin under water), on a 4 m grid from the block's west edge.
+    const wade = await need<null | number[]>(`(() => {
+      const box = ${JSON.stringify(WORLD_1_WATER_BOX)};
+      for (let x = box.x[0] + 4; x < box.x[1]; x += 4) {
+        for (let y = box.y[0] + 4; y < box.y[1]; y += 4) {
+          const g = window.botzin.match.simGround(x, y, box.surface + 5);
+          if (g !== null && g < box.surface - 0.3 && g > box.surface - 1.2) return [x, y, g];
+        }
+      }
+      return null;
+    })()`);
+
+    if (wade === null) stateVerdicts.push('FAIL water no shallow water found');
+    else {
+      await browser.evaluate(
+        `window.botzin.sim.placeBot(${String(me)}, ${JSON.stringify([wade[0], wade[1], (wade[2] ?? 0) + 0.3])})`
+      );
+
+      const wet: StateTick[] = [];
+
+      for (let tick = 0; tick < 90; tick += 1) {
+        const t = await stateTick(me);
+
+        if (t === null) break;
+        if (tick % 10 === 0 || tick >= 80) logTick('water', tick, t);
+        if (tick >= 80) wet.push(t);
+      }
+
+      const wetBad = wet.filter(
+        (t) =>
+          t.wet !== 1 ||
+          t.weight > STATE_OFF ||
+          Math.abs(t.offset) > 0.005 ||
+          t.ikL > STATE_OFF ||
+          t.ikR > STATE_OFF
+      );
+
+      stateVerdicts.push(
+        `${wet.length > 0 && wetBad.length === 0 ? 'PASS' : 'FAIL'} water at ${wade.map((v) => v.toFixed(2)).join(',')} ${String(wet.length - wetBad.length)}/${String(wet.length)} ticks in water with the drop off, last weight ${num(wet.at(-1)?.weight)} offset ${num(wet.at(-1)?.offset)}`
+      );
+    }
+
+    // Dead: back on the spot, killed; read for 600 ms (its `Destroyed` follows 1000 ms after the kill).
+    const again = await place(spot, me, other);
+
+    if ('error' in again) {
+      stateVerdicts.push(`FAIL dead setup ${again.error}`);
+
+      return;
+    }
+
+    await browser.evaluate(`window.botzin.sim.kill(${String(me)})`);
+
+    const dead: StateTick[] = [];
+
+    for (let tick = 0; tick < 28; tick += 1) {
+      const t = await stateTick(me);
+
+      if (t === null) break;
+      logTick('dead', tick, t);
+      dead.push(t);
+    }
+
+    const killedAt = dead.find((t) => t.alive === 0)?.ms;
+    const settledDead = dead.filter(
+      (t) => killedAt !== undefined && t.ms - killedAt >= 320
+    );
+    const deadBad = settledDead.filter(
+      (t) =>
+        t.alive !== 0 ||
+        t.weight > STATE_OFF ||
+        Math.abs(t.offset) > 0.005 ||
+        t.ikL > STATE_OFF ||
+        t.ikR > STATE_OFF
+    );
+
+    stateVerdicts.push(
+      `${settledDead.length > 0 && deadBad.length === 0 ? 'PASS' : 'FAIL'} dead ${String(settledDead.length)} ticks judged 320 ms after the kill, last weight ${num(dead.at(-1)?.weight)} offset ${num(dead.at(-1)?.offset)} ik ${num(Math.max(dead.at(-1)?.ikL ?? 0, dead.at(-1)?.ikR ?? 0))}`
+    );
+  };
+
   try {
     await browser.run([
       'set',
@@ -627,6 +923,19 @@ const measureMap = async (
     ]);
 
     let bots = await open();
+
+    // T-535 (additive): `--states` on world_1, from its first spot, before the spots (the jump needs the turn the fresh
+    // page gives; HYPOTHESIS: after the spots' settles it had run out and the bot did not lift off), then a fresh page.
+    const first = spots[0];
+
+    if (
+      process.argv.includes('--states') &&
+      map === 'world_1' &&
+      first !== undefined
+    ) {
+      await states(first, bots.me, bots.other);
+      bots = await open();
+    }
 
     for (const spot of spots) {
       let placed = await place(spot, bots.me, bots.other);
@@ -839,6 +1148,23 @@ const measureMap = async (
       };
 
       rows.push(row);
+
+      // T-535 (additive): each sole's heel and toe clearance and its pitch against the ground's, near camera.
+      if (process.argv.includes('--both-feet')) {
+        /** One sole's heel, toe and pitches. */
+        const sole = (side: 'left' | 'right') => {
+          const h = heelToe(reading.soles?.[side], yaw);
+
+          return h === null
+            ? '-'
+            : `heel ${num(h.heel)} toe ${num(h.toe)} pitch ${num(h.solePitch, 1)} ground ${num(h.groundPitch, 1)}`;
+        };
+
+        console.log(
+          `SOLE ${spot.id.padEnd(28)} slope ${num(spot.slope, 1).padStart(5)} L ${sole('left')} | R ${sole('right')}`
+        );
+      }
+
       console.log(
         [
           'ROW',
@@ -880,7 +1206,12 @@ if (import.meta.main) {
     (spot) =>
       spot.invalid === undefined &&
       (onlyMap === undefined || spot.map === onlyMap) &&
-      (only === undefined || spot.id === only)
+      (only === undefined || spot.id === only) &&
+      // T-536: `--bots` alone measures the roster spots.
+      (flag('bots') === undefined ||
+        only !== undefined ||
+        onlyMap !== undefined ||
+        ROSTER_SPOTS.test(spot.id))
   );
   const maps = [...new Set(spots.map((spot) => spot.map))];
   const matched = process.argv.includes('--original-camera')
@@ -910,132 +1241,219 @@ if (import.meta.main) {
 
   const server = await startServer();
   const all: unknown[] = [];
+  const bots = flag('bots');
+  /** T-536: each bot's rows (`--bots`). */
+  const perBot: { bot: RosterBot; rows: unknown[] }[] = [];
 
   try {
-    for (const map of maps) {
-      const rows = await measureMap(
-        map,
-        spots.filter((spot) => spot.map === map),
-        server.url,
-        out,
-        matched
-      );
+    if (bots === undefined) {
+      for (const map of maps) {
+        const rows = await measureMap(
+          map,
+          spots.filter((spot) => spot.map === map),
+          server.url,
+          out,
+          matched
+        );
 
-      all.push(...rows);
+        all.push(...rows);
+      }
+    } else {
+      // T-536 (additive): each bot of the roster on the roster spots, its frames to `work/t-531/roster/<shape dir>/`.
+      for (const bot of rosterBots(bots)) {
+        const rows: unknown[] = [];
+        const botOut = resolve(
+          flag('out') ?? join(ROOT, 'work', 't-531', 'roster'),
+          bot.dir
+        );
+
+        mkdirSync(botOut, { recursive: true });
+        console.log(`BOT ${bot.id} (${bot.dir}${bot.g2 ? ', G2' : ''})`);
+        for (const map of maps) {
+          rows.push(
+            ...(await measureMap(
+              map,
+              spots.filter((spot) => spot.map === map),
+              server.url,
+              botOut,
+              undefined,
+              bot
+            ))
+          );
+        }
+        writeFileSync(
+          join(botOut, 'foot-ground.json'),
+          JSON.stringify(rows, null, 1)
+        );
+        perBot.push({ bot, rows });
+        all.push(...rows);
+      }
     }
   } finally {
     server.stop();
-    writeFileSync(
-      join(
-        out,
-        `foot-ground${only === undefined && onlyMap === undefined ? '' : `.${only ?? onlyMap ?? ''}`}.json`
-      ),
-      JSON.stringify(all, null, 1)
-    );
+    if (bots === undefined) {
+      writeFileSync(
+        join(
+          out,
+          `foot-ground${only === undefined && onlyMap === undefined ? '' : `.${only ?? onlyMap ?? ''}`}.json`
+        ),
+        JSON.stringify(all, null, 1)
+      );
+    }
   }
 
-  const measured = all.filter(
-    (row): row is { gap: null | number; spot: Spot } =>
-      typeof row === 'object' && row !== null && 'gap' in row
-  );
-  const over = measured.filter(
-    (row) => row.gap === null || Math.abs(row.gap) > limit
-  );
-  const gaps = measured
-    .map((row) => row.gap)
-    .filter((gap): gap is number => gap !== null);
-  const mean =
-    gaps.length === 0 ? 0 : gaps.reduce((a, b) => a + b, 0) / gaps.length;
-  const verdict =
-    over.length === 0 && measured.length === spots.length ? 'PASS' : 'FAIL';
-
-  console.log(
-    `${verdict} foot-ground ${String(measured.length)}/${String(spots.length)} spots measured, ${String(over.length)} over the ${String(limit)} m limit, gap mean ${mean.toFixed(3)} m min ${num(Math.min(...gaps))} max ${num(Math.max(...gaps))} (planted foot sole vertex nearest the ground - drawn ground)`
-  );
-  // T-534 (additive): the same limit on the `gapFar` column (the eye 80 m away), and the deepest sole drawn under the
-  // drawn ground over both columns against `--sunk` (default 0.02 m). The line above stays the verdict this harness had.
-  const sunkLimit = Number(flag('sunk') ?? SUNK);
-  const fars = all.filter(
-    (row): row is { gapFar: null | number; spot: Spot } =>
-      typeof row === 'object' && row !== null && 'gapFar' in row
-  );
-  const overFar = fars.filter(
-    (row) => row.gapFar === null || Math.abs(row.gapFar) > limit
-  );
-  const farGaps = fars
-    .map((row) => row.gapFar)
-    .filter((gap): gap is number => gap !== null);
-  const deepest = Math.min(...gaps, ...farGaps);
-  const farVerdict =
-    overFar.length === 0 && fars.length === spots.length ? 'PASS' : 'FAIL';
-  const sunkVerdict =
-    gaps.length + farGaps.length > 0 && deepest >= -sunkLimit ? 'PASS' : 'FAIL';
-
-  console.log(
-    `${farVerdict} foot-ground-far ${String(fars.length)}/${String(spots.length)} spots measured, ${String(overFar.length)} over the ${String(limit)} m limit with the eye ${String(FAR)} m away (${overFar.map((row) => row.spot.id).join(', ') || 'none'}), max ${num(Math.max(...farGaps))} min ${num(Math.min(...farGaps))}`
-  );
-  console.log(
-    `${sunkVerdict} foot-ground-sunk deepest planted sole ${num(deepest)} m against -${String(sunkLimit)} m (near and far)`
-  );
-  // T-535 (additive): each sole's nearest vertex clearance to the drawn ground under it, near camera, against
-  // `--both-limit` (default 0.03 m). The verdicts above are unchanged.
-  if (process.argv.includes('--both-feet')) {
-    const bothLimit = Number(flag('both-limit') ?? BOTH_LIMIT);
-    const both = all.filter(
-      (row): row is { reading: Reading; spot: Spot } =>
-        typeof row === 'object' &&
-        row !== null &&
-        'reading' in row &&
-        !('error' in (row as { reading: Reading }).reading)
+  /** The summary lines of one run (with `--bots`, of one bot's); returns its verdicts. */
+  const summarize = (all: unknown[], spots: Spot[]) => {
+    const measured = all.filter(
+      (row): row is { gap: null | number; spot: Spot } =>
+        typeof row === 'object' && row !== null && 'gap' in row
     );
-    const overBoth: string[] = [];
-    const reachLimited: string[] = [];
-    let worst = 0;
+    const over = measured.filter(
+      (row) => row.gap === null || Math.abs(row.gap) > limit
+    );
+    const gaps = measured
+      .map((row) => row.gap)
+      .filter((gap): gap is number => gap !== null);
+    const mean =
+      gaps.length === 0 ? 0 : gaps.reduce((a, b) => a + b, 0) / gaps.length;
+    const verdict =
+      over.length === 0 && measured.length === spots.length ? 'PASS' : 'FAIL';
 
-    for (const row of both) {
-      if ('error' in row.reading) continue;
+    console.log(
+      `${verdict} foot-ground ${String(measured.length)}/${String(spots.length)} spots measured, ${String(over.length)} over the ${String(limit)} m limit, gap mean ${mean.toFixed(3)} m min ${num(Math.min(...gaps))} max ${num(Math.max(...gaps))} (planted foot sole vertex nearest the ground - drawn ground)`
+    );
+    // T-534 (additive): the same limit on the `gapFar` column (the eye 80 m away), and the deepest sole drawn under the
+    // drawn ground over both columns against `--sunk` (default 0.02 m). The line above stays the verdict this harness had.
+    const sunkLimit = Number(flag('sunk') ?? SUNK);
+    const fars = all.filter(
+      (row): row is { gapFar: null | number; spot: Spot } =>
+        typeof row === 'object' && row !== null && 'gapFar' in row
+    );
+    const overFar = fars.filter(
+      (row) => row.gapFar === null || Math.abs(row.gapFar) > limit
+    );
+    const farGaps = fars
+      .map((row) => row.gapFar)
+      .filter((gap): gap is number => gap !== null);
+    const deepest = Math.min(...gaps, ...farGaps);
+    const farVerdict =
+      overFar.length === 0 && fars.length === spots.length ? 'PASS' : 'FAIL';
+    const sunkVerdict =
+      gaps.length + farGaps.length > 0 && deepest >= -sunkLimit
+        ? 'PASS'
+        : 'FAIL';
 
-      const left = drawnGap(row.reading.left);
-      const right = drawnGap(row.reading.right);
-      // T-535 (granted by the orchestrator): a spot whose drawn ground under the two soles differs by more than the rig's
-      // legs can take up (`reachLimit`) is judged by `foot-ground` (nearer sole) only and printed on its own line.
-      const reach = reachLimit(row);
+    console.log(
+      `${farVerdict} foot-ground-far ${String(fars.length)}/${String(spots.length)} spots measured, ${String(overFar.length)} over the ${String(limit)} m limit with the eye ${String(FAR)} m away (${overFar.map((row) => row.spot.id).join(', ') || 'none'}), max ${num(Math.max(...farGaps))} min ${num(Math.min(...farGaps))}`
+    );
+    console.log(
+      `${sunkVerdict} foot-ground-sunk deepest planted sole ${num(deepest)} m against -${String(sunkLimit)} m (near and far)`
+    );
+    // T-535 (additive): each sole's nearest vertex clearance to the drawn ground under it, near camera, against
+    // `--both-limit` (default 0.03 m). The verdicts above are unchanged.
+    let bothVerdict = 'PASS';
 
-      if (reach.limited) {
-        reachLimited.push(
-          `${row.spot.id} (ground diff ${num(reach.diff)} m, legs take up ${num(reach.absorb)} m, L ${num(left)} R ${num(right)})`
+    if (process.argv.includes('--both-feet')) {
+      const bothLimit = Number(flag('both-limit') ?? BOTH_LIMIT);
+      const both = all.filter(
+        (row): row is { reading: Reading; spot: Spot } =>
+          typeof row === 'object' &&
+          row !== null &&
+          'reading' in row &&
+          !('error' in (row as { reading: Reading }).reading)
+      );
+      const overBoth: string[] = [];
+      const reachLimited: string[] = [];
+      let worst = 0;
+
+      for (const row of both) {
+        if ('error' in row.reading) continue;
+
+        const left = drawnGap(row.reading.left);
+        const right = drawnGap(row.reading.right);
+        // T-535 (granted by the orchestrator): a spot whose drawn ground under the two soles differs by more than the rig's
+        // legs can take up (`reachLimit`) is judged by `foot-ground` (nearer sole) only and printed on its own line.
+        const reach = reachLimit(row);
+
+        if (reach.limited) {
+          reachLimited.push(
+            `${row.spot.id} (ground diff ${num(reach.diff)} m, legs take up ${num(reach.absorb)} m, L ${num(left)} R ${num(right)})`
+          );
+          console.log(
+            `BOTH ${row.spot.id.padEnd(28)} slope ${num(row.spot.slope, 1).padStart(5)} L ${num(left)} R ${num(right)} reach-limited`
+          );
+          continue;
+        }
+
+        const bad =
+          left === null ||
+          right === null ||
+          Math.abs(left) > bothLimit ||
+          Math.abs(right) > bothLimit;
+
+        worst = Math.max(
+          worst,
+          Math.abs(left ?? Infinity),
+          Math.abs(right ?? Infinity)
         );
+        if (bad) overBoth.push(row.spot.id);
         console.log(
-          `BOTH ${row.spot.id.padEnd(28)} slope ${num(row.spot.slope, 1).padStart(5)} L ${num(left)} R ${num(right)} reach-limited`
+          `BOTH ${row.spot.id.padEnd(28)} slope ${num(row.spot.slope, 1).padStart(5)} L ${num(left)} R ${num(right)} ${bad ? 'over' : 'ok'}`
         );
-        continue;
       }
 
-      const bad =
-        left === null ||
-        right === null ||
-        Math.abs(left) > bothLimit ||
-        Math.abs(right) > bothLimit;
+      bothVerdict =
+        overBoth.length === 0 && both.length === spots.length ? 'PASS' : 'FAIL';
 
-      worst = Math.max(
-        worst,
-        Math.abs(left ?? Infinity),
-        Math.abs(right ?? Infinity)
-      );
-      if (bad) overBoth.push(row.spot.id);
       console.log(
-        `BOTH ${row.spot.id.padEnd(28)} slope ${num(row.spot.slope, 1).padStart(5)} L ${num(left)} R ${num(right)} ${bad ? 'over' : 'ok'}`
+        `foot-ground-reach ${String(reachLimited.length)} reach-limited spots, judged by foot-ground only: ${reachLimited.join('; ') || 'none'}`
+      );
+      console.log(
+        `${bothVerdict} foot-ground-both ${String(both.length)}/${String(spots.length)} spots measured (${String(reachLimited.length)} reach-limited, above), ${String(overBoth.length)} with a sole over the ${String(bothLimit)} m limit (${overBoth.join(', ') || 'none'}), worst ${num(worst)} m (each sole's nearest vertex - drawn ground under it)`
       );
     }
 
-    const bothVerdict =
-      overBoth.length === 0 && both.length === spots.length ? 'PASS' : 'FAIL';
+    return { both: bothVerdict, sunk: sunkVerdict, verdict };
+  };
+
+  let verdict = 'PASS';
+
+  if (bots === undefined) verdict = summarize(all, spots).verdict;
+  else {
+    // T-536 (additive): the summary lines per bot, then one roster line.
+    const failed: string[] = [];
+
+    for (const { bot, rows } of perBot) {
+      console.log(`BOT ${bot.id} summary`);
+
+      const result = summarize(rows, spots);
+
+      if (
+        result.verdict !== 'PASS' ||
+        result.sunk !== 'PASS' ||
+        result.both !== 'PASS'
+      )
+        failed.push(bot.id);
+    }
+
+    verdict = perBot.length > 0 && failed.length === 0 ? 'PASS' : 'FAIL';
+    console.log(
+      `${verdict} foot-ground-roster ${String(perBot.length - failed.length)}/${String(perBot.length)} bots pass foot-ground, foot-ground-sunk and foot-ground-both on ${String(spots.length)} spots (${failed.join(', ') || 'none failed'})`
+    );
+  }
+
+  // T-535 (additive): the `--states` phases (air, landing, water, dead) on world_1.
+  if (process.argv.includes('--states')) {
+    for (const line of stateVerdicts) console.log(`STATES ${line}`);
+
+    const statesVerdict =
+      stateVerdicts.length >= 4 &&
+      stateVerdicts.every((line) => line.startsWith('PASS'))
+        ? 'PASS'
+        : 'FAIL';
 
     console.log(
-      `foot-ground-reach ${String(reachLimited.length)} reach-limited spots, judged by foot-ground only: ${reachLimited.join('; ') || 'none'}`
-    );
-    console.log(
-      `${bothVerdict} foot-ground-both ${String(both.length)}/${String(spots.length)} spots measured (${String(reachLimited.length)} reach-limited, above), ${String(overBoth.length)} with a sole over the ${String(bothLimit)} m limit (${overBoth.join(', ') || 'none'}), worst ${num(worst)} m (each sole's nearest vertex - drawn ground under it)`
+      `${statesVerdict} foot-ground-states ${String(stateVerdicts.filter((line) => line.startsWith('PASS')).length)}/${String(stateVerdicts.length)} phases pass (air, landing, water, dead; the drop's weight, offset and both legs' IK weights)${stateVerdicts.length === 0 ? ': no world_1 spot ran' : ''}`
     );
   }
 

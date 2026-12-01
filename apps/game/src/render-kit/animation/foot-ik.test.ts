@@ -13,6 +13,9 @@ import {
   IK_REACH,
   IK_TARGET,
   IK_WEIGHT,
+  NORMAL_CELLS,
+  NORMAL_MAX_TILT,
+  NORMAL_WEIGHT,
   plantWeight,
   rotationBetween,
   scaleRotation,
@@ -139,18 +142,20 @@ describe('foot IK helpers (T-535)', () => {
     const q = new Float64Array(4);
 
     rotationBetween(v, 0, 3, q, 0);
-    scaleRotation(q, 0, 0.5);
+    scaleRotation(q, 0, new Float64Array([0.5]), 0);
     // 45 degrees about +z.
     expect(2 * Math.acos(q[3] ?? 0)).toBeCloseTo(Math.PI / 4, 12);
     expect(q[2]).toBeGreaterThan(0);
-    scaleRotation(q, 0, 0);
+    scaleRotation(q, 0, new Float64Array([0]), 0);
     expect([...q]).toEqual([0, 0, 0, 1]);
   });
 
   test('groundNormal is the plane normal, limited and weighted', () => {
     const rise = Math.tan((20 * Math.PI) / 180);
     // Corners of a 0.2 x 0.3 rectangle on a plane rising along -z (y = rise * -z).
-    const points = new Float64Array([
+    const points = new Float64Array(NORMAL_CELLS);
+
+    points.set([
       -0.1,
       0.15 * rise,
       -0.15,
@@ -164,23 +169,40 @@ describe('foot IK helpers (T-535)', () => {
       -0.15 * rise,
       0.15
     ]);
-    const n = new Float64Array(3);
 
-    groundNormal(points, Math.PI / 2, 1, n, 0);
+    const n = new Float64Array(3);
+    /** The normal with the given limit and weight. */
+    const normal = (maxTilt: number, weight: number) => {
+      points[NORMAL_MAX_TILT] = maxTilt;
+      points[NORMAL_WEIGHT] = weight;
+      groundNormal(points, n, 0);
+    };
+
+    normal(Math.PI / 2, 1);
     expect(Math.acos(n[1] ?? 0)).toBeCloseTo((20 * Math.PI) / 180, 10);
     expect(n[2]).toBeGreaterThan(0);
 
-    groundNormal(points, (10 * Math.PI) / 180, 1, n, 0);
+    normal((10 * Math.PI) / 180, 1);
     expect(Math.acos(n[1] ?? 0)).toBeCloseTo((10 * Math.PI) / 180, 10);
 
-    groundNormal(points, Math.PI / 2, 0, n, 0);
+    normal(Math.PI / 2, 0);
     expect([...n]).toEqual([0, 1, 0]);
   });
 
   test('plantWeight follows the sole height in the clip', () => {
-    expect(plantWeight(0.002, 0.03, 0.1)).toBe(1);
-    expect(plantWeight(0.065, 0.03, 0.1)).toBeCloseTo(0.5, 12);
-    expect(plantWeight(0.2, 0.03, 0.1)).toBe(0);
+    const limits = { clearance: 0, plantHigh: 0.1, plantLow: 0.03 };
+    /** The weight of one sole height. */
+    const weight = (height: number) => {
+      const cells = new Float64Array([height, Number.NaN]);
+
+      plantWeight(cells, 0, limits);
+
+      return cells[1];
+    };
+
+    expect(weight(0.002)).toBe(1);
+    expect(weight(0.065)).toBeCloseTo(0.5, 12);
+    expect(weight(0.2)).toBe(0);
   });
 
   test('ankleHeight puts the lowest corner at the clearance', () => {
@@ -188,9 +210,20 @@ describe('foot IK helpers (T-535)', () => {
     const rel = new Float64Array([0, -0.08, 0, 0, -0.05, 0.15]);
     const grounds = new Float64Array([0, 0.06]);
 
-    expect(ankleHeight(rel, grounds, 0, 2, 0.01)).toBeCloseTo(0.12, 12);
-    expect(
-      ankleHeight(rel, new Float64Array([Number.NaN, Number.NaN]), 0, 2, 0)
-    ).toBeNaN();
+    const out = new Float64Array(1);
+    const limits = { clearance: 0.01, plantHigh: 0.04, plantLow: 0.01 };
+
+    ankleHeight(rel, grounds, 0, 2, limits, out, 0);
+    expect(out[0]).toBeCloseTo(0.12, 12);
+    ankleHeight(
+      rel,
+      new Float64Array([Number.NaN, Number.NaN]),
+      0,
+      2,
+      { ...limits, clearance: 0 },
+      out,
+      0
+    );
+    expect(out[0]).toBeNaN();
   });
 });

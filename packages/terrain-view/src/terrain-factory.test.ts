@@ -232,11 +232,22 @@ describe('createTerrainMesh', () => {
       mesh.updateMatrixWorld(true);
 
       let compared = 0;
+      // T-535: the batched form gives each point's height bit for bit.
+      const xy = new Float64Array(400);
+      const heights = new Float64Array(200);
+
+      for (let i = 0; i < 200; i += 1) {
+        xy[i * 2] = -1024 + 40 + ((i * 97.31) % 1950);
+        xy[i * 2 + 1] = -512 + 40 + ((i * 53.77) % 1950);
+      }
+      terrain.drawnHeights(xy, heights, 200);
 
       for (let i = 0; i < 200; i += 1) {
         // Torque points over the block, away from its outer edge.
         const x = -1024 + 40 + ((i * 97.31) % 1950);
         const y = -512 + 40 + ((i * 53.77) % 1950);
+
+        expect(Object.is(heights[i], terrain.drawnHeight(x, y))).toBe(true);
 
         raycaster.set(new Vector3(x, 10_000, -y), down);
 

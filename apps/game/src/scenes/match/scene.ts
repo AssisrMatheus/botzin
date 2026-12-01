@@ -691,7 +691,7 @@ export const composeMatch = async (
             ? undefined
             : [(extent[0] ?? 0) / 2, (extent[1] ?? 0) / 2];
         },
-        drawnTerrain: matchWorld.terrain?.drawnHeight,
+        drawnTerrain: matchWorld.terrain?.drawnHeights,
         // T-535: the leg solve skips bots past `ikRange` of the eye.
         eye: camera,
         rayT,

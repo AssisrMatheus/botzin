@@ -676,6 +676,8 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
         interiors: interiors.group,
         /** The simulation's ray over terrain and statics. */
         rayT: (from, to) => simLoop.rayT(from, to),
+        /** T-535: the ground drop's sole samples (heel and toe gaps in the harness). */
+        soleSamples: driver.entities.get(id)?.ground?.samples,
         statics: statics.group,
         terrain: terrain?.mesh,
         /** The simulation's terrain-only ray. */

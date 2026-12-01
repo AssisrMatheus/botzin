@@ -3,8 +3,13 @@ import { describe, expect, test } from 'bun:test';
 import { groundDropLevers } from './ground-drop-params.ts';
 import {
   createGroundDropState,
+  DROP_CELLS,
+  DROP_DT,
+  DROP_ORIGIN_Z,
+  DROP_TARGET,
   dropTarget,
   type GroundDropParams,
+  type GroundDropState,
   stepGroundDrop,
   touchesGround,
   turnSamples
@@ -12,6 +17,53 @@ import {
 
 /** The shipped defaults, as the driver reads them. */
 const params = (): GroundDropParams => ({ ...groundDropLevers.defaults });
+
+/** `dropTarget` for an origin height: the target it writes. */
+const targetOf = (
+  originZ: number,
+  local: Float64Array,
+  grounds: Float64Array,
+  count: number,
+  p: GroundDropParams
+) => {
+  const cells = new Float64Array(DROP_CELLS);
+
+  cells[DROP_ORIGIN_Z] = originZ;
+  dropTarget(cells, local, grounds, count, p);
+
+  return cells[DROP_TARGET];
+};
+
+/** `touchesGround` for an origin height and a contact distance. */
+const touches = (
+  originZ: number,
+  grounds: Float64Array,
+  count: number,
+  contact: number
+) => {
+  const cells = new Float64Array(DROP_CELLS);
+
+  cells[DROP_ORIGIN_Z] = originZ;
+
+  return touchesGround(cells, grounds, count, { ...params(), contact });
+};
+
+/** `stepGroundDrop` towards `target` over `dt` seconds: the offset it leaves. */
+const stepTo = (
+  state: GroundDropState,
+  target: number,
+  grounded: boolean,
+  dt: number,
+  p: GroundDropParams
+) => {
+  const cells = new Float64Array(DROP_CELLS);
+
+  cells[DROP_TARGET] = target;
+  cells[DROP_DT] = dt;
+  stepGroundDrop(state, cells, grounded, p);
+
+  return state.offset;
+};
 
 /** Two feet, heel and toe each, body-local Torque axes (forward +y), the soles 2 mm over the origin. */
 const FEET = new Float64Array([
@@ -50,7 +102,7 @@ describe('ground drop (T-534)', () => {
   test('on flat ground at the simulation rest offset the body stays where it is', () => {
     // The sim rests the box 0.01 over the ground; the soles are 0.002 over the origin.
     const grounds = groundsUnder(0.3, plane(100, 0));
-    const target = dropTarget(100.01, FEET, grounds, 4, params());
+    const target = targetOf(100.01, FEET, grounds, 4, params());
 
     expect(target).toBeCloseTo(0.01 - 0.012, 12);
   });
@@ -60,7 +112,7 @@ describe('ground drop (T-534)', () => {
     const rise = Math.tan((25 * Math.PI) / 180);
     const ground = plane(50, rise);
     const grounds = groundsUnder(0, ground);
-    const target = dropTarget(50.25, FEET, grounds, 4, params());
+    const target = targetOf(50.25, FEET, grounds, 4, params()) ?? 0;
     // After the drop, the least clearance over the four samples is the lever's clearance.
     let least = Number.POSITIVE_INFINITY;
 
@@ -79,12 +131,12 @@ describe('ground drop (T-534)', () => {
     const p = params();
 
     expect(
-      dropTarget(10, FEET, new Float64Array(4).fill(10.1), 4, p)
+      targetOf(10, FEET, new Float64Array(4).fill(10.1), 4, p)
     ).toBeCloseTo(p.clearance - (0.002 - 0.1), 12);
-    expect(dropTarget(10, FEET, new Float64Array(4).fill(12), 4, p)).toBe(
+    expect(targetOf(10, FEET, new Float64Array(4).fill(12), 4, p)).toBe(
       p.maxLift
     );
-    expect(dropTarget(10, FEET, new Float64Array(4).fill(5), 4, p)).toBe(
+    expect(targetOf(10, FEET, new Float64Array(4).fill(5), 4, p)).toBe(
       -p.maxDrop
     );
   });
@@ -92,24 +144,20 @@ describe('ground drop (T-534)', () => {
   test('samples with no ground are skipped, and none at all gives no offset', () => {
     const grounds = new Float64Array([Number.NaN, 9.9, Number.NaN, Number.NaN]);
 
-    expect(dropTarget(10, FEET, grounds, 4, params())).toBeCloseTo(
+    expect(targetOf(10, FEET, grounds, 4, params())).toBeCloseTo(
       0.01 - (10.002 - 9.9),
       12
     );
     expect(
-      dropTarget(10, FEET, new Float64Array(4).fill(Number.NaN), 4, params())
+      targetOf(10, FEET, new Float64Array(4).fill(Number.NaN), 4, params())
     ).toBe(0);
   });
 
   test('touchesGround reads the highest collision ground against the contact distance', () => {
-    expect(touchesGround(10, new Float64Array([9.5, 9.99]), 2, 0.12)).toBe(
-      true
-    );
-    expect(touchesGround(10, new Float64Array([9.5, 9.7]), 2, 0.12)).toBe(
-      false
-    );
+    expect(touches(10, new Float64Array([9.5, 9.99]), 2, 0.12)).toBe(true);
+    expect(touches(10, new Float64Array([9.5, 9.7]), 2, 0.12)).toBe(false);
     expect(
-      touchesGround(10, new Float64Array([Number.NaN, Number.NaN]), 2, 0.12)
+      touches(10, new Float64Array([Number.NaN, Number.NaN]), 2, 0.12)
     ).toBe(false);
   });
 
@@ -121,7 +169,7 @@ describe('ground drop (T-534)', () => {
       let offset = 0;
 
       for (let t = 0; t < seconds - 1e-9; t += dt)
-        offset = stepGroundDrop(state, -0.12, grounded, dt, p);
+        offset = stepTo(state, -0.12, grounded, dt, p);
 
       return { offset, state };
     };
@@ -141,7 +189,7 @@ describe('ground drop (T-534)', () => {
     let offset = state.offset;
 
     for (let i = 0; i < 120; i += 1)
-      offset = stepGroundDrop(state, 0, false, 1 / 60, p);
+      offset = stepTo(state, 0, false, 1 / 60, p);
     expect(Math.abs(offset)).toBeLessThan(1e-6);
   });
 
@@ -150,7 +198,7 @@ describe('ground drop (T-534)', () => {
     const state = createGroundDropState();
 
     state.weight = 1;
-    stepGroundDrop(state, -0.3, true, 0.01, p);
+    stepTo(state, -0.3, true, 0.01, p);
     expect(state.target).toBeCloseTo(-p.rate * 0.01, 12);
   });
 
@@ -160,7 +208,7 @@ describe('ground drop (T-534)', () => {
     state.weight = 1;
     state.target = -0.1;
     expect(
-      stepGroundDrop(state, -0.1, true, 1 / 60, { ...params(), mode: 'off' })
+      stepTo(state, -0.1, true, 1 / 60, { ...params(), mode: 'off' })
     ).toBe(0);
     expect(state.weight).toBe(0);
   });
@@ -174,8 +222,8 @@ describe('ground drop (T-534)', () => {
     const ik = createGroundDropState();
 
     for (let i = 0; i < 30; i += 1) {
-      stepGroundDrop(drop, -0.1, true, 1 / 60, { ...params(), mode: 'drop' });
-      stepGroundDrop(ik, -0.1, true, 1 / 60, { ...params(), mode: 'ik' });
+      stepTo(drop, -0.1, true, 1 / 60, { ...params(), mode: 'drop' });
+      stepTo(ik, -0.1, true, 1 / 60, { ...params(), mode: 'ik' });
     }
     expect(ik.offset).toBe(drop.offset);
   });

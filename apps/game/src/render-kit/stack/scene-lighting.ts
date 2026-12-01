@@ -37,6 +37,7 @@ import {
 import type { LightingModelId } from './frame-setup.ts';
 import type { GroundHit } from './interior-ambient.ts';
 
+import { GROUND_DROP_PIVOT } from '../animation/ground-drop.ts';
 import { WORLD_1_SUN } from '../world/world-environment.ts';
 import { dtsDiffuse } from './dts-diffuse.ts';
 import { createLocalLightSink } from './features/local-lights/pool.ts';
@@ -406,6 +407,24 @@ export const createSceneLighting = (
       position.x = world[12];
       position.y = world[13];
       position.z = world[14];
+
+      // T-535: a bot's body is drawn moved under its holder by the ground drop; the original lights a player from its own
+      // position (the box, `docs/research/bot-animation.md` "Where the body is drawn"), so the probe starts where the
+      // simulation puts the body: the pivot's offset, along the holder's up, is taken back out. Lowered, the mesh origin
+      // fell under an interior floor and the probe missed it (deadcolony-interior-bda drawn dark).
+      for (let node = object.parent; node !== null; node = node.parent) {
+        if (node.userData[GROUND_DROP_PIVOT] !== true) continue;
+
+        const holder = node.parent?.matrixWorld.elements;
+        const lift = node.position.y;
+
+        if (holder !== undefined) {
+          position.x = position.x - holder[4] * lift;
+          position.y = position.y - holder[5] * lift;
+          position.z = position.z - holder[6] * lift;
+        }
+        break;
+      }
 
       const hit = interiorProbe?.(position);
 

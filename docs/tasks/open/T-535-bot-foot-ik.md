@@ -3,7 +3,7 @@
 - **Goal:** G1
 - **Agent:** re-analyst
 - **Oracle:** `bun apps/game/e2e/foot-ground.ts --both-feet` prints PASS: each sole is within 0.03 m of the drawn ground under it at every measured spot, standing; the IK solver's pure unit tests pass; the allocation gate stays flat
-- **Attempts:** 2/3
+- **Attempts:** 3/3
 - **Depends on:** T-534
 
 ## Objective
@@ -15,7 +15,7 @@ and a two-bone leg solve bends the other leg, with the soles tilted to the groun
 
 - [x] Standing on every measured slope, each sole is within 0.03 m of the drawn ground under it and neither knee bends backwards or past its reach (clamped, falling back to T-534's drop)
 - [x] While running, the IK weight follows the foot's planted phase (the sequence's foot triggers or foot height in the clip), so swinging feet keep their animation; blends by frame time
-- [ ] Off in the air, in water, dead, and beyond a distance where it cannot be seen; lever `ik` in T-534's group
+- [ ] Off in the air, in water, dead, and beyond a distance where it cannot be seen; lever `ik` in T-534's group (air, water, dead and landing: `PASS foot-ground-states 4/4`, `work/t-531/after-ik/states-a3.log`; the distance has no check output yet)
 - [ ] The solve runs after the animation pose and before skinning, writes bone matrices only, allocates nothing per frame, and costs are reported for 8 bots (ms per frame)
 - [ ] Spec and research updated; ADR only if a library is used (original code preferred)
 
@@ -169,3 +169,53 @@ References (owner asked for a web search, 2026-12-01):
   `drop` runs with equal lengths to 1e-15.
 - **Not ticked:** off in the air, water, dead and far (no check output this attempt); allocation (see above); spec
   updated (`animation.md` Ground drop, Foot IK, Tests, Covers) but no research note.
+
+### Attempt 3 (re-analyst, 2026-12-01)
+
+- **Allocation (a).** Cause found with a Node microbenchmark of the driver on a synthetic Bip01 rig
+  (`work/t-531/after-ik/a3/bench.ts`): the browser runs the drop's frame path in V8's mid tier (Maglev) for thousands of
+  frames (Node `--no-turbofan`, 3000 frames: 6.7 KB per frame in `ik`, the browser's attempt-2 profile 4.2 KB), where
+  `Math.sqrt`, `Math.atan2`, `Math.min`, `Math.max`, `Math.sign`, `Math.trunc`, `Number.isNaN` (16-32 B a call), `for...of`
+  (545 B a call of two chains), every double passed to or returned from a non-inlined call, and loop-carried doubles in
+  `ikTarget` box; `**`, `Math.atan`, `sin`, `cos`, `exp`, `abs` do not (micro tests `/tmp`, numbers in the spec). Rewrite,
+  same logic: numbers through `Float64Array` cells (`NORMAL_*`, `DROP_*` slots, `scaleRotation`'s weight cell,
+  `plantWeight` and `ankleHeight` write their result, `stepGroundDrop`/`dropTarget`/`touchesGround` read cells, `update`
+  returns nothing), `ikTarget`'s running bounds in cells, indexed loops (suppression with the reason), rotation matrices
+  written from quaternion cells (no `Quaternion.set`), `** 0.5`, `angleOf` via `Math.atan`, NaN as
+  `!(x <= Number.POSITIVE_INFINITY)`, the water asked only when the origin moved, and the drawn terrain for all 21
+  samples in one call (`TerrainMesh.drawnHeights`, `packages/terrain-view`; the old per-point `drawnHeight` now wraps it).
+  **Measured the same way** (`--alloc 20`, swamp-steep-1, 3000 warm frames, real GPU nvidia/ampere):
+  `ik` **4229.6 -> 28.5 B/frame** (25.7 before the T-536 deepest-offset line), `drop` **~2100 -> 22.4 B/frame** (`alloc-narrow-a3-ik.log`, `alloc-narrow-a3-drop.log`).
+  Residue by site: `update` 17.7/7.6 B and `stepGroundDrop` 10.8/14.8 B per frame (`ik`/`drop`): the body pivot's
+  `position.y` and the drop state's field stores (HYPOTHESIS: Tagged field representations, T-327's mechanism). The
+  terrain lookup no longer appears. Node proxy after the change: `ik` 7.9, `drop` 9.6 B/frame in Maglev.
+- **Light probe (b).** `scene-lighting.ts` (probe origin only): the probe walks up from the drawn mesh to the pivot the
+  driver marks (`GROUND_DROP_PIVOT`, `ground-drop.ts`) and takes its offset back out along the holder's up, so it starts
+  at the simulation position. Checked the other per-object position readers: distance fog reads the holder already
+  (`world-fog-shapes.ts` `fogOriginOf`, `markFogOrigin`); the shape detail level (`shape-detail.ts` `ownerOf`) and the
+  renderer's frustum culling read the drawn body, which is where it is drawn (correct for culling; the detail distance
+  moves by the offset, at most 0.5 m); the projected shadow follows the drawn body by T-534's table. Frames:
+  before `work/t-531/matched/ik/deadcolony-interior-bda.png` (attempt 2, bot dark), after
+  `work/t-531/after-ik/a3/matched-ik/deadcolony-interior-bda.png` (lit as `off`), both viewed.
+- **Air, water, dead (c).** Harness `--states` (additive): on world_1, before its spots on a fresh page (the jump needs
+  the turn; after six spots' settles the bot did not lift off, HYPOTHESIS: the turn had run out), a jump (space down and up
+  on separate ticks; a 6 m fall when there is no lift-off, labelled), shallow water found from the sim ground inside
+  world_1's `WaterBlock`, and `sim.kill`; a `STATE` line per tick and `PASS|FAIL foot-ground-states`.
+  `work/t-531/after-ik/states-a3.log` (`--map world_1 --both-feet --states`, final code): **PASS 4/4**: air (jump) worst
+  weight 0.015, offset 0.002, IK 0.001 once 320 ms off the ground; landing back over 0.95 233 ms after touch-down (last
+  0.998, IK 0.993/0.996); water at -80,-320,42.91 weight 0.000; dead weight 0.003 320 ms after the kill. The full run
+  (`oracle-a3.log`) ran the check after the spots: no lift-off, its 3 m fall too short to judge (air FAIL, landing,
+  water and dead PASS); the harness then moved the check before the spots, harness only.
+- **Frames and tilt (d).** `work/t-531/after-ik/<spot>.png` regenerated on the final code (full run); viewed
+  swamp-steep-1, deadcolony-steep-1, world_1-steep-1: each sole follows the slope line, no level sole on its toe. New
+  harness `SOLE` lines (sole samples placed through the drawn foot bones, drawn ground under each): **swamp-steep-1 L heel
+  0.011 toe 0.011 m, sole pitch 28.4 deg against ground 28.5; R heel 0.011 toe 0.011, 28.7 against 28.7**. Nothing to fix.
+- **Oracle, final code** (`work/t-531/after-ik/oracle-a3.log`, real GPU, after T-536's deepest-offset change, which
+  keeps Bot01 at 0.5 m): `PASS foot-ground 27/27` (max 0.010),
+  `PASS foot-ground-far 27/27` (max 0.015), `PASS foot-ground-sunk` (deepest -0.002), `PASS foot-ground-both 27/27`
+  (worst 0.012; reach-limited world_4-steep-3 and world_1-steep-2 as in attempt 2). Unit tests: 59 pass
+  (`render-kit/animation/`), terrain-view 4 pass (the batched lookup equals the per-point one bit for bit).
+- **Cost.** `work/t-531/after-ik/run-trace-a3.log` (world_1-steep-2): 0.014 ms per bot standing (120 frames), 0.020 ms
+  running (40 ticks), 8 bots 0.113 and 0.160 ms per frame (attempt 2: 0.15 and 0.22), at the browser's 0.1 ms timer.
+- **Not ticked:** "beyond a distance" (the `ikRange` skip has no check output this attempt: the far reading prints gaps,
+  not the solve state); "allocates nothing per frame" (28.5 B per frame remain, named above).

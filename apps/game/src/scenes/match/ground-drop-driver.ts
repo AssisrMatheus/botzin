@@ -16,9 +16,14 @@
 // foot bone's current world matrix. Mode `ik` then drops the body to the lower planted foot's ground, then bends each leg with the
 // two-bone solve (`render-kit/animation/foot-ik.ts`) and tilts the foot to the ground. It runs after the animator wrote
 // the pose to the bones and before the renderer builds the world and skinning matrices, and writes bone matrices only.
+//
+// Allocation (T-535 attempt 3): the frame path passes numbers through `Float64Array` cells, never as arguments to or
+// results of another function, and uses none of `Math.sqrt`, `Math.atan2`, `Math.min`, `Math.max`, `Number.isNaN`: V8's
+// mid tier (Maglev), where this code sits for thousands of frames, boxes each of them (`foot-ik.ts` `length2`). A ground
+// is missing when `!(ground <= Number.POSITIVE_INFINITY)`, false only for NaN.
 import type { Object3D } from 'three/webgpu';
 
-import { Matrix4, Quaternion } from 'three/webgpu';
+import { Matrix4 } from 'three/webgpu';
 
 import type { GroundDropParams } from '../../render-kit/animation/ground-drop.ts';
 import type { SoleRig } from '../../render-kit/animation/sole-footprint.ts';
@@ -36,8 +41,9 @@ import {
   IK_REACH,
   IK_TARGET,
   IK_WEIGHT,
-  length2,
-  length3,
+  NORMAL_CELLS,
+  NORMAL_MAX_TILT,
+  NORMAL_WEIGHT,
   plantWeight,
   rotationBetween,
   scaleRotation,
@@ -45,7 +51,12 @@ import {
 } from '../../render-kit/animation/foot-ik.ts';
 import {
   createGroundDropState,
+  DROP_CELLS,
+  DROP_DT,
+  DROP_ORIGIN_Z,
+  DROP_TARGET,
   dropTarget,
+  GROUND_DROP_PIVOT,
   stepGroundDrop,
   touchesGround
 } from '../../render-kit/animation/ground-drop.ts';
@@ -61,15 +72,18 @@ import {
 export type GroundDropSources = Readonly<{
   /** A bot definition's `boundingBox` half extents in x and y (`PlayerData.boundingBox`), or undefined. */
   box: (defId: string) => readonly [number, number] | undefined;
-  /** The drawn terrain's height under a Torque point (`NaN` where it draws none or has no level of detail). */
-  drawnTerrain?: (x: number, y: number) => number;
+  /**
+   * The drawn terrain's height under `count` Torque points (`x y` pairs in `xy`) into `out` (`NaN` where it draws none or
+   * has no level of detail): `TerrainMesh.drawnHeights`, one call per frame (T-535).
+   */
+  drawnTerrain?: (xy: Float64Array, out: Float64Array, count: number) => void;
   /** The eye the frame is drawn from (its world matrix); the leg solve skips bots past `ikRange` of it (T-535). */
   eye?: Object3D;
   /** The simulation's ray over terrain, statics and interiors: fraction of `from -> to`, `-1` for none. */
   rayT: (from: Point, to: Point) => number;
   /** The simulation's terrain-only ray: fraction of `from -> to`, `-1` for none. */
   terrainT: (from: Point, to: Point) => number;
-  /** Whether a Torque point is in a `WaterBlock`. */
+  /** Whether a Torque point is in a `WaterBlock` (asked again only when the origin moved, `MOVED`). */
   water?: (x: number, y: number, z: number) => boolean;
 }>;
 
@@ -82,6 +96,15 @@ const RAY_UP = 0.3;
 const RAY_DOWN = 2.5;
 /** A sample's collision ray is cast again when the sample or the origin's height moved more than this, metres. */
 const MOVED = 0.001;
+/** `ikTarget`'s bounds cells: the nearer sole's drop, the lower foot's, and the legs' lower and upper bounds. */
+const NEAR = 0;
+const LOW = 1;
+const LO = 2;
+const HI = 3;
+/** The deepest body offset `ik` takes for this bot (`update` writes it from the box, T-536). */
+const DEEPEST = 4;
+/** A bound no body offset reaches, metres (`ikTarget`'s running bounds start here). */
+const UNBOUNDED = 1e9;
 /** Two grounds closer than this are the same surface, metres. */
 const SAME = 0.002;
 /** Box samples: its four world-aligned corners and its centre (the box never turns, `player_move.rs` `scaled_box`). */
@@ -143,6 +166,8 @@ export type BotGroundDrop = {
   readonly collision: Float64Array;
   /** The sole samples where the animation puts them this frame, scene axes, body offset 0. */
   readonly corners: Float64Array;
+  /** The drawn terrain under each sample this frame (`NaN` where none). */
+  readonly drawn: Float64Array;
   /** This frame's grounded inputs, for the debug seam: alive, in water, touching the ground (1 or 0). */
   readonly flags: Uint8Array;
   /** Ground under each sample used this frame (the drawn terrain where the collision ground is terrain). */
@@ -162,6 +187,8 @@ export type BotGroundDrop = {
   readonly terrain: Uint8Array;
   /** Times each `ik` update into the `ms` cell (set through the debug seam; off in play). */
   timed: boolean;
+  /** Where the water was last asked (x, y, z) and its answer (1 or 0); `NaN` until asked. */
+  readonly wet: Float64Array;
   /** World x y of each sample. */
   readonly xy: Float64Array;
 };
@@ -171,6 +198,7 @@ export const createBotGroundDrop = (): BotGroundDrop => ({
   chains: undefined,
   collision: new Float64Array(SAMPLES),
   corners: new Float64Array(SOLE_SAMPLES * 3),
+  drawn: new Float64Array(SAMPLES),
   flags: new Uint8Array(3),
   grounds: new Float64Array(SAMPLES),
   ik: new Float64Array(IK_STATE_CELLS).fill(1, 0, 3),
@@ -181,6 +209,7 @@ export const createBotGroundDrop = (): BotGroundDrop => ({
   state: createGroundDropState(),
   terrain: new Uint8Array(SAMPLES),
   timed: false,
+  wet: new Float64Array(4).fill(Number.NaN),
   xy: new Float64Array(SAMPLES * 2)
 });
 
@@ -204,8 +233,9 @@ export type GroundDropInput = {
 };
 
 /**
- * Builds the drop over the match's ground sources. `update` writes the body pivot's height under the holder and returns
- * the offset (metres, negative lowers); it allocates nothing after a shape's sole rig and a bot's leg chains are read.
+ * Builds the drop over the match's ground sources. `update` writes the body pivot's height under the holder (the offset,
+ * metres, negative lowers; also in the bot's `state.offset`); it allocates nothing after a shape's sole rig and a bot's leg
+ * chains are read.
  */
 export const createGroundDropDriver = (
   sources: GroundDropSources,
@@ -223,8 +253,10 @@ export const createGroundDropDriver = (
   const pair = new Float64Array(6);
   /** Rotation quaternions: the thigh's at 0, the calf's at 4, the foot's tilt at 8. */
   const turns = new Float64Array(12);
-  /** One sole's corners (x, ground, z) for `groundNormal`, then the ground normal at 12. */
-  const plane = new Float64Array(15);
+  /** One sole's corners (x, ground, z) for `groundNormal`, then its limit and weight (`NORMAL_*`). */
+  const plane = new Float64Array(NORMAL_CELLS);
+  /** The limited ground normal `groundNormal` writes. */
+  const normal = new Float64Array(3);
   /** One sole's corner offsets from the ankle after the tilt. */
   const rel = new Float64Array(CORNERS * 3);
   /** The posed soles' heights for `dropTarget` (z at each sample's third slot, scene y; origin 0). */
@@ -237,9 +269,18 @@ export const createGroundDropDriver = (
   const ankles = new Float64Array(2);
   /** The ground's unlimited normal under the sole `prepareFeet` is on. */
   const slope = new Float64Array(3);
+  /** `ikTarget`'s running bounds (`NEAR`, `LOW`, `LO`, `HI`). */
+  const bounds = new Float64Array(5);
   /** `ikTarget`'s result: the body target, and 1 when the lower foot's drop fits the clamp. */
   const bodyCells = new Float64Array(2);
-  const quaternion = new Quaternion();
+  /** The drop rule's number cells (`DROP_*`). */
+  const dropCells = new Float64Array(DROP_CELLS);
+  /** `plantWeight`'s cells: a sole height, then its weight. */
+  const plantCells = new Float64Array(2);
+  /** `turnAbout`'s pivot point, x y z. */
+  const pivotPoint = new Float64Array(3);
+  /** `solveLeg`'s weights: the ankle's (0), the foot tilt's (1). */
+  const legWeights = new Float64Array(2);
   const turn = new Matrix4();
   const inverse = new Matrix4();
   const footBefore = new Matrix4();
@@ -300,8 +341,17 @@ export const createGroundDropDriver = (
     pivot: Object3D
   ) => {
     pivot.updateWorldMatrix(true, false);
-    for (const chain of chains) {
-      for (const node of chain) {
+    // Indexed loops: a `for...of` here allocated its iterators every frame in V8's mid tier (545 B a call of two chains,
+    // Node 24 `--no-turbofan`, T-535 attempt 3).
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- for...of allocates iterators per frame in V8's mid tier (T-535)
+    for (let c = 0; c < chains.length; c += 1) {
+      const chain = chains[c] ?? [];
+
+      // eslint-disable-next-line @typescript-eslint/prefer-for-of -- for...of allocates iterators per frame in V8's mid tier (T-535)
+      for (let n = 0; n < chain.length; n += 1) {
+        const node = chain[n];
+
+        if (node === undefined) continue;
         if (node.matrixAutoUpdate) node.updateMatrix();
         if (node.parent !== null)
           node.matrixWorld.multiplyMatrices(
@@ -310,6 +360,44 @@ export const createGroundDropDriver = (
           );
       }
     }
+  };
+
+  /** Writes the rotation matrix of the quaternion `q[at..at+4]` (`x y z w`, unit) into `turn` (as three.js composes it). */
+  const turnOf = (q: Float64Array, at: number) => {
+    const x = q[at] ?? 0;
+    const y = q[at + 1] ?? 0;
+    const z = q[at + 2] ?? 0;
+    const w = q[at + 3] ?? 1;
+    const x2 = x + x;
+    const y2 = y + y;
+    const z2 = z + z;
+    const xx = x * x2;
+    const xy = x * y2;
+    const xz = x * z2;
+    const yy = y * y2;
+    const yz = y * z2;
+    const zz = z * z2;
+    const wx = w * x2;
+    const wy = w * y2;
+    const wz = w * z2;
+    const te = turn.elements;
+
+    te[0] = 1 - (yy + zz);
+    te[1] = xy + wz;
+    te[2] = xz - wy;
+    te[3] = 0;
+    te[4] = xy - wz;
+    te[5] = 1 - (xx + zz);
+    te[6] = yz + wx;
+    te[7] = 0;
+    te[8] = xz + wy;
+    te[9] = yz - wx;
+    te[10] = 1 - (xx + yy);
+    te[11] = 0;
+    te[12] = 0;
+    te[13] = 0;
+    te[14] = 0;
+    te[15] = 1;
   };
 
   /** The shape's sole rig, read once from bind data (`null`: none), and its body-local box samples. */
@@ -398,8 +486,10 @@ export const createGroundDropDriver = (
     drop: BotGroundDrop,
     rig: SoleRig,
     chains: readonly (readonly Object3D[])[],
-    originY: number
+    holder: Object3D
   ) => {
+    const originY = holder.matrixWorld.elements[13];
+
     for (let side = 0; side < 2; side += 1) {
       const e = chains[side]?.at(-1)?.matrixWorld.elements;
       let low = Number.POSITIVE_INFINITY;
@@ -459,7 +549,7 @@ export const createGroundDropDriver = (
         const ground = drop.grounds[side * CORNERS + c] ?? Number.NaN;
 
         soleGrounds[side * CORNERS + c] = ground;
-        if (!Number.isNaN(ground)) grounded += 1;
+        if (ground <= Number.POSITIVE_INFINITY) grounded += 1;
       }
 
       // The ground plane under the sole from its four diagonal samples (in order around it).
@@ -468,7 +558,7 @@ export const createGroundDropDriver = (
         const ground = drop.grounds[i] ?? Number.NaN;
 
         plane[q * 3] = drop.corners[i * 3] ?? 0;
-        plane[q * 3 + 1] = Number.isNaN(ground)
+        plane[q * 3 + 1] = !(ground <= Number.POSITIVE_INFINITY)
           ? (drop.corners[i * 3 + 1] ?? 0)
           : ground;
         plane[q * 3 + 2] = drop.corners[i * 3 + 2] ?? 0;
@@ -477,9 +567,12 @@ export const createGroundDropDriver = (
       if (grounded === 0) continue;
 
       // The tilt: the sole's up direction now onto the ground's normal (limited), a planted-weight part of the way.
-      groundNormal(plane, (params.maxTilt * Math.PI) / 180, 1, plane, 12);
+      plane[NORMAL_WEIGHT] = 1;
+      plane[NORMAL_MAX_TILT] = (params.maxTilt * Math.PI) / 180;
+      groundNormal(plane, normal, 0);
       // The ground's own (unlimited) normal, to follow its height where the tilt moves a corner.
-      groundNormal(plane, Math.PI / 2, 1, slope, 0);
+      plane[NORMAL_MAX_TILT] = Math.PI / 2;
+      groundNormal(plane, slope, 0);
 
       const nx = rig.normals[side * 3] ?? 0;
       const ny = rig.normals[side * 3 + 1] ?? 1;
@@ -488,24 +581,19 @@ export const createGroundDropDriver = (
       pair[0] = fe[0] * nx + fe[4] * ny + fe[8] * nz;
       pair[1] = fe[1] * nx + fe[5] * ny + fe[9] * nz;
       pair[2] = fe[2] * nx + fe[6] * ny + fe[10] * nz;
-      pair[3] = plane[12] ?? 0;
-      pair[4] = plane[13] ?? 1;
-      pair[5] = plane[14] ?? 0;
+      pair[3] = normal[0] ?? 0;
+      pair[4] = normal[1] ?? 1;
+      pair[5] = normal[2] ?? 0;
       rotationBetween(pair, 0, 3, tilts, side * 4);
       scaleRotation(
         tilts,
         side * 4,
-        drop.ik[side === 0 ? IK_STATE.plantL : IK_STATE.plantR] ?? 0
+        drop.ik,
+        side === 0 ? IK_STATE.plantL : IK_STATE.plantR
       );
 
       // Corner offsets from the ankle after the tilt; the ankle height that rests the lowest on its ground.
-      quaternion.set(
-        tilts[side * 4] ?? 0,
-        tilts[side * 4 + 1] ?? 0,
-        tilts[side * 4 + 2] ?? 0,
-        tilts[side * 4 + 3] ?? 1
-      );
-      turn.makeRotationFromQuaternion(quaternion);
+      turnOf(tilts, side * 4);
 
       const te = turn.elements;
 
@@ -531,12 +619,14 @@ export const createGroundDropDriver = (
             (sy > 0 ? sy : 1);
       }
 
-      need[side] = ankleHeight(
+      ankleHeight(
         rel,
         soleGrounds,
         side * CORNERS,
         CORNERS,
-        params.clearance
+        params,
+        need,
+        side
       );
     }
   };
@@ -545,52 +635,57 @@ export const createGroundDropDriver = (
    * The `ik` body target. `near` is the drop that rests the nearer untilted sole at the clearance (T-534's, what is drawn
    * where the solve does not run); `low` the one that rests the lower planted foot's tilted sole (each foot's offset
    * blended towards `near` by `1 - planted weight`, so a swinging foot does not pull the body down). The target is
-   * `near + (low - near) * reach`, clamped to `[-maxDrop, maxLift]`. Writes into `bodyCells` the target (0) and whether
+   * `near + (low - near) * reach`, clamped to `[-deepest, maxLift]` (`maxDrop`, or deeper for a wide box: `update`). Writes into `bodyCells` the target (0) and whether
    * `low` fits the clamp (1).
    */
   const ikTarget = (
     drop: BotGroundDrop,
     chains: readonly (readonly Object3D[])[]
   ) => {
-    let near = Number.NEGATIVE_INFINITY;
+    const deepest = bounds[DEEPEST] ?? params.maxDrop;
+    // The running bounds live in `bounds` cells, not in loop variables: V8's mid tier kept such doubles boxed, one heap
+    // number per change (about 0.1 KB a frame, `work/t-531/after-ik/a3/`).
+    bounds[NEAR] = -UNBOUNDED;
 
     for (let i = 0; i < SOLE_SAMPLES; i += 1) {
       const ground = drop.grounds[i] ?? Number.NaN;
 
-      if (Number.isNaN(ground)) continue;
+      if (!(ground <= Number.POSITIVE_INFINITY)) continue;
 
       const offset =
         params.clearance - ((drop.corners[i * 3 + 1] ?? 0) - ground);
 
-      if (offset > near) near = offset;
+      if (offset > bounds[NEAR]) bounds[NEAR] = offset;
     }
 
-    if (near === Number.NEGATIVE_INFINITY) {
+    const near = bounds[NEAR];
+
+    if (near === -UNBOUNDED) {
       bodyCells[0] = 0;
       bodyCells[1] = 0;
 
       return;
     }
 
-    let low = Number.POSITIVE_INFINITY;
+    bounds[LOW] = UNBOUNDED;
 
     for (let side = 0; side < 2; side += 1) {
       const wanted = need[side] ?? Number.NaN;
       const plant =
         drop.ik[side === 0 ? IK_STATE.plantL : IK_STATE.plantR] ?? 0;
-      const offset = Number.isNaN(wanted)
+      const offset = !(wanted <= Number.POSITIVE_INFINITY)
         ? near
         : plant * (wanted - (ankles[side] ?? 0)) + (1 - plant) * near;
 
-      if (offset < low) low = offset;
+      if (offset < bounds[LOW]) bounds[LOW] = offset;
     }
 
     // Each planted leg bounds the body offset: with its hip lowered by the offset, its ankle target must lie between the
     // leg's fold (|thigh - calf| plus the solve's margin) and `IK_REACH` of its length, measured on this frame's pose at
     // full weight. Where the lower foot's drop folds the other leg past its limit, the body drops only as far as that
     // bent leg allows: the uphill foot plants and the downhill leg reaches as far as it straightens (the reach limit).
-    let lo = Number.NEGATIVE_INFINITY;
-    let hi = Number.POSITIVE_INFINITY;
+    bounds[LO] = -UNBOUNDED;
+    bounds[HI] = UNBOUNDED;
 
     for (let side = 0; side < 2; side += 1) {
       const chain = chains[side];
@@ -598,7 +693,11 @@ export const createGroundDropDriver = (
       const plant =
         drop.ik[side === 0 ? IK_STATE.plantL : IK_STATE.plantR] ?? 0;
 
-      if (chain === undefined || Number.isNaN(wanted) || plant <= 1e-3)
+      if (
+        chain === undefined ||
+        !(wanted <= Number.POSITIVE_INFINITY) ||
+        plant <= 1e-3
+      )
         continue;
 
       const he = chain.at(-3)?.matrixWorld.elements;
@@ -607,31 +706,40 @@ export const createGroundDropDriver = (
 
       if (he === undefined || ke === undefined || fe === undefined) continue;
 
-      const thigh = length3(ke[12] - he[12], ke[13] - he[13], ke[14] - he[14]);
-      const calf = length3(fe[12] - ke[12], fe[13] - ke[13], fe[14] - ke[14]);
+      const tx = ke[12] - he[12];
+      const ty = ke[13] - he[13];
+      const tz = ke[14] - he[14];
+      const cx = fe[12] - ke[12];
+      const cy = fe[13] - ke[13];
+      const cz = fe[14] - ke[14];
+      const sx = fe[12] - he[12];
+      const sy = fe[13] - he[13];
+      const sz = fe[14] - he[14];
+      const thigh = (tx * tx + ty * ty + tz * tz) ** 0.5;
+      const calf = (cx * cx + cy * cy + cz * cz) ** 0.5;
       // A leg reaches whatever is within the span its pose already has: the idle legs stand nearly straight, past
       // `IK_REACH` on some frames, and the lower foot's target is its own ankle.
-      const now = length3(fe[12] - he[12], fe[13] - he[13], fe[14] - he[14]);
-      const longest = Math.max((thigh + calf) * IK_REACH, now);
-      const shortest = Math.min(
-        Math.abs(thigh - calf) + (thigh + calf) * (1 - IK_REACH),
-        now
-      );
+      const now = (sx * sx + sy * sy + sz * sz) ** 0.5;
+      const full = (thigh + calf) * IK_REACH;
+      const longest = full > now ? full : now;
+      const folded = Math.abs(thigh - calf) + (thigh + calf) * (1 - IK_REACH);
+      const shortest = folded < now ? folded : now;
       // The target keeps the ankle's x and z: only the hip-to-target height moves with the offset.
-      const across = length2(fe[12] - he[12], fe[14] - he[14]);
+      const across2 = sx * sx + sz * sz;
       const down = wanted - he[13];
-      const fold = Math.sqrt(
-        Math.max(0, shortest * shortest - across * across)
-      );
-      const stretch = Math.sqrt(
-        Math.max(0, longest * longest - across * across)
-      );
+      const foldSquared = shortest * shortest - across2;
+      const stretchSquared = longest * longest - across2;
+      const fold = foldSquared > 0 ? foldSquared ** 0.5 : 0;
+      const stretch = stretchSquared > 0 ? stretchSquared ** 0.5 : 0;
 
       // The hip at `he[13] + offset` stands `fold` to `stretch` over the target.
-      if (down + fold > lo) lo = down + fold;
-      if (down + stretch < hi) hi = down + stretch;
+      if (down + fold > bounds[LO]) bounds[LO] = down + fold;
+      if (down + stretch < bounds[HI]) bounds[HI] = down + stretch;
     }
 
+    const low = bounds[LOW];
+    const lo = bounds[LO];
+    const hi = bounds[HI];
     // The fold bound wins over the stretch bound: a sole never sinks to let the other one reach.
     let limited = low > hi ? hi : low;
 
@@ -640,30 +748,21 @@ export const createGroundDropDriver = (
     const target = near + (limited - near) * (drop.ik[IK_STATE.reach] ?? 0);
 
     bodyCells[0] =
-      target < -params.maxDrop
-        ? -params.maxDrop
+      target < -deepest
+        ? -deepest
         : target > params.maxLift
           ? params.maxLift
           : target;
-    bodyCells[1] =
-      limited >= -params.maxDrop && limited <= params.maxLift ? 1 : 0;
+    bodyCells[1] = limited >= -deepest && limited <= params.maxLift ? 1 : 0;
   };
 
-  /** Rotates `m` by the quaternion at `turns[at]` about the world point (x, y, z), in place. */
-  const turnAbout = (
-    m: Matrix4,
-    at: number,
-    x: number,
-    y: number,
-    z: number
-  ) => {
-    quaternion.set(
-      turns[at] ?? 0,
-      turns[at + 1] ?? 0,
-      turns[at + 2] ?? 0,
-      turns[at + 3] ?? 1
-    );
-    turn.makeRotationFromQuaternion(quaternion);
+  /** Rotates `m` by the quaternion at `turns[at]` about the world point in `pivotPoint`, in place. */
+  const turnAbout = (m: Matrix4, at: number) => {
+    const x = pivotPoint[0] ?? 0;
+    const y = pivotPoint[1] ?? 0;
+    const z = pivotPoint[2] ?? 0;
+
+    turnOf(turns, at);
     m.elements[12] = m.elements[12] - x;
     m.elements[13] = m.elements[13] - y;
     m.elements[14] = m.elements[14] - z;
@@ -687,16 +786,15 @@ export const createGroundDropDriver = (
 
   /**
    * Solves one leg (side 0 left, 1 right) with the body offset applied and the chains up to date: puts the ankle at the
-   * height `prepareFeet` found, `weight` of the way, bends thigh and calf with `solveTwoBone`, tilts the foot by its
-   * tilt scaled by `tiltScale`, and writes the three bones' matrices. Returns whether the leg reached its target.
+   * height `prepareFeet` found, `legWeights[0]` of the way, bends thigh and calf with `solveTwoBone`, tilts the foot by
+   * its tilt scaled by `legWeights[1]`, and writes the three bones' matrices. Returns whether the leg reached its target.
    */
   const solveLeg = (
     drop: BotGroundDrop,
     chain: readonly Object3D[],
-    side: number,
-    weight: number,
-    tiltScale: number
+    side: number
   ) => {
+    const weight = legWeights[0] ?? 0;
     const foot = chain.at(-1);
     const calf = chain.at(-2);
     const thigh = chain.at(-3);
@@ -706,7 +804,7 @@ export const createGroundDropDriver = (
       foot === undefined ||
       calf === undefined ||
       thigh === undefined ||
-      Number.isNaN(height)
+      !(height <= Number.POSITIVE_INFINITY)
     )
       return true;
 
@@ -748,7 +846,10 @@ export const createGroundDropDriver = (
     }
     rotationBetween(pair, 0, 3, turns, 0);
     world.copy(thigh.matrixWorld);
-    turnAbout(world, 0, io[IK_HIP], io[IK_HIP + 1] ?? 0, io[IK_HIP + 2] ?? 0);
+    pivotPoint[0] = io[IK_HIP];
+    pivotPoint[1] = io[IK_HIP + 1] ?? 0;
+    pivotPoint[2] = io[IK_HIP + 2] ?? 0;
+    turnAbout(world, 0);
     writeLocal(thigh, world);
 
     // Calf: under the turned thigh, turn about the knee so the ankle lands on the solved ankle.
@@ -767,7 +868,10 @@ export const createGroundDropDriver = (
     pair[5] = (io[IK_OUT_ANKLE + 2] ?? 0) - kz;
     rotationBetween(pair, 0, 3, turns, 4);
     world.copy(calf.matrixWorld);
-    turnAbout(world, 4, kx, ky, kz);
+    pivotPoint[0] = kx;
+    pivotPoint[1] = ky;
+    pivotPoint[2] = kz;
+    turnAbout(world, 4);
     writeLocal(calf, world);
 
     // Foot: its animated orientation tilted to the ground, at the solved ankle.
@@ -775,9 +879,12 @@ export const createGroundDropDriver = (
     turns[9] = tilts[side * 4 + 1] ?? 0;
     turns[10] = tilts[side * 4 + 2] ?? 0;
     turns[11] = tilts[side * 4 + 3] ?? 1;
-    scaleRotation(turns, 8, tiltScale);
+    scaleRotation(turns, 8, legWeights, 1);
     world.copy(footBefore);
-    turnAbout(world, 8, ax, ay, az);
+    pivotPoint[0] = ax;
+    pivotPoint[1] = ay;
+    pivotPoint[2] = az;
+    turnAbout(world, 8);
     foot.matrixWorld.multiplyMatrices(calf.matrixWorld, foot.matrix);
     world.elements[12] = foot.matrixWorld.elements[12];
     world.elements[13] = foot.matrixWorld.elements[13];
@@ -787,17 +894,23 @@ export const createGroundDropDriver = (
     return reached;
   };
 
-  /** Moves one bot's body onto the drawn ground for this frame (and, in `ik` mode, its feet); returns the offset. */
+  /** Moves one bot's body onto the drawn ground for this frame (and, in `ik` mode, its feet); the offset is `state.offset`. */
   const update = (drop: BotGroundDrop, input: GroundDropInput) => {
     // The cost probe (debug seam only): off in play, so no clock is read per frame.
     const started = drop.timed ? performance.now() : 0;
     const pivot = input.model.parent;
 
-    if (pivot === null) return 0;
+    if (pivot === null) return;
+
+    // The light probe takes this pivot's offset out (`GROUND_DROP_PIVOT`); set once per pivot.
+    if (pivot.userData[GROUND_DROP_PIVOT] !== true)
+      pivot.userData[GROUND_DROP_PIVOT] = true;
 
     drop.ik[IK_STATE.solved] = 0;
     drop.ik[IK_STATE.liftL] = 0;
     drop.ik[IK_STATE.liftR] = 0;
+    dropCells[DROP_DT] = input.dt;
+    dropCells[DROP_ORIGIN_Z] = input.z;
 
     const rig = params.mode === 'off' ? undefined : rigOf(drop, input);
     const local = rig === undefined ? undefined : samplesOf(input);
@@ -812,17 +925,17 @@ export const createGroundDropDriver = (
     const chains = drop.chains ?? null;
 
     if (rig === undefined || local === undefined || chains === null) {
-      pivot.position.y = stepGroundDrop(drop.state, 0, false, input.dt, params);
+      dropCells[DROP_TARGET] = 0;
+      stepGroundDrop(drop.state, dropCells, false, params);
+      pivot.position.y = drop.state.offset;
 
-      return pivot.position.y;
+      return;
     }
 
     // The soles where the clip puts them this frame (body offset 0); the box corners stay world-aligned.
-    const originY = input.holder.matrixWorld.elements[13];
-
     pivot.position.y = 0;
     updateChains(chains, pivot);
-    placeCorners(drop, rig, chains, originY);
+    placeCorners(drop, rig, chains, input.holder);
 
     for (let c = SOLE_SAMPLES; c < SAMPLES; c += 1) {
       drop.xy[c * 2] = input.x + (local[c * 3] ?? 0);
@@ -831,27 +944,38 @@ export const createGroundDropDriver = (
 
     cast(drop, input);
 
-    for (let i = 0; i < SAMPLES; i += 1) {
-      const collision = drop.collision[i] ?? Number.NaN;
-      const drawn =
-        drop.terrain[i] === 1 && sources.drawnTerrain !== undefined
-          ? sources.drawnTerrain(drop.xy[i * 2] ?? 0, drop.xy[i * 2 + 1] ?? 0)
-          : Number.NaN;
+    if (sources.drawnTerrain === undefined) drop.drawn.fill(Number.NaN);
+    else sources.drawnTerrain(drop.xy, drop.drawn, SAMPLES);
 
-      drop.grounds[i] = Number.isNaN(drawn) ? collision : drawn;
+    for (let i = 0; i < SAMPLES; i += 1) {
+      const drawn =
+        drop.terrain[i] === 1 ? (drop.drawn[i] ?? Number.NaN) : Number.NaN;
+
+      drop.grounds[i] = !(drawn <= Number.POSITIVE_INFINITY)
+        ? (drop.collision[i] ?? Number.NaN)
+        : drawn;
     }
 
-    const wet = sources.water?.(input.x, input.y, input.z) ?? false;
-    const touches = touchesGround(
-      input.z,
-      drop.collision,
-      SAMPLES,
-      params.contact
-    );
-    const grounded = input.alive && !wet && touches;
+    // The water is asked again only when the origin moved (the same `MOVED` as the rays): a standing bot asks nothing.
+    const { wet } = drop;
+
+    if (!(
+      Math.abs((wet[0] ?? 0) - input.x) <= MOVED &&
+      Math.abs((wet[1] ?? 0) - input.y) <= MOVED &&
+      Math.abs((wet[2] ?? 0) - input.z) <= MOVED
+    )) {
+      wet[0] = input.x;
+      wet[1] = input.y;
+      wet[2] = input.z;
+      wet[3] = sources.water?.(input.x, input.y, input.z) === true ? 1 : 0;
+    }
+
+    const inWater = wet[3] === 1;
+    const touches = touchesGround(dropCells, drop.collision, SAMPLES, params);
+    const grounded = input.alive && !inWater && touches;
 
     drop.flags[0] = input.alive ? 1 : 0;
-    drop.flags[1] = wet ? 1 : 0;
+    drop.flags[1] = inWater ? 1 : 0;
     drop.flags[2] = touches ? 1 : 0;
 
     // Each leg's animated span and bone lengths (debug seam: the harness's reach classification reads them).
@@ -864,21 +988,22 @@ export const createGroundDropDriver = (
 
         if (he === undefined || ke === undefined || fe === undefined) continue;
 
-        drop.ik[side === 0 ? IK_STATE.spanL : IK_STATE.spanR] = length3(
-          fe[12] - he[12],
-          fe[13] - he[13],
-          fe[14] - he[14]
-        );
-        drop.ik[side === 0 ? IK_STATE.thighL : IK_STATE.thighR] = length3(
-          ke[12] - he[12],
-          ke[13] - he[13],
-          ke[14] - he[14]
-        );
-        drop.ik[side === 0 ? IK_STATE.calfL : IK_STATE.calfR] = length3(
-          fe[12] - ke[12],
-          fe[13] - ke[13],
-          fe[14] - ke[14]
-        );
+        const sx = fe[12] - he[12];
+        const sy = fe[13] - he[13];
+        const sz = fe[14] - he[14];
+        const tx = ke[12] - he[12];
+        const ty = ke[13] - he[13];
+        const tz = ke[14] - he[14];
+        const cx = fe[12] - ke[12];
+        const cy = fe[13] - ke[13];
+        const cz = fe[14] - ke[14];
+
+        drop.ik[side === 0 ? IK_STATE.spanL : IK_STATE.spanR] =
+          (sx * sx + sy * sy + sz * sz) ** 0.5;
+        drop.ik[side === 0 ? IK_STATE.thighL : IK_STATE.thighR] =
+          (tx * tx + ty * ty + tz * tz) ** 0.5;
+        drop.ik[side === 0 ? IK_STATE.calfL : IK_STATE.calfR] =
+          (cx * cx + cy * cy + cz * cz) ** 0.5;
       }
     }
 
@@ -887,19 +1012,15 @@ export const createGroundDropDriver = (
       for (let i = 0; i < SOLE_SAMPLES; i += 1)
         heights[i * 3 + 2] = drop.corners[i * 3 + 1] ?? 0;
 
-      const target = grounded
-        ? dropTarget(0, heights, drop.grounds, SOLE_SAMPLES, params)
-        : 0;
+      dropCells[DROP_ORIGIN_Z] = 0;
+      if (grounded)
+        dropTarget(dropCells, heights, drop.grounds, SOLE_SAMPLES, params);
+      else dropCells[DROP_TARGET] = 0;
+      stepGroundDrop(drop.state, dropCells, grounded, params);
+      pivot.position.y = drop.state.offset;
+      if (drop.timed) drop.ik[IK_STATE.ms] = performance.now() - started;
 
-      pivot.position.y = stepGroundDrop(
-        drop.state,
-        target,
-        grounded,
-        input.dt,
-        params
-      );
-
-      return pivot.position.y;
+      return;
     }
 
     // T-535: each foot's planted weight from its sole height in the clip (1 while the idle root plays), eased by frame
@@ -909,11 +1030,12 @@ export const createGroundDropDriver = (
 
     for (let side = 0; side < 2; side += 1) {
       const slot = side === 0 ? IK_STATE.plantL : IK_STATE.plantR;
-      const height =
+
+      plantCells[0] =
         drop.ik[side === 0 ? IK_STATE.heightL : IK_STATE.heightR] ?? 0;
-      const wanted = input.resting
-        ? 1
-        : plantWeight(height, params.plantLow, params.plantHigh);
+      plantWeight(plantCells, 0, params);
+
+      const wanted = input.resting ? 1 : (plantCells[1] ?? 0);
       const now = drop.ik[slot] ?? 0;
 
       drop.ik[slot] = now + (wanted - now) * ease;
@@ -922,10 +1044,12 @@ export const createGroundDropDriver = (
     // The eye's distance: past `ikRange` the solve does not run and the body takes the nearer sole's drop.
     const he = input.holder.matrixWorld.elements;
     const ee = sources.eye?.matrixWorld.elements;
+    const ex = ee === undefined ? 0 : ee[12] - he[12];
+    const ey = ee === undefined ? 0 : ee[13] - he[13];
+    const ez = ee === undefined ? 0 : ee[14] - he[14];
     const far =
       ee !== undefined &&
-      length3(ee[12] - he[12], ee[13] - he[13], ee[14] - he[14]) >
-        params.ikRange;
+      ex * ex + ey * ey + ez * ez > params.ikRange * params.ikRange;
 
     // Crossing `ikRange` outwards snaps the solve off: at that distance the change is under a pixel, and an eased fallback
     // would leave the body on the lower foot with the legs unsolved for several frames.
@@ -935,6 +1059,17 @@ export const createGroundDropDriver = (
     if (far) drop.ik[IK_STATE.reach] = 0;
     else if (wasFar) drop.ik[IK_STATE.reach] = 1;
 
+    // T-536: the deepest offset is the lever's, or deeper for a bot whose box is wide: the simulation rests the
+    // world-aligned box on its uphill corner, which on a slope of `maxTilt` (the steepest a sole is turned to) holds the
+    // origin up to the box's horizontal half-diagonal times its tangent over the ground under the centre. From each bot's
+    // datablock `boundingBox` (the box samples), never a per-bot value: BotG202's 2.068 x 1.328 m box needs 0.6 m on
+    // swamp-steep-1 (28.6 deg), past the 0.5 m lever, and its solve eased out to a level sole on its toe.
+    const hx = local[SOLE_SAMPLES * 3] ?? 0;
+    const hy = local[SOLE_SAMPLES * 3 + 1] ?? 0;
+    const boxDrop =
+      (hx * hx + hy * hy) ** 0.5 * Math.tan((params.maxTilt * Math.PI) / 180);
+
+    bounds[DEEPEST] = boxDrop > params.maxDrop ? boxDrop : params.maxDrop;
     prepareFeet(drop, rig, chains);
     ikTarget(drop, chains);
 
@@ -944,15 +1079,9 @@ export const createGroundDropDriver = (
       ikTarget(drop, chains);
     }
 
-    const offset = stepGroundDrop(
-      drop.state,
-      grounded ? (bodyCells[0] ?? 0) : 0,
-      grounded,
-      input.dt,
-      params
-    );
-
-    pivot.position.y = offset;
+    dropCells[DROP_TARGET] = grounded ? (bodyCells[0] ?? 0) : 0;
+    stepGroundDrop(drop.state, dropCells, grounded, params);
+    pivot.position.y = drop.state.offset;
 
     const reach = drop.ik[IK_STATE.reach] ?? 0;
     const weightL = drop.state.weight * (drop.ik[IK_STATE.plantL] ?? 0) * reach;
@@ -967,15 +1096,17 @@ export const createGroundDropDriver = (
 
       const left = chains[0];
       const right = chains[1];
-      const tiltScale = drop.state.weight * reach;
+
+      legWeights[1] = drop.state.weight * reach;
+      legWeights[0] = weightL;
+
       const okL =
-        left === undefined ||
-        weightL <= 1e-3 ||
-        solveLeg(drop, left, 0, weightL, tiltScale);
+        left === undefined || weightL <= 1e-3 || solveLeg(drop, left, 0);
+
+      legWeights[0] = weightR;
+
       const okR =
-        right === undefined ||
-        weightR <= 1e-3 ||
-        solveLeg(drop, right, 1, weightR, tiltScale);
+        right === undefined || weightR <= 1e-3 || solveLeg(drop, right, 1);
 
       drop.ik[IK_STATE.reachedL] = okL ? 1 : 0;
       drop.ik[IK_STATE.reachedR] = okR ? 1 : 0;
@@ -989,8 +1120,6 @@ export const createGroundDropDriver = (
       : reach + ((bodyCells[1] === 1 ? 1 : 0) - reach) * ease;
     drop.ik[IK_STATE.far] = far ? 1 : 0;
     if (drop.timed) drop.ik[IK_STATE.ms] = performance.now() - started;
-
-    return offset;
   };
 
   return { update };

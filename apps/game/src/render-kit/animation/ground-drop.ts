@@ -8,6 +8,13 @@
 //
 // Pure functions over typed arrays and one state record per bot: no three.js, no allocation per call.
 
+/**
+ * The `userData` key the driver sets on a bot's body pivot (the group under the holder the offset moves, T-535). What
+ * must stay on the simulation position while the body is drawn lower (the player light's ground probe,
+ * `stack/scene-lighting.ts`) takes the pivot's offset back out.
+ */
+export const GROUND_DROP_PIVOT = 'groundDropPivot';
+
 /** The rule's tunable values (the `groundDrop` lever group, `ground-drop-params.ts`). */
 export type GroundDropParams = {
   /** Clearance the nearest sole sample keeps over the drawn ground, metres. */
@@ -76,21 +83,32 @@ export const turnSamples = (
   }
 };
 
+/** Slots of the number cells the rule's frame functions read and write (see `foot-ik.ts` `length2`: no boxed numbers). */
+export const DROP_ORIGIN_Z = 0;
+/** `dropTarget`'s result; `stepGroundDrop`'s target. */
+export const DROP_TARGET = 1;
+/** `stepGroundDrop`'s frame seconds. */
+export const DROP_DT = 2;
+/** Cells of the record. */
+export const DROP_CELLS = 3;
+
 /**
  * Whether the simulation has the bot on the ground: the highest collision ground under any sample (`NaN` for none) is
- * within `contact` of the origin's height. The snapshot carries no contact flag, so this reads the collision surface the
- * simulation itself rests the box on (the box stops `0.01` m short of it, `FACE_DISTANCE`).
+ * within `params.contact` of the origin's height (`cells[DROP_ORIGIN_Z]`). The snapshot carries no contact flag, so this
+ * reads the collision surface the simulation itself rests the box on (the box stops `0.01` m short of it, `FACE_DISTANCE`).
  */
 export const touchesGround = (
-  originZ: number,
+  cells: Float64Array,
   grounds: Float64Array,
   count: number,
-  contact: number
+  params: GroundDropParams
 ) => {
+  const floor = (cells[DROP_ORIGIN_Z] ?? 0) - params.contact;
+
   for (let i = 0; i < count; i += 1) {
     const ground = grounds[i] ?? Number.NaN;
 
-    if (ground >= originZ - contact) return true;
+    if (ground >= floor) return true;
   }
 
   return false;
@@ -98,46 +116,56 @@ export const touchesGround = (
 
 /**
  * The offset that puts the sample nearest its ground at `clearance` over it: `clearance - least(originZ + z_i - ground_i)`,
- * clamped to `[-maxDrop, maxLift]`. Samples with no ground (`NaN`) are skipped; with none at all the target is 0.
+ * clamped to `[-maxDrop, maxLift]`, written into `cells[DROP_TARGET]` (`originZ` is `cells[DROP_ORIGIN_Z]`). Samples with
+ * no ground (`NaN`) are skipped; with none at all the target is 0.
  */
 export const dropTarget = (
-  originZ: number,
+  cells: Float64Array,
   local: Float64Array,
   grounds: Float64Array,
   count: number,
   params: GroundDropParams
 ) => {
+  const originZ = cells[DROP_ORIGIN_Z] ?? 0;
   let least = Number.POSITIVE_INFINITY;
 
   for (let i = 0; i < count; i += 1) {
     const ground = grounds[i] ?? Number.NaN;
 
-    if (Number.isNaN(ground)) continue;
+    // False only for NaN (`Number.isNaN` boxes in V8's mid tier, `foot-ik.ts` `length2`).
+    if (!(ground <= Number.POSITIVE_INFINITY)) continue;
 
     const clearance = originZ + (local[i * 3 + 2] ?? 0) - ground;
 
     if (clearance < least) least = clearance;
   }
 
-  if (least === Number.POSITIVE_INFINITY) return 0;
+  if (least === Number.POSITIVE_INFINITY) {
+    cells[DROP_TARGET] = 0;
 
-  return Math.min(
-    params.maxLift,
-    Math.max(-params.maxDrop, params.clearance - least)
-  );
+    return;
+  }
+
+  const target = params.clearance - least;
+
+  cells[DROP_TARGET] =
+    target < -params.maxDrop
+      ? -params.maxDrop
+      : target > params.maxLift
+        ? params.maxLift
+        : target;
 };
 
 /**
- * Advances one bot's offset by the frame's `dt` seconds (INV-PLATFORM-007: the same motion at any frame rate) and returns
- * it. The weight eases towards 1 while `grounded` and towards 0 otherwise (`1 - exp(-dt / ease)`); the target follows
- * `target` at most `rate * dt` per frame, and holds while the bot is not grounded. Mode `off` snaps both to 0; `drop` and
- * `ik` move the same way (`ik` only chooses another target, T-535).
+ * Advances one bot's offset by the frame's `cells[DROP_DT]` seconds (INV-PLATFORM-007: the same motion at any frame rate)
+ * into `state.offset`. The weight eases towards 1 while `grounded` and towards 0 otherwise (`1 - exp(-dt / ease)`); the
+ * target follows `cells[DROP_TARGET]` at most `rate * dt` per frame, and holds while the bot is not grounded. Mode `off`
+ * snaps both to 0; `drop` and `ik` move the same way (`ik` only chooses another target, T-535).
  */
 export const stepGroundDrop = (
   state: GroundDropState,
-  target: number,
+  cells: Float64Array,
   grounded: boolean,
-  dt: number,
   params: GroundDropParams
 ) => {
   if (params.mode !== 'drop' && params.mode !== 'ik') {
@@ -145,9 +173,10 @@ export const stepGroundDrop = (
     state.target = 0;
     state.offset = 0;
 
-    return 0;
+    return;
   }
 
+  const dt = cells[DROP_DT] ?? 0;
   const ease =
     params.easeMs <= 0 ? 1 : 1 - Math.exp((-dt * 1000) / params.easeMs);
 
@@ -155,11 +184,10 @@ export const stepGroundDrop = (
 
   if (grounded) {
     const step = params.rate * dt;
+    const move = (cells[DROP_TARGET] ?? 0) - state.target;
 
-    state.target += Math.min(step, Math.max(-step, target - state.target));
+    state.target += move > step ? step : move < -step ? -step : move;
   }
 
   state.offset = state.weight * state.target;
-
-  return state.offset;
 };

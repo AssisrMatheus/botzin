@@ -104,8 +104,9 @@ The rule (`render-kit/animation/ground-drop.ts`, pure, no allocation per call):
   rig as 8 hex digits (the debug seam's `rigHash`).
 - **Grounds.** Under each sample, the simulation's ray over terrain, statics and interiors (`simLoop.rayT`) and its
   terrain-only ray (`terrainCast.t`) say what is there; where it is terrain the height is the drawn level-of-detail
-  triangle's (`TerrainMesh.drawnHeight`), else the collision surface (interiors and statics draw what they collide
-  with). The rays are cast again only when the bot moves or turns; the drawn terrain is read every frame.
+  triangle's (`TerrainMesh.drawnHeights`, every sample in one call, T-535), else the collision surface (interiors and
+  statics draw what they collide with). The rays are cast again only when the bot moves or turns; the drawn terrain is
+  read every frame. The `WaterBlock` test is asked again only when the origin moved more than 1 mm.
 - **Grounded.** The snapshot carries no contact flag, so a bot is grounded while it is alive, its origin is in no
   `WaterBlock`, and the collision ground under one of its samples (the soles, the box's four world-aligned corners and
   its centre) is within `contact` of its origin (`touchesGround`; `HYPOTHESIS` that this matches the simulation's
@@ -124,14 +125,16 @@ The match applies it in `scenes/match/ground-drop-driver.ts`, called by the driv
 transform is written from the interpolated snapshot. The offset moves the **body pivot** under the holder (the bot
 model's parent), never the holder:
 
-| Item                                                        | Follows                                            |
-| ----------------------------------------------------------- | -------------------------------------------------- |
-| Body, weapon and pack images (mounted on the model's nodes) | the drawn body                                     |
-| Projected shadow                                            | the drawn body's meshes, projected from the holder |
-| Camera, mission-wall eye                                    | the holder: the simulation position                |
-| Nameplate and debug label                                   | the holder: the simulation position                |
-| Drones                                                      | the transform cells: the simulation position       |
-| Footprints, aim and fire origins, selection, sounds         | the simulation (unchanged)                         |
+| Item                                                        | Follows                                                                                                                                 |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Body, weapon and pack images (mounted on the model's nodes) | the drawn body                                                                                                                          |
+| Projected shadow                                            | the drawn body's meshes, projected from the holder                                                                                      |
+| Camera, mission-wall eye                                    | the holder: the simulation position                                                                                                     |
+| Player light's ground probe (`stack/scene-lighting.ts`)     | the simulation position: the mesh's world position with the pivot's offset taken out along the holder's up (`GROUND_DROP_PIVOT`, T-535) |
+| Distance fog origin                                         | the holder (`markFogOrigin`)                                                                                                            |
+| Nameplate and debug label                                   | the holder: the simulation position                                                                                                     |
+| Drones                                                      | the transform cells: the simulation position                                                                                            |
+| Footprints, aim and fire origins, selection, sounds         | the simulation (unchanged)                                                                                                              |
 
 ## Foot IK
 
@@ -145,14 +148,27 @@ Notes); the code is the port's own, no library.
   found once per bot; a foot that does not hang off a calf off a thigh has no leg, and that bot takes the drop. The sole
   samples and the sole's up direction in each foot bone's frame are the bind-data sole rig of
   [Ground drop](#ground-drop) "Samples". Bone lengths and directions come from the pose each frame; none is typed in
-  (Bot01's calf bone is 0.03 m and not a skin joint, so its leg folds by about 6 cm only; T-536 meets other rigs).
+  (Bot01's calf bone is 0.03 m and not a skin joint, so its leg folds by about 6 cm only).
+- **How a rig is recognised (T-536).** By node names only, never by bot: a foot node matching `L/R[ _]Foot$` must
+  hang directly off a `Calf` that hangs directly off a `Thigh` on both sides; the sole rig needs a skinned mesh whose
+  skeleton has both foot bones. Without both feet (or without a skinned mesh) the bot gets no drop at all; with feet but
+  no two-bone leg it takes the drop (the nearer sole on the ground) and no solve. All ten bots of the
+  [roster](../../../research/bot-roster.md) have the full chain (bot06 LEGSPHERE included; calf-to-foot lengths
+  0.03-0.607 m, `work/t-531/after-ik/a3/legs.log`), so none falls back.
+- **Deepest offset (T-536).** In `ik` the body may drop to `maxDrop` or, for a wide bot, to its datablock box's
+  horizontal half-diagonal times `tan(maxTilt)`, whichever is deeper: the simulation rests the world-aligned box on its
+  uphill corner, which holds the origin that far over the ground under the centre on the steepest slope a sole tilts to.
+  Bot01 keeps 0.5 m; Bot04 0.55 m; BotG202 (box 2.068 x 1.328 m, `player.cs:935`) 0.86 m, where 0.5 m eased the solve
+  out on swamp-steep-1 and left a level sole on its toe.
 - **Samples.** Each frame, with the body offset at 0, the sole samples are placed where the clip puts the feet; the
   grounds under them are read as the drop's (drawn terrain, else the collision surface; a sample's collision ray is cast
   again only when it moved more than 1 mm). The ground plane under a sole is read from its four diagonal samples.
 - **Planted weight.** Per foot, 1 while the idle root plays; otherwise from the sole's height over the origin in the
   clip: 1 at or under `plantLow`, 0 at or over `plantHigh`, linear between (`plantWeight`), eased by frame time with
   `easeMs` (INV-PLATFORM-007). The run and jump clips lift the swinging foot, so the solve leaves its swing to the
-  animation. The solve's weight per leg is the body's grounded weight (0 in the air, in water, dead) times the foot's.
+  animation. The solve's weight per leg is the body's grounded weight (0 in the air, in water, dead) times the foot's;
+  the harness's `--states` checks the offset and both IK weights are 0 in the air, in water and dead, and back over
+  0.95 within 500 ms of landing.
 - **Body.** Each foot's offset `clearance - least(corner - ground)`; the target is the lower planted foot's
   (`min` of the per-foot offsets, each blended towards the nearer sole's offset by `1 - weight`), clamped to
   `[-maxDrop, maxLift]` and moved by `stepGroundDrop` as the drop is.
@@ -175,9 +191,19 @@ Notes); the code is the port's own, no library.
   lengths (`e2e/foot-ground.ts` `reachLimit`).
 - **Where it runs.** In the match driver's `place`, after the animator wrote the pose to the bones (and after the dev
   pose's pin) and before the renderer builds the world and skinning matrices; it writes bone `matrix` and `matrixWorld`
-  only, and the next frame's pose overwrites them. Scratch arrays and matrices are made once, and lengths are plain
-  square roots (`length2/3/4`: V8 boxes `Math.hypot`'s result even optimised). The measured residue is about 4.2 KB per
-  frame for one bot in `ik` and 2.1 KB in `drop` (T-535 attempt 2, the harness's `--alloc`); it is not yet zero. It skips the solve (the body takes the nearer sole's drop) for a bot further than `ikRange` (40 m) from the
+  only, and the next frame's pose overwrites them.
+- **Allocation.** The browser runs this frame path in V8's mid tier (Maglev) for thousands of frames, where every double
+  that crosses a call, a loop-carried double, `for...of`, and `Math.sqrt`, `Math.atan2`, `Math.min`, `Math.max`,
+  `Math.sign`, `Math.trunc` and `Number.isNaN` box (16-32 B each, Node 24.22 V8 13.6 `--no-turbofan`,
+  `work/t-531/after-ik/a3/bench.ts`); `**`, `Math.atan`, `Math.sin`, `Math.cos`, `Math.exp`, `Math.abs` and plain
+  arithmetic do not. So the driver and the pure functions take and give numbers through `Float64Array` cells (the
+  `IK_*`, `NORMAL_*` and `DROP_*` slots, `plantWeight`'s and `ankleHeight`'s outputs), keep running bounds in cells,
+  loop by index, write rotation matrices from quaternion cells, test a missing ground as
+  `!(ground <= Number.POSITIVE_INFINITY)`, and read the drawn terrain for all samples in one call. Measured with the
+  harness's `--alloc` (one bot on swamp-steep-1, 3000 warm frames, 20 s sampled): `ik` 28.5 B per frame and `drop` 22.4
+  B (4229.6 and about 2100 before, T-535 attempt 2), the residue in `update` and `stepGroundDrop` (the body pivot's and
+  the drop state's field stores; `work/t-531/after-ik/alloc-narrow-a3-{ik,drop}.log`).
+- **Range.** It skips the solve (the body takes the nearer sole's drop) for a bot further than `ikRange` (40 m) from the
   eye: at 800x600 and 90 degrees horizontal a 0.03 m sole error there is under 1 px. Crossing `ikRange` snaps the
   solve off or on instead of easing (an eased change would leave the legs unsolved for several frames, and is not
   visible at that distance).
@@ -212,7 +238,12 @@ drives the kit's pose state and clip player (no `AnimationMixer`). The kit holds
 - The ground drop's rule: flat ground, slopes, a raised drawn ground, the clamp, missing grounds, contact, frame-rate
   independent easing, the rate limit and mode `off` (`ground-drop.test.ts`); the drawn terrain height against a ray onto
   the drawn level-of-detail mesh near and far (`packages/terrain-view/src/terrain-factory.test.ts`); the drawn gap at
-  every spot near and with the eye 80 m away (`apps/game/e2e/foot-ground.ts`).
+  every spot near and with the eye 80 m away (`apps/game/e2e/foot-ground.ts`); the batched `drawnHeights` equals
+  `drawnHeight` bit for bit (`terrain-factory.test.ts`).
+- The foot IK: the two-bone solve, rotations, the ground normal, the planted weight and the ankle height, through their
+  cells (`foot-ik.test.ts`); both soles within 0.03 m of the drawn ground at every spot, each sole's heel and toe
+  clearance and its pitch against the ground's (`SOLE` lines), and the drop off in the air, in water and dead and back
+  on landing (`--states`, `foot-ground-states`).
 - The sole rig: equal bind data gives equal samples and hash, the samples are sole vertices in the foot bone's frame
   reaching the sole's extremes, a turned foot bone carries them, and a foot without vertices gives no rig
   (`sole-footprint.test.ts`); every page load prints the same `rigHash` on the harness's `DROP` lines.
@@ -229,4 +260,5 @@ drives the kit's pose state and clip player (no `AnimationMixer`). The kit holds
 - `apps/game/src/render-kit/animation/ground-drop.ts`, `ground-drop-params.ts` and `sole-footprint.ts` the ground drop rule, its lever group and the bind-data sole rig (T-534, T-535)
 - `apps/game/src/scenes/match/ground-drop-driver.ts` the ground drop's ground sources and the body pivot it moves (T-534), and the foot IK's rig, samples, weights and bone writes (T-535)
 - `apps/game/src/render-kit/animation/foot-ik.ts` the foot IK's two-bone solve, foot tilt, planted weight and ankle height (T-535)
-- `packages/terrain-view/src/terrain-factory.ts` `drawnHeight`, the drawn level-of-detail height under a point (T-534)
+- `packages/terrain-view/src/terrain-factory.ts` `drawnHeight` and `drawnHeights`, the drawn level-of-detail height under a point or many (T-534, T-535)
+- `apps/game/src/render-kit/stack/scene-lighting.ts` the player light's ground probe origin under the ground drop (T-535)

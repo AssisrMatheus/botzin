@@ -44,6 +44,11 @@ export type TerrainMesh = {
    * full-resolution mesh is the collision terrain itself). Read-only; allocates nothing.
    */
   drawnHeight: (x: number, y: number) => number;
+  /**
+   * `drawnHeight` for `count` points at once (T-535): Torque world `x y` pairs in `xy`, each height (or `NaN`) into `out`.
+   * The frame path's form: no number crosses a call, so V8's mid tier boxes none.
+   */
+  drawnHeights: (xy: Float64Array, out: Float64Array, count: number) => void;
   /** World height of the highest sample, for placing things above the terrain. */
   heightMax: number;
   /** The level-of-detail driver; absent when the data has no WebAssembly level-of-detail state. */
@@ -226,100 +231,123 @@ const CHUNKS = 64;
 const CHUNK_SQUARES = 4;
 
 /**
- * The drawn height under a point of a level-of-detail mesh. `lod.rs` `TerrainLod::update` emits every chunk in row-major
+ * The drawn height under points of a level-of-detail mesh. `lod.rs` `TerrainLod::update` emits every chunk in row-major
  * order (`cy` outer, `cx` inner) and each chunk's triangles inside its own square, so the triangles' chunk keys
  * (`cy * 64 + cx`, from each centroid) never decrease along the index buffer: a binary search finds the point's chunk and
  * at most its 32 triangles are tested (`MAX_CHUNK_INDICES` 96). Mesh space: x east, y up, z south, from the block corner.
+ *
+ * T-535: one call writes every point's height into `out` (Torque world `x y` pairs in `xy`, `NaN` outside the block), with
+ * the chunk key computed inline and no number passed to or returned from another function: a call per point boxed its two
+ * arguments and its result in V8's mid tier (Maglev), about 0.5 KB per drawn frame for a bot's 21 ground samples.
  */
-const drawnHeightOf = (mesh: Mesh, squareSize: number) => {
+const drawnHeightsOf = (mesh: Mesh, squareSize: number) => {
   const chunkSide = squareSize * CHUNK_SQUARES;
 
-  /** The chunk key of triangle `t` (index buffer offset `t * 3`), from its centroid. */
-  const keyOf = (
-    positions: ArrayLike<number>,
-    indices: ArrayLike<number>,
-    t: number
-  ) => {
-    const a = (indices[t * 3] ?? 0) * 3;
-    const b = (indices[t * 3 + 1] ?? 0) * 3;
-    const c = (indices[t * 3 + 2] ?? 0) * 3;
-    const x =
-      ((positions[a] ?? 0) + (positions[b] ?? 0) + (positions[c] ?? 0)) / 3;
-    const north =
-      -(
-        (positions[a + 2] ?? 0) +
-        (positions[b + 2] ?? 0) +
-        (positions[c + 2] ?? 0)
-      ) / 3;
-
-    return Math.floor(north / chunkSide) * CHUNKS + Math.floor(x / chunkSide);
-  };
-
-  return (x: number, y: number) => {
+  return (xy: Float64Array, out: Float64Array, count: number) => {
     const { geometry } = mesh;
     const { index } = geometry;
     const position = geometry.getAttribute('position');
 
-    if (index === null || !(position instanceof BufferAttribute))
-      return Number.NaN;
+    if (index === null || !(position instanceof BufferAttribute)) {
+      out.fill(Number.NaN, 0, count);
+
+      return;
+    }
 
     const positions = position.array;
     const indices = index.array;
-    // Torque world to the block's lattice space: x east, `north` y north, both from the block's corner.
-    const lx = x - mesh.position.x;
-    const north = y + mesh.position.z;
-    const cx = Math.floor(lx / chunkSide);
-    const cy = Math.floor(north / chunkSide);
+    const drawn =
+      geometry.drawRange.count < indices.length
+        ? geometry.drawRange.count
+        : indices.length;
+    const triangles = Math.floor(drawn / 3);
 
-    if (cx < 0 || cy < 0 || cx >= CHUNKS || cy >= CHUNKS) return Number.NaN;
+    for (let p = 0; p < count; p += 1) {
+      // Torque world to the block's lattice space: x east, `north` y north, both from the block's corner.
+      const lx = (xy[p * 2] ?? 0) - mesh.position.x;
+      const north = (xy[p * 2 + 1] ?? 0) + mesh.position.z;
+      const cx = Math.floor(lx / chunkSide);
+      const cy = Math.floor(north / chunkSide);
 
-    const key = cy * CHUNKS + cx;
-    const triangles = Math.floor(
-      Math.min(geometry.drawRange.count, indices.length) / 3
-    );
-    let low = 0;
-    let high = triangles;
+      out[p] = Number.NaN;
 
-    while (low < high) {
-      const mid = (low + high) >>> 1;
+      if (cx < 0 || cy < 0 || cx >= CHUNKS || cy >= CHUNKS) continue;
 
-      if (keyOf(positions, indices, mid) < key) low = mid + 1;
-      else high = mid;
-    }
+      const key = cy * CHUNKS + cx;
+      let low = 0;
+      let high = triangles;
 
-    for (
-      let t = low;
-      t < triangles && keyOf(positions, indices, t) === key;
-      t += 1
-    ) {
-      const a = (indices[t * 3] ?? 0) * 3;
-      const b = (indices[t * 3 + 1] ?? 0) * 3;
-      const c = (indices[t * 3 + 2] ?? 0) * 3;
-      const ax = positions[a] ?? 0;
-      const ay = -(positions[a + 2] ?? 0);
-      const bx = positions[b] ?? 0;
-      const by = -(positions[b + 2] ?? 0);
-      const qx = positions[c] ?? 0;
-      const qy = -(positions[c + 2] ?? 0);
-      const det = (by - qy) * (ax - qx) + (qx - bx) * (ay - qy);
+      // The first triangle whose chunk key (from its centroid, as `lod.rs` keys it) is not under `key`.
+      while (low < high) {
+        const mid = (low + high) >>> 1;
+        const a = (indices[mid * 3] ?? 0) * 3;
+        const b = (indices[mid * 3 + 1] ?? 0) * 3;
+        const c = (indices[mid * 3 + 2] ?? 0) * 3;
+        const midKey =
+          Math.floor(
+            -(
+              (positions[a + 2] ?? 0) +
+              (positions[b + 2] ?? 0) +
+              (positions[c + 2] ?? 0)
+            ) /
+              3 /
+              chunkSide
+          ) *
+            CHUNKS +
+          Math.floor(
+            ((positions[a] ?? 0) + (positions[b] ?? 0) + (positions[c] ?? 0)) /
+              3 /
+              chunkSide
+          );
 
-      if (det === 0) continue;
+        if (midKey < key) low = mid + 1;
+        else high = mid;
+      }
 
-      const u = ((by - qy) * (lx - qx) + (qx - bx) * (north - qy)) / det;
-      const v = ((qy - ay) * (lx - qx) + (ax - qx) * (north - qy)) / det;
-      const w = 1 - u - v;
-      const edge = -1e-6;
+      // That chunk's triangles: the one the point is in gives its height.
+      for (let t = low; t < triangles; t += 1) {
+        const a = (indices[t * 3] ?? 0) * 3;
+        const b = (indices[t * 3 + 1] ?? 0) * 3;
+        const c = (indices[t * 3 + 2] ?? 0) * 3;
+        const ax = positions[a] ?? 0;
+        const ay = -(positions[a + 2] ?? 0);
+        const bx = positions[b] ?? 0;
+        const by = -(positions[b + 2] ?? 0);
+        const qx = positions[c] ?? 0;
+        const qy = -(positions[c + 2] ?? 0);
+        const triangleKey =
+          Math.floor(
+            -(
+              (positions[a + 2] ?? 0) +
+              (positions[b + 2] ?? 0) +
+              (positions[c + 2] ?? 0)
+            ) /
+              3 /
+              chunkSide
+          ) *
+            CHUNKS +
+          Math.floor((ax + bx + qx) / 3 / chunkSide);
 
-      if (u >= edge && v >= edge && w >= edge) {
-        return (
-          u * (positions[a + 1] ?? 0) +
-          v * (positions[b + 1] ?? 0) +
-          w * (positions[c + 1] ?? 0)
-        );
+        if (triangleKey !== key) break;
+
+        const det = (by - qy) * (ax - qx) + (qx - bx) * (ay - qy);
+
+        if (det === 0) continue;
+
+        const u = ((by - qy) * (lx - qx) + (qx - bx) * (north - qy)) / det;
+        const v = ((qy - ay) * (lx - qx) + (ax - qx) * (north - qy)) / det;
+        const w = 1 - u - v;
+        const edge = -1e-6;
+
+        if (u >= edge && v >= edge && w >= edge) {
+          out[p] =
+            u * (positions[a + 1] ?? 0) +
+            v * (positions[b + 1] ?? 0) +
+            w * (positions[c + 1] ?? 0);
+          break;
+        }
       }
     }
-
-    return Number.NaN;
   };
 };
 
@@ -390,13 +418,29 @@ export const createTerrainMesh = async ({
     material.dispose();
   };
 
-  const lodHeight =
-    lod === undefined ? undefined : drawnHeightOf(mesh, squareSize);
+  const lodHeights =
+    lod === undefined ? undefined : drawnHeightsOf(mesh, squareSize);
+  /** One point's cells for `drawnHeight`: its x y, and its height. */
+  const one = new Float64Array(2);
+  const oneHeight = new Float64Array(1);
 
   return {
     dispose,
     /** The drawn level-of-detail height under a Torque point, `NaN` without one. */
-    drawnHeight: (x: number, y: number) => lodHeight?.(x, y) ?? Number.NaN,
+    drawnHeight: (x: number, y: number) => {
+      if (lodHeights === undefined) return Number.NaN;
+
+      one[0] = x;
+      one[1] = y;
+      lodHeights(one, oneHeight, 1);
+
+      return oneHeight[0] ?? Number.NaN;
+    },
+    /** The drawn level-of-detail heights under `count` Torque points, `NaN` without one (T-535). */
+    drawnHeights: (xy: Float64Array, out: Float64Array, count: number) => {
+      if (lodHeights === undefined) out.fill(Number.NaN, 0, count);
+      else lodHeights(xy, out, count);
+    },
     heightMax: data.heightMax * HEIGHT_SCALE,
     lod: driver,
     mesh

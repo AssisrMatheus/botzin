@@ -15,6 +15,11 @@ export type FootGroundDeps = Readonly<{
   interiors: Object3D;
   /** The simulation's ray over terrain and statics: fraction of `from -> to`, `-1` for none. */
   rayT: (from: TorquePoint, to: TorquePoint) => number;
+  /**
+   * T-535: the ground drop's sole samples in each foot bone's frame (`SOLE_CORNERS` x y z per foot, left then right,
+   * `sole-footprint.ts`), or undefined; each is read where the drawn pose puts it, with the drawn ground under it.
+   */
+  soleSamples?: Float64Array;
   /** Drawn statics (only their visual nodes are hit). */
   statics: Object3D;
   /** The drawn terrain mesh, if the map has one. */
@@ -284,6 +289,40 @@ export const readFootGround = (deps: FootGroundDeps) => {
       vertices: foot.vertices
     };
   };
+  /** T-535: each sole sample where the drawn pose puts it (Torque), the drawn ground under it and its clearance. */
+  const soles = (pattern: RegExp, side: number) => {
+    const samples = deps.soleSamples;
+    const bone = skinned[0]?.skeleton.bones.find((node) =>
+      pattern.test(node.name)
+    );
+
+    if (samples === undefined || bone === undefined) return null;
+
+    const count = samples.length / 6;
+    const out: {
+      clearance: null | number;
+      drawnGround: null | number;
+      point: TorquePoint;
+    }[] = [];
+
+    for (let c = 0; c < count; c += 1) {
+      const at = (side * count + c) * 3;
+      const point = new Vector3(
+        samples[at] ?? 0,
+        samples[at + 1] ?? 0,
+        samples[at + 2] ?? 0
+      ).applyMatrix4(bone.matrixWorld);
+      const under = drawn(point);
+
+      out.push({
+        clearance: under.z === null ? null : point.y - under.z,
+        drawnGround: under.z,
+        point: torque(point)
+      });
+    }
+
+    return out;
+  };
   const origin = holder.getWorldPosition(new Vector3());
   const originTorque = torque(origin);
   const originGround = drawn(origin);
@@ -298,6 +337,10 @@ export const readFootGround = (deps: FootGroundDeps) => {
     originDrawnGround: originGround.z,
     originDrawnSurface: originGround.surface,
     right: read(feet.right),
-    skinnedMeshes: skinned.map((mesh) => mesh.name)
+    skinnedMeshes: skinned.map((mesh) => mesh.name),
+    soles: {
+      left: soles(/L[ _]Foot$/i, 0),
+      right: soles(/R[ _]Foot$/i, 1)
+    }
   };
 };
