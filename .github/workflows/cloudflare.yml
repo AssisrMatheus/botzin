@@ -184,20 +184,31 @@ jobs:
       # Worker, whose `VALIDATOR` service binding needs it to exist; ranked points never block the site (ADR 0062).
       - name: Stage the validation documents and publish the match validator
         env:
+          ACCOUNTS_SERVICE_SECRET: ${{ secrets.ACCOUNTS_SERVICE_SECRET }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
+          # A reused archive skips the build step, which is what unpacks the derived documents.
+          test -d work/sim/dev || tar --zstd -xf originals/release/browser-inputs.tar.zst --wildcards 'work/sim/dev/*'
+          staged=0
           for docs in work/sim/dev/*/; do
             test -f "$docs/manifest.json" || continue
             pnpm --filter @botzin/sim-derive start stage --docs "$PWD/$docs" --out "$PWD/work/cloudflare-site/validation"
+            staged=$((staged + 1))
           done
+          test "$staged" -gt 0 || { echo 'No derived map to stage for the match validator' >&2; exit 1; }
+          echo "Match validator: $staged maps staged" >> "$GITHUB_STEP_SUMMARY"
           pnpm exec turbo run build --filter=@botzin/validator --filter=@botzin/progression-wasm
           pnpm --filter @botzin/match-validator exec wrangler deploy
+          printf '%s' "$ACCOUNTS_SERVICE_SECRET" | pnpm --filter @botzin/match-validator exec wrangler secret put ACCOUNTS_SERVICE_SECRET
       - name: Publish Worker and static assets together
         env:
+          ACCOUNTS_SERVICE_SECRET: ${{ secrets.ACCOUNTS_SERVICE_SECRET }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: pnpm --filter @botzin/classic-directory-worker exec wrangler deploy
+        run: |
+          pnpm --filter @botzin/classic-directory-worker exec wrangler deploy
+          printf '%s' "$ACCOUNTS_SERVICE_SECRET" | pnpm --filter @botzin/classic-directory-worker exec wrangler secret put ACCOUNTS_SERVICE_SECRET
 
   # The account worker deploys beside the site, not after it: it shares no build output with the site, and the game
   # plays without accounts (INV-PLATFORM-004), so a failed account deploy keeps the last one live and never blocks
@@ -227,8 +238,10 @@ jobs:
           shared-key: publish-accounts
       - name: Migrate and publish the account worker
         env:
+          ACCOUNTS_SERVICE_SECRET: ${{ secrets.ACCOUNTS_SERVICE_SECRET }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           pnpm --filter @botzin/accounts exec wrangler d1 migrations apply botzin-accounts --remote
           pnpm --filter @botzin/accounts exec wrangler deploy
+          printf '%s' "$ACCOUNTS_SERVICE_SECRET" | pnpm --filter @botzin/accounts exec wrangler secret put ACCOUNTS_SERVICE_SECRET

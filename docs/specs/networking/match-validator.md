@@ -220,7 +220,7 @@ failure is retried. The same layout can be published under the game site's `/val
 ../../work/cloudflare-site/validation` (for every map and content set a released build can play). **Publish Botzin**
    (`.github/workflows/cloudflare.yml`) does this for every map in `work/sim/dev`, builds the validator and award modules
    and deploys this worker before the site's Worker. The site serves the same derived documents under `sim/<version>/`
-   already, so their landing under the site tree exposes nothing new (INV-NET-010).
+   already, so their landing under the site tree exposes nothing new (INV-NET-010). It unpacks `work/sim/dev` from `originals/release/browser-inputs.tar.zst` when a reused archive skipped the build, fails when no map is staged, and pushes the `production` environment secret `ACCOUNTS_SERVICE_SECRET` to this worker, `botzin-classic-directory` and `botzin-accounts` after each deploy.
 2. `wrangler secret put ACCOUNTS_SERVICE_SECRET` in `apps/match-validator`, the same value as on `botzin-accounts` and
    `botzin-classic-directory`.
 3. Deploy `botzin-match-validator` (its migration `v1` creates the `MatchValidator` SQLite class), then
