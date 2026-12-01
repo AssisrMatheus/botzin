@@ -119,7 +119,7 @@ The rule (`render-kit/animation/ground-drop.ts`, pure, no allocation per call):
 - **Levers.** The `groundDrop` group (`ground-drop-params.ts`, INV-LEVERS-001/002): `mode` `off` | `drop` | `ik`
   (default `ik`, [Foot IK](#foot-ik)), `clearance` 0.01, `contact` 0.12, `easeMs` 80, `maxDrop` 0.5 (0.35 before T-535), `maxLift` 0.25,
   `rate` 4, and for `ik` `ikRange` 40, `maxTilt` 35, `plantLow` 0.01, `plantHigh` 0.04 (the run clip's planted and swinging sole heights, `work/t-531/after-ik/run-trace-plant-0.03-0.1.log`). A production build holds the
-  defaults and no lever.
+  defaults and no lever; its mode comes from the [Foot IK setting](#foot-ik-setting).
 
 The match applies it in `scenes/match/ground-drop-driver.ts`, called by the driver's `place` right after the holder's
 transform is written from the interpolated snapshot. The offset moves the **body pivot** under the holder (the bot
@@ -208,6 +208,25 @@ Notes); the code is the port's own, no library.
   solve off or on instead of easing (an eased change would leave the legs unsolved for several frames, and is not
   visible at that distance).
 
+### Foot IK setting
+
+Players turn foot IK on and off (T-537, owner 2026-12-01: "IK is a lever & settings on options to enable/disable"). It
+is a player setting, not a lever, so it is in every build:
+
+- **Stored** as `footIk` (default on) in the player settings with Shadows and Post-processing
+  (`engine/player-settings.ts`, the profile's `settings` field). Both menus write it: the lobby's settings drawer (Foot IK
+  switch) and Classic Options, Video tab, More settings, group Animation
+  ([Options access](../../ui/classic-menu.md#options-access)). Strings: `port_lobby_settings_foot_ik`,
+  `menu_video_foot_ik`, `menu_section_animation`, in English and Portuguese.
+- **Mode.** On is mode `ik`; off is mode `drop`: the body still rests its nearer sole on the drawn ground, with no leg
+  solve. `off` (the original's floating feet) stays a lever value for comparisons only.
+- **Live.** The match reads the setting at its start and follows each stored change (`onPlayerSettingsChange`,
+  `scenes/match/foot-ik-setting.ts`), so a change in either menu applies mid-match without a reload; it stops following
+  with the scene.
+- **Lever override.** In development and debug builds a write to the `groundDrop.mode` lever (console, panel or
+  `?levers=`) wins over the setting until the page reloads; the lever reads the mode in use (`groundDropModeCell`,
+  `ground-drop-params.ts`). A production build has no lever, so only the setting decides (INV-LEVERS-002).
+
 ## Drivers decide what plays
 
 | Scene         | Chooses sequences from                                                                                                                                                                      |
@@ -262,3 +281,4 @@ drives the kit's pose state and clip player (no `AnimationMixer`). The kit holds
 - `apps/game/src/render-kit/animation/foot-ik.ts` the foot IK's two-bone solve, foot tilt, planted weight and ankle height (T-535)
 - `packages/terrain-view/src/terrain-factory.ts` `drawnHeight` and `drawnHeights`, the drawn level-of-detail height under a point or many (T-534, T-535)
 - `apps/game/src/render-kit/stack/scene-lighting.ts` the player light's ground probe origin under the ground drop (T-535)
+- `apps/game/src/scenes/match/foot-ik-setting.ts` the match following the player's Foot IK setting (T-537)

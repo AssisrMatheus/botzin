@@ -87,6 +87,7 @@ import {
   createMatchLightning,
   EFFECT_WEAPON
 } from './effect-triggers.ts';
+import { followFootIkSetting } from './foot-ik-setting.ts';
 import { loadFootprintTextures } from './footprint-textures.ts';
 import { createMatchFrame } from './frame.ts';
 import { createGroundDropDriver } from './ground-drop-driver.ts';
@@ -760,8 +761,13 @@ export const composeMatch = async (
     seats: localSeatsOf(setup, !observer && room.kind === 'local'),
     type: 'match/local-seats'
   });
+  // spec: docs/specs/game/engine/animation.md#foot-ik-setting
+  // T-537: the player's Foot IK setting picks the ground drop's mode from the start and through every change; it stops
+  // following with the rig (one scope entry).
+  const stopFootIk = followFootIkSetting();
   disposer.add(() => {
     matchRig.dispose();
+    stopFootIk();
     bus.dispatch({ seats: null, type: 'match/local-seats' });
   });
 

@@ -23,6 +23,11 @@ contract, the registry and the console commands are on the levers page.
   and may ship; the binding call sits behind the debug gate, so production code never reaches the registry.
 - **Defaults are the source values.** A chosen value becomes permanent only by being written back into source
   (INV-LEVERS-001).
+- **A player setting and a lever over one value (T-537).** Where a production player setting drives a value that a lever
+  also exposes, the setting writes it in every build and an explicit lever write overrides the setting until the page
+  reloads; the lever reads the value in use. The binding is a small cell beside the schema, not a plain `cell`
+  (`groundDropModeCell` in `render-kit/animation/ground-drop-params.ts`, for the
+  [Foot IK setting](animation.md#foot-ik-setting)).
 - **No lever changes what the simulation reads in a networked match** (INV-LEVERS-001). Sim content levers exist only in a
   local debug match scene.
 - **As built (T-391).** The page (`shell/Game.tsx`) installs the registry in a debug session before the engine

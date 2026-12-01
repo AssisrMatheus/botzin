@@ -55,6 +55,7 @@ const meta = preview.meta({
     queue: { state: 'idle' as const },
     selectedModes: ['1x1', '2x2'] as const,
     settings: {
+      footIk: true,
       graphicsQuality: 'high' as const,
       masterVolume: 80,
       musicVolume: 55,

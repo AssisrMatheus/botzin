@@ -105,6 +105,7 @@ export type UiMessageInputs = {
   readonly port_lobby_settings: Record<string, never>;
   readonly port_lobby_settings_audio: Record<string, never>;
   readonly port_lobby_settings_description: Record<string, never>;
+  readonly port_lobby_settings_foot_ik: Record<string, never>;
   readonly port_lobby_settings_graphics: Record<string, never>;
   readonly port_lobby_settings_master_volume: Record<string, never>;
   readonly port_lobby_settings_music_volume: Record<string, never>;
@@ -228,6 +229,7 @@ export const UI_MESSAGE_PLACEHOLDERS: {
   port_lobby_settings: [],
   port_lobby_settings_audio: [],
   port_lobby_settings_description: [],
+  port_lobby_settings_foot_ik: [],
   port_lobby_settings_graphics: [],
   port_lobby_settings_master_volume: [],
   port_lobby_settings_music_volume: [],

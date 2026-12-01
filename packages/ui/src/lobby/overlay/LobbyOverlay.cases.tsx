@@ -18,6 +18,7 @@ export default {
       queue={{ state: 'idle' }}
       selectedModes={['1x1', '2x2']}
       settings={{
+        footIk: true,
         graphicsQuality: 'high',
         masterVolume: 80,
         musicVolume: 60,

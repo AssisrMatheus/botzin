@@ -8,6 +8,8 @@ import {
 
 /** Presentation preferences stored in this browser profile. Volumes are percentages. */
 export type PlayerSettings = Readonly<{
+  /** T-537: whether the bots' legs bend onto the drawn ground (`groundDrop` mode `ik`), else the body drop alone (`drop`). */
+  footIk: boolean;
   graphicsQuality: 'high' | 'low' | 'medium' | 'ultra';
   masterVolume: number;
   musicVolume: number;
@@ -19,6 +21,7 @@ export type PlayerSettings = Readonly<{
 const STORAGE_KEY = 'botzin.player-settings.v1';
 const MAX_VOLUME = 100;
 const DEFAULT_SETTINGS: PlayerSettings = {
+  footIk: true,
   graphicsQuality: 'low',
   masterVolume: MAX_VOLUME,
   musicVolume: 60,
@@ -27,6 +30,8 @@ const DEFAULT_SETTINGS: PlayerSettings = {
   shadows: true
 };
 let sessionSettings: PlayerSettings | undefined;
+/** T-537: who follows a stored change (the match applies Foot IK without a reload). */
+const listeners = new Set<(value: PlayerSettings) => void>();
 
 /** Preserves valid percentages and clips values outside the slider range. */
 const volume = (value: unknown, fallback: number) =>
@@ -39,8 +44,10 @@ const parseSettings = (data: object): PlayerSettings => {
   const graphicsQuality: unknown = Reflect.get(data, 'graphicsQuality');
   const shadows: unknown = Reflect.get(data, 'shadows');
   const postProcessing: unknown = Reflect.get(data, 'postProcessing');
+  const footIk: unknown = Reflect.get(data, 'footIk');
 
   return {
+    footIk: typeof footIk === 'boolean' ? footIk : DEFAULT_SETTINGS.footIk,
     graphicsQuality:
       isLevel(graphicsQuality) && graphicsQuality !== 'classic'
         ? graphicsQuality
@@ -85,7 +92,7 @@ export const readSavedPlayerSettings = () => {
   }
 };
 
-/** Supplies the six settings the lobby controls display on startup. */
+/** Supplies the settings the lobby controls display on startup. */
 export const readPlayerSettings = () =>
   readSavedPlayerSettings() ?? { ...DEFAULT_SETTINGS };
 
@@ -95,6 +102,19 @@ export const writePlayerSettings = (value: PlayerSettings) => {
   if (writePlayerValue('settings', JSON.stringify(settings), STORAGE_KEY))
     sessionSettings = undefined;
   else sessionSettings = settings;
+  for (const listener of listeners) listener(settings);
+};
+
+/** T-537: calls `listener` with every stored change; the returned function stops it. */
+// spec: docs/modern-rendering/quality-tiers.md#player-preferences
+export const onPlayerSettingsChange = (
+  listener: (value: PlayerSettings) => void
+) => {
+  listeners.add(listener);
+
+  return () => {
+    listeners.delete(listener);
+  };
 };
 
 /** Turns the selected level and switches into one renderer settings transaction. */

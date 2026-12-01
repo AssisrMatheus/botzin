@@ -52,6 +52,8 @@ export type LobbySettingsDrawerProps = Omit<
   PresetThemeProps & {
     /** Extra classes; a utility here wins over the recipe's for the same property. */
     readonly class?: ClassValue;
+    /** Called when the Foot IK switch changes. */
+    readonly onFootIkChange?: (enabled: boolean) => void;
     /** Called when the graphics quality preset changes. */
     readonly onGraphicsQualityChange?: (quality: LobbyGraphicsQuality) => void;
     /** Called when the master volume slider changes (0–100). */
@@ -82,6 +84,7 @@ export function LobbySettingsDrawer(props: LobbySettingsDrawerProps) {
   const rest = omit(
     props,
     'class',
+    'onFootIkChange',
     'onGraphicsQualityChange',
     'onMasterVolumeChange',
     'onMusicVolumeChange',
@@ -217,6 +220,19 @@ export function LobbySettingsDrawer(props: LobbySettingsDrawerProps) {
                 onCheckedChange={(checked) =>
                   props.onPostProcessingChange?.(checked)
                 }
+              >
+                <SwitchThumb class={lobbySettingsDrawerParts.switchThumb} />
+              </Switch>
+            </Field>
+
+            <Field class={lobbySettingsDrawerParts.row}>
+              <FieldLabel class="text-game-fg-inverse typo-body">
+                {resolveText(messages, 'port_lobby_settings_foot_ik', {})}
+              </FieldLabel>
+              <Switch
+                checked={props.value.footIk}
+                class={lobbySettingsDrawerParts.switchRoot}
+                onCheckedChange={(checked) => props.onFootIkChange?.(checked)}
               >
                 <SwitchThumb class={lobbySettingsDrawerParts.switchThumb} />
               </Switch>

@@ -9,6 +9,7 @@ import type { EngineLevers } from '../../engine/engine.ts';
 import { cell } from '../../engine/lever-cell.ts';
 import {
   groundDropLevers,
+  groundDropModeCell,
   groundDropParams
 } from '../../render-kit/animation/ground-drop-params.ts';
 import {
@@ -235,7 +236,8 @@ export const bindMatchLevers = (binder: EngineLevers) => [
     maxDrop: cell(groundDropParams, 'maxDrop'),
     maxLift: cell(groundDropParams, 'maxLift'),
     maxTilt: cell(groundDropParams, 'maxTilt'),
-    mode: cell(groundDropParams, 'mode'),
+    // T-537: a written mode overrides the player's Foot IK setting.
+    mode: groundDropModeCell,
     plantHigh: cell(groundDropParams, 'plantHigh'),
     plantLow: cell(groundDropParams, 'plantLow'),
     rate: cell(groundDropParams, 'rate')

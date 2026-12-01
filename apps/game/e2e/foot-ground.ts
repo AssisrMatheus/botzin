@@ -31,6 +31,10 @@
 // `PASS|FAIL foot-ground-states` line: the offset and IK weights are 0 in the air, in water and when dead, and ease back
 // to full on landing.
 //
+// T-537 (additive): `--setting footIk=<on|off>` stores the player's Foot IK setting before each match opens, the way the
+// Options screens store it (`writePlayerSettings`, `src/engine/player-settings.ts`: the profile's `settings` JSON and the
+// device-wide key it is seeded from), not as a lever; a `SETTING` line names it, and the `DROP` line carries the mode.
+//
 // The last line is `PASS|FAIL foot-ground ...`: PASS when every spot was measured and every planted foot (the one whose
 // sole vertex is nearest the ground under it) is within `--limit` (default 0.05 m) of the drawn ground. The gap is measured, not fixed here (T-534, T-535).
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -174,6 +178,26 @@ const flags = (name: string) =>
       ? [process.argv[at + 1] ?? '']
       : []
   );
+
+/** T-537: the `--setting footIk=<on|off>` value as the stored field, or undefined without the flag. */
+const footIkSetting = () => {
+  for (const entry of flags('setting')) {
+    const [name, value] = entry.split('=');
+
+    if (name === 'footIk' && (value === 'on' || value === 'off'))
+      return value === 'on';
+  }
+
+  return undefined;
+};
+
+/**
+ * T-537: the page expression that stores Foot IK as the Options screens do: merged into the device-wide settings JSON
+ * (`botzin.player-settings.v1`) and into every profile's `settings` field (`botzin.player.v1.<profile>.settings`), which
+ * `readPlayerValue` reads first.
+ */
+const storeSettingExpression = (footIk: boolean) =>
+  `(() => { const keys = ['botzin.player-settings.v1']; for (let i = 0; i < localStorage.length; i += 1) { const key = localStorage.key(i); if (key !== null && key.startsWith('botzin.player.v1.') && key.endsWith('.settings')) keys.push(key); } for (const key of keys) { let value = {}; try { const old = JSON.parse(localStorage.getItem(key) ?? '{}'); if (old && typeof old === 'object' && !Array.isArray(old)) value = old; } catch {} localStorage.setItem(key, JSON.stringify({ ...value, footIk: ${String(footIk)} })); } return keys.length; })()`;
 
 /** T-535: the `--lever group.key=value` settings as a `?levers=` diff (numbers and booleans parsed, else strings). */
 const leverDiff = () => {
@@ -630,6 +654,20 @@ const measureMap = async (
     );
   /** Opens the map's sandbox match and returns the measured bot and the other one. */
   const open = async () => {
+    // T-537 (additive): the stored Foot IK setting, written on the page's origin before the match loads.
+    const setting = footIkSetting();
+
+    if (setting !== undefined) {
+      await browser.run(['open', new URL('/favicon.ico', url).href]);
+      const keys = await browser.evaluate<number>(
+        storeSettingExpression(setting)
+      );
+
+      console.log(
+        `SETTING footIk=${setting ? 'on' : 'off'} stored in ${String(keys)} key(s)`
+      );
+    }
+
     await browser.run([
       'open',
       `${url}?match&type=sandbox&debug&clock=manual&map=${map}&scenario=${encodeURIComponent(JSON.stringify({ turnClient: 0 }))}${leverQuery}`

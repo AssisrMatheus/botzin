@@ -45,6 +45,7 @@ import { readFootGround } from '../../debug/foot-ground.ts';
 import { changedPixels } from '../../debug/frame-diff.ts';
 import { createGraphicsCommands } from '../../debug/graphics-commands.ts';
 import { renderObjectCounts } from '../../debug/uniform-groups.ts';
+import { groundDropParams } from '../../render-kit/animation/ground-drop-params.ts';
 import { blendPose, toScene } from '../../render-kit/interpolation.ts';
 import { DEV_CAMERA_MARKER, sceneToTorque } from '../../renderer/dev-camera.ts';
 import { DEV_POSE_MARKER, torqueMatrix } from '../../renderer/dev-pose.ts';
@@ -707,6 +708,8 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
             ik: [...drop.ik],
             ikCorners: [...drop.corners],
             inWater: drop.flags[1] === 1,
+            /** T-537: the mode in use (the Foot IK setting, or an explicit lever). */
+            mode: groundDropParams.mode,
             pivotY: object?.model?.parent?.position.y ?? null,
             /** T-535: the shape's sole rig hash (bind data: equal page loads print equal hashes) and its samples. */
             rigHash: drop.rigHash ?? null,

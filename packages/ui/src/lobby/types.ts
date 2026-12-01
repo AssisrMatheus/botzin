@@ -145,6 +145,8 @@ export type LobbyQueueStatus = {
 
 /** Graphics and audio values controlled by the settings drawer. */
 export type LobbySettingsValue = {
+  /** Whether the bots' legs bend so both feet rest on the ground (T-537). */
+  readonly footIk: boolean;
   /** Graphics preset. */
   readonly graphicsQuality: LobbyGraphicsQuality;
   /** Master volume, 0 to 100. */

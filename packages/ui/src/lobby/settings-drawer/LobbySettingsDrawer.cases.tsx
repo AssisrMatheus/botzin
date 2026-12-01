@@ -2,6 +2,7 @@
 import { LobbySettingsDrawer } from './LobbySettingsDrawer.tsx';
 
 const SETTINGS = {
+  footIk: true,
   graphicsQuality: 'high' as const,
   masterVolume: 80,
   musicVolume: 55,

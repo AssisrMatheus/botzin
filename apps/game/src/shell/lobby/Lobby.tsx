@@ -482,6 +482,9 @@ export function Lobby(props: {
             onShadowsChange={(shadows) => {
               configure({ shadows });
             }}
+            onFootIkChange={(footIk) => {
+              configure({ footIk });
+            }}
             onMasterVolumeChange={(masterVolume) => {
               configure({ masterVolume });
             }}

@@ -414,7 +414,7 @@ As built (T-451, ADR 0050 Decisions 2 and 3):
 
 ## Player preferences
 
-The lobby exposes Low, Medium, High and Ultra graphics quality, Shadows and Post-processing. Each quality copies the
+The lobby exposes Low, Medium, High and Ultra graphics quality, Shadows, Post-processing and Foot IK (T-537: on by default; the [animation spec](../specs/game/engine/animation.md#foot-ik-setting) owns its rule, and a stored change reaches a running match through `onPlayerSettingsChange`). Each quality copies the
 named tier's existing values. Turning Shadows off selects Classic lighting and disables the match's projected shadows.
 Turning Post-processing off uses the Classic bloom, depth of field, motion blur and lens effects settings. Anti-aliasing
 and resolution continue to follow the chosen tier. The lobby renderer can apply these changes as one transaction.

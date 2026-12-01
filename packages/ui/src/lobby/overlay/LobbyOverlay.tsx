@@ -76,6 +76,8 @@ export type LobbyOverlayProps = Omit<ElementProps<'div'>, 'children'> &
     readonly onDismissMotd?: () => void;
     /** Called when starting matchmaking. */
     readonly onFindMatch?: () => void;
+    /** Called when the Foot IK switch changes in settings (T-537). */
+    readonly onFootIkChange?: (enabled: boolean) => void;
     /** Called when graphics quality changes in settings. */
     readonly onGraphicsQualityChange?: (quality: LobbyGraphicsQuality) => void;
     /** Called when inviting a player by nickname. */
@@ -160,6 +162,7 @@ export function LobbyOverlay(props: LobbyOverlayProps) {
     'onDeclineInvite',
     'onDismissMotd',
     'onFindMatch',
+    'onFootIkChange',
     'onGraphicsQualityChange',
     'onInviteByNickname',
     'onInvitePlayer',
@@ -197,6 +200,7 @@ export function LobbyOverlay(props: LobbyOverlayProps) {
   const settingsDrawer = (parent: LobbyDialogKind) => (
     <Show when={props.activeDialog === parent}>
       <LobbySettingsDrawer
+        onFootIkChange={props.onFootIkChange}
         onGraphicsQualityChange={props.onGraphicsQualityChange}
         onMasterVolumeChange={props.onMasterVolumeChange}
         onMusicVolumeChange={props.onMusicVolumeChange}

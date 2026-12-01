@@ -71,3 +71,40 @@ export type GroundDropLeverParams = {
 export const groundDropParams: GroundDropLeverParams = {
   ...groundDropLevers.defaults
 };
+
+/** The `groundDrop.mode` values. */
+export type GroundDropMode = GroundDropLeverParams['mode'];
+
+/**
+ * T-537: the player's Foot IK setting and the lever's explicit mode. The setting is in every build; the lever only in
+ * development and debug builds, where a mode set through it wins until the page reloads.
+ */
+const modeSource: { footIk: boolean; lever: GroundDropMode | undefined } = {
+  footIk: true,
+  lever: undefined
+};
+
+/** Writes the mode the driver reads: the explicit lever mode, else `ik` with Foot IK on and `drop` with it off. */
+const resolveMode = () => {
+  groundDropParams.mode =
+    modeSource.lever ?? (modeSource.footIk ? 'ik' : 'drop');
+};
+
+/** T-537: applies the player's Foot IK setting (Options), at once, mid-match too. */
+// spec: docs/specs/game/engine/animation.md#foot-ik-setting
+export const setFootIkSetting = (on: boolean) => {
+  modeSource.footIk = on;
+  resolveMode();
+};
+
+/** T-537: the lever binding of `groundDrop.mode` (debug builds): reads the mode in use, and a write overrides the setting. */
+// spec: docs/specs/game/engine/animation.md#foot-ik-setting
+export const groundDropModeCell = {
+  /** The mode the driver reads. */
+  read: () => groundDropParams.mode,
+  /** Sets the mode explicitly; the setting no longer changes it. */
+  write: (mode: GroundDropMode) => {
+    modeSource.lever = mode;
+    resolveMode();
+  }
+};

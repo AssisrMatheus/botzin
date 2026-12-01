@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import {
+  onPlayerSettingsChange,
   readPlayerSettings,
   readSavedPlayerSettings,
   writePlayerSettings
@@ -38,6 +39,7 @@ describe('player preferences', () => {
   test('starts with the lobby defaults and leaves a fresh match graphics choice alone', () => {
     expect(readSavedPlayerSettings()).toBeUndefined();
     expect(readPlayerSettings()).toEqual({
+      footIk: true,
       graphicsQuality: 'low',
       masterVolume: 100,
       musicVolume: 60,
@@ -50,6 +52,7 @@ describe('player preferences', () => {
   test('restores stored preferences and validates each decoded field', () => {
     const value = {
       ...readPlayerSettings(),
+      footIk: false,
       graphicsQuality: 'ultra',
       masterVolume: 43,
       postProcessing: true,
@@ -64,10 +67,11 @@ describe('player preferences', () => {
     if (key !== undefined) {
       entries.set(
         key,
-        '{"graphicsQuality":"classic","masterVolume":120,"musicVolume":"50","sfxVolume":-5,"shadows":0}'
+        '{"footIk":"no","graphicsQuality":"classic","masterVolume":120,"musicVolume":"50","sfxVolume":-5,"shadows":0}'
       );
       expect(readPlayerSettings()).toEqual({
         ...value,
+        footIk: true,
         graphicsQuality: 'low',
         masterVolume: 100,
         postProcessing: false,
@@ -77,5 +81,16 @@ describe('player preferences', () => {
       entries.set(key, '{invalid');
       expect(readSavedPlayerSettings()).toBeUndefined();
     }
+  });
+
+  // T-537: the match follows Foot IK without a reload.
+  test('tells each listener about a stored change until it stops', () => {
+    const seen: boolean[] = [];
+    const stop = onPlayerSettingsChange((value) => seen.push(value.footIk));
+
+    writePlayerSettings({ ...readPlayerSettings(), footIk: false });
+    stop();
+    writePlayerSettings({ ...readPlayerSettings(), footIk: true });
+    expect(seen).toEqual([false]);
   });
 });

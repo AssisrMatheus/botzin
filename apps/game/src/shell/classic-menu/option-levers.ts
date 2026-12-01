@@ -12,6 +12,10 @@ import {
   playerGraphicsValue,
   setPlayerGraphics
 } from '../../engine/player-graphics.ts';
+import {
+  readPlayerSettings,
+  writePlayerSettings
+} from '../../engine/player-settings.ts';
 
 /** The original tabs can display the same row types as the renderer's live settings. */
 export type OptionLeverControl = {
@@ -56,6 +60,8 @@ const labels: Record<string, () => string> = {
   volumetricsQuality: m.menu_video_volumetrics_quality
 };
 let debug: typeof DebugBindings | undefined;
+/** T-537: the Foot IK row's id; it writes the player settings the lobby drawer writes, not a lever. */
+const FOOT_IK_ROW = 'player.footIk';
 
 /** The production build discards this import regardless of the current URL. */
 export async function loadOptionLevers() {
@@ -113,6 +119,20 @@ export function optionLeverGroups(tab: number): OptionGroup[] {
       }));
     groups.push({ controls, name: groupNames[key]() });
   }
+  // spec: docs/specs/ui/classic-menu.md#options-access
+  // T-537: Foot IK, a player setting in every build (the `groundDrop` lever stays for development).
+  if (tab === 0)
+    groups.push({
+      controls: [
+        {
+          id: FOOT_IK_ROW,
+          kind: 'boolean',
+          label: m.menu_video_foot_ik(),
+          value: readPlayerSettings().footIk
+        }
+      ],
+      name: m.menu_section_animation()
+    });
   const extra = new Map<string, OptionLeverControl[]>();
   for (const row of debug?.debugOptionRows() ?? []) {
     const [group = '', field = ''] = row.path.split('.');
@@ -158,6 +178,11 @@ export function optionLeverGroups(tab: number): OptionGroup[] {
 
 /** Returns whether the renderer or the deferred debug binding accepted the choice. */
 export async function setOptionLever(id: string, value: LeverValue) {
+  if (id === FOOT_IK_ROW) {
+    if (typeof value !== 'boolean') return false;
+    writePlayerSettings({ ...readPlayerSettings(), footIk: value });
+    return true;
+  }
   const key = id.startsWith('graphics.') ? id.slice('graphics.'.length) : '';
   if (playerGraphicsSettings.some((s) => s.id === key))
     return setPlayerGraphics(key, value);

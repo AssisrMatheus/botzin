@@ -7,6 +7,7 @@ const meta = preview.meta({
   args: {
     open: true,
     value: {
+      footIk: true,
       graphicsQuality: 'high' as const,
       masterVolume: 80,
       musicVolume: 55,
@@ -23,3 +24,18 @@ const meta = preview.meta({
 
 /** Open settings drawer sliding from the right edge. */
 export const Open = meta.story({});
+
+/** T-537: Foot IK switched off (the body still rests on the ground; the legs do not bend). */
+export const FootIkOff = meta.story({
+  args: {
+    value: {
+      footIk: false,
+      graphicsQuality: 'high' as const,
+      masterVolume: 80,
+      musicVolume: 55,
+      postProcessing: true,
+      sfxVolume: 90,
+      shadows: true
+    }
+  }
+});
