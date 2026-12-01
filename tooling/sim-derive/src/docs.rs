@@ -212,6 +212,40 @@ pub fn encode_blob(shapes: &[(String, Vec<u8>)]) -> Vec<u8> {
     out
 }
 
+/// The shape blob `blob` with every interior's derived document baked (`InteriorCollision::encode_baked`, T-530): the
+/// same tables with every hull's polygons decoded by this sim, which the validator reads without decoding the hulls'
+/// poly-list strings again. Shapes are unchanged; the entries keep their order.
+///
+/// # Errors
+///
+/// When `blob` is not a shape blob or an interior's document does not read.
+pub fn bake_shapes(blob: &[u8]) -> Result<Vec<u8>, String> {
+    let mut cursor = blob;
+    let Value::Map(entries) =
+        rmpv::decode::read_value(&mut cursor).map_err(|error| error.to_string())?
+    else {
+        return Err("not a shape blob".into());
+    };
+    let mut baked = Vec::with_capacity(entries.len());
+
+    for (key, value) in entries {
+        let (Value::String(key), Value::Binary(bytes)) = (key, value) else {
+            return Err("not a shape blob".into());
+        };
+        let key = key.into_str().ok_or("a shape key is not UTF-8")?;
+        let bytes = if is_interior_key(&key) {
+            botzin_sim::interior_world::InteriorCollision::decode(&bytes)
+                .map_err(|error| format!("{key}: {error}"))?
+                .encode_baked()
+        } else {
+            bytes
+        };
+
+        baked.push((key, bytes));
+    }
+    Ok(encode_blob(&baked))
+}
+
 /// Reads a shape blob back into its entries (for checks).
 #[must_use]
 pub fn decode_blob(blob: &[u8]) -> Option<BTreeMap<String, Vec<u8>>> {

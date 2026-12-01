@@ -824,8 +824,9 @@ fn world_3_derives_and_its_replays_validate() {
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 /// T-528: `stage` lays the derived documents out by hash for the `MatchValidator`: each kind's manifest entry under
-/// `<kind>/<sourceSha256>.json` and the bytes under `blobs/<sha256>`, which hash to that name; `derive` then `stage`
-/// round-trips the synthetic world, and a document that does not match its manifest is refused.
+/// `<kind>/<sourceSha256>.json` and the bytes under `blobs/<sha256>`, which hash to that name; the content pack as its
+/// image and every interior with its decoded hull polygons (T-530); `derive` then `stage` round-trips the synthetic world, and a document that does not match its
+/// manifest is refused.
 fn stage_lays_the_documents_out_by_hash() {
     let root = std::env::temp_dir().join(format!("sim-derive-stage-{}", std::process::id()));
     let docs = root.join("docs");
@@ -857,10 +858,50 @@ fn stage_lays_the_documents_out_by_hash() {
             .unwrap(),
         )
         .unwrap();
-        let blob = std::fs::read(out.join("blobs").join(&entry.sha256)).unwrap();
+        let blob = std::fs::read(out.join("blobs").join(&staged.sha256)).unwrap();
 
-        assert_eq!(&staged, entry);
-        assert_eq!(botzin_validator::docs::sha256_hex(&blob), entry.sha256);
+        assert_eq!(staged.source_sha256, entry.source_sha256);
+        assert_eq!(botzin_validator::docs::sha256_hex(&blob), staged.sha256);
+        if kind == DocKind::Content {
+            // T-530: the content pack is staged as its image, which holds exactly the pack of the JSON.
+            let json = std::fs::read(docs.join("content.json")).unwrap();
+            let pack: botzin_game_schema::content::ContentPack =
+                serde_json::from_slice(&json).unwrap();
+
+            assert_eq!(
+                botzin_validator::content_image::decode(&blob).unwrap(),
+                pack
+            );
+        } else if kind == DocKind::Shapes {
+            // Every interior baked with its decoded polygons, every shape as derived, in the same order.
+            let derived = std::fs::read(docs.join("shapes.blob")).unwrap();
+            let derived_entries = crate::docs::decode_blob(&derived).unwrap();
+            let staged_entries = crate::docs::decode_blob(&blob).unwrap();
+
+            assert_eq!(crate::docs::bake_shapes(&derived).unwrap(), blob);
+            assert_eq!(
+                derived_entries.keys().collect::<Vec<_>>(),
+                staged_entries.keys().collect::<Vec<_>>()
+            );
+            for (key, bytes) in &derived_entries {
+                let staged = &staged_entries[key];
+
+                if crate::docs::is_interior_key(key) {
+                    let collision =
+                        botzin_sim::interior_world::InteriorCollision::decode(bytes).unwrap();
+
+                    assert_eq!(
+                        botzin_sim::interior_world::InteriorCollision::decode(staged).unwrap(),
+                        collision
+                    );
+                    assert_eq!(&collision.encode_baked(), staged);
+                } else {
+                    assert_eq!(staged, bytes);
+                }
+            }
+        } else {
+            assert_eq!(&staged, entry);
+        }
     }
     std::fs::write(docs.join("terrain.ter"), b"changed").unwrap();
     let (code, report) = run(&["stage", "--docs", &docs_arg, "--out", &out_arg]);

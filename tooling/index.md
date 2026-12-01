@@ -574,8 +574,9 @@ and fires, cuts it at the sim's verdict and writes it signed by both seats (acco
 as `signed.replay` with `signed.json` (verdict tick, seats): the `MatchValidator`'s eligible fixture; the synthetic world
 reaches its verdict at tick 3402, so `--signed 4000` suffices. `stage` copies a derived documents directory (what `derive`
 writes) into the content-addressed layout the `MatchValidator` fetches from the game's static assets: `<kind>/<sourceSha256>.json`
-(the manifest entry `{ sourceSha256, sha256 }`, kind `content`, `terrain` or `shapes`) and `blobs/<sha256>` (the derived bytes);
-publish it under the site's `/validation/` path. Relative paths resolve from the working directory (under `pnpm --filter` that is the package directory: write `../../work/...`).
+(the manifest entry `{ sourceSha256, sha256 }`, kind `content`, `terrain` or `shapes`) and `blobs/<sha256>` (the derived bytes;
+T-530: the content pack as its binary image and every interior with its hull polygons baked, which the validator reads
+faster; the entry names them by their own hash); publish it under the site's `/validation/` path. Relative paths resolve from the working directory (under `pnpm --filter` that is the package directory: write `../../work/...`).
 Output is original-derived: keep it under `work/` (INV-ORIGINALS-002). Last line `PASS` or `FAIL`; exit 0, 1 on `FAIL`, 2 on usage.
 Gates: `pnpm --filter @botzin/sim-derive lint|typecheck|test` (the test needs `pnpm --filter @botzin/sim build` first).
 

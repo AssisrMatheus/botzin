@@ -53,7 +53,9 @@ fixtures  records a two-peer match of <n> ticks through the FFI session with the
 stage     copies the derived documents of --docs (what derive writes) into --out in the content-addressed layout the
           MatchValidator fetches from the game's static assets (T-528, INV-NET-010: derived data only):
           <kind>/<sourceSha256>.json holds the manifest entry { sourceSha256, sha256 } for kind content, terrain or
-          shapes, and blobs/<sha256> the derived bytes. Publish --out under the site's /validation/ path.
+          shapes, and blobs/<sha256> the derived bytes. The content pack is staged as its binary image and every
+          interior with its hull polygons decoded (T-530), baked once so the validator reads them faster. Publish
+          --out under the site's /validation/ path.
 --map     the content's map id (the mission stem, e.g. iceland): whose statics' shapes are read, and the mapId of the
           recorded match's setup. Default world_1.
 
@@ -465,16 +467,29 @@ fn run_stage(options: &Options) -> Result<Vec<String>, String> {
         (DocKind::Terrain, "terrain.ter"),
         (DocKind::Shapes, "shapes.blob"),
     ] {
-        let entry = manifest.entry(kind);
-        let bytes = read(&docs.join(file))?;
+        let mut entry = manifest.entry(kind).clone();
+        let mut bytes = read(&docs.join(file))?;
 
         if sha256_hex(&bytes) != entry.sha256 {
             return Err(format!("{file} does not match its manifest entry"));
         }
+        // T-530: what the validator would compute from a document every time it creates a match is baked here once,
+        // from the derived documents and by this sim: the content pack as its image (`content_image`, decoded in about
+        // a third of the JSON's time) and every interior with its hull polygons decoded (`bake_shapes`). The entry
+        // names the baked bytes by their own hash.
+        let baked = match kind {
+            DocKind::Content => Some(botzin_validator::content_image::from_json(&bytes)),
+            DocKind::Shapes => Some(crate::docs::bake_shapes(&bytes)),
+            DocKind::Terrain => None,
+        };
+        if let Some(baked) = baked {
+            bytes = baked.map_err(|error| format!("{file}: {error}"))?;
+            entry.sha256 = sha256_hex(&bytes);
+        }
         write(
             &out.join(kind.name())
                 .join(format!("{}.json", entry.source_sha256)),
-            serde_json::to_string(entry)
+            serde_json::to_string(&entry)
                 .map_err(|error| error.to_string())?
                 .as_bytes(),
         )?;
