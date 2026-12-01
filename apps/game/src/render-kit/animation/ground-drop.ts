@@ -16,12 +16,20 @@ export type GroundDropParams = {
   contact: number;
   /** Time constant of the grounded weight's ease in and out, milliseconds. */
   easeMs: number;
+  /** The leg solve runs within this distance of the eye, metres (`ik` mode, T-535). */
+  ikRange: number;
   /** Most the body is lowered, metres (a positive number). */
   maxDrop: number;
   /** Most the body is raised (a coarse terrain level of detail drawn over the collision ground), metres. */
   maxLift: number;
-  /** `off` draws the body at the simulation's position; `drop` applies the offset (`ik` is T-535's). */
+  /** Most a planted foot tilts to the ground, degrees (`ik`). */
+  maxTilt: number;
+  /** `off` draws the body at the simulation's position; `drop` applies the offset; `ik` adds the leg solve (T-535). */
   mode: string;
+  /** A sole this high over the origin in the clip is swinging, metres (`ik`). */
+  plantHigh: number;
+  /** A sole at or under this height over the origin in the clip is planted, metres (`ik`). */
+  plantLow: number;
   /** Fastest the target may move, metres per second (a sample stepping onto a ledge does not pop the body). */
   rate: number;
 };
@@ -122,7 +130,8 @@ export const dropTarget = (
 /**
  * Advances one bot's offset by the frame's `dt` seconds (INV-PLATFORM-007: the same motion at any frame rate) and returns
  * it. The weight eases towards 1 while `grounded` and towards 0 otherwise (`1 - exp(-dt / ease)`); the target follows
- * `target` at most `rate * dt` per frame, and holds while the bot is not grounded. Mode `off` snaps both to 0.
+ * `target` at most `rate * dt` per frame, and holds while the bot is not grounded. Mode `off` snaps both to 0; `drop` and
+ * `ik` move the same way (`ik` only chooses another target, T-535).
  */
 export const stepGroundDrop = (
   state: GroundDropState,
@@ -131,7 +140,7 @@ export const stepGroundDrop = (
   dt: number,
   params: GroundDropParams
 ) => {
-  if (params.mode !== 'drop') {
+  if (params.mode !== 'drop' && params.mode !== 'ik') {
     state.weight = 0;
     state.target = 0;
     state.offset = 0;

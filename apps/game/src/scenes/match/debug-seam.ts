@@ -701,6 +701,9 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
             alive: drop.flags[0] === 1,
             collision: [...drop.collision],
             grounds: [...drop.grounds],
+            /** T-535: the leg solve's state (`IK_STATE` slots of `ground-drop-driver.ts`) and the animated sole corners. */
+            ik: [...drop.ik],
+            ikCorners: [...drop.corners],
             inWater: drop.flags[1] === 1,
             pivotY: object?.model?.parent?.position.y ?? null,
             samples: drop.samples === undefined ? null : [...drop.samples],
@@ -708,6 +711,15 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
             touches: drop.flags[2] === 1,
             xy: [...drop.xy]
           };
+    },
+    /** T-535: turns one bot's ground drop cost probe on or off (`ik` cell `ms`); false for a bot without a drop. */
+    groundDropTimed: (id: number, on: boolean) => {
+      const drop = driver.entities.get(id)?.ground;
+
+      if (drop === undefined) return false;
+      drop.timed = on;
+
+      return true;
     },
     inspect,
     /** The mission interiors as the scene built them: file and placement (T-264). */

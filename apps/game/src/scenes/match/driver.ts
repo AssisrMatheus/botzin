@@ -1067,7 +1067,15 @@ export const createMatchDriver = <Bot extends DriverBot>(
       syncInputs[SYNC_ALPHA] = poseScratch.alpha;
       object.animator?.syncFromCells(entity, syncInputs, weaponModelOf(entity));
 
+      if (devPose?.bot === entity.id) {
+        applyDevPose(object, devPose);
+      } else {
+        object.animator?.pin(undefined);
+      }
+
       // T-534: the body (not the holder) rests its nearer sole on the drawn ground while the simulation has it grounded.
+      // T-535: after the dev pose's pin, the last write of the pose to the bones this frame, so the leg solve bends the
+      // pose that is drawn.
       if (
         groundDrop !== undefined &&
         object.ground !== undefined &&
@@ -1078,18 +1086,13 @@ export const createMatchDriver = <Bot extends DriverBot>(
         dropInput.dt = dropClock[1];
         dropInput.holder = object.holder;
         dropInput.model = object.model;
-        dropInput.resting = entity.bodySequence === 0;
+        // T-535: idle root with its transition finished, so the rest footprint is never read from a blended pose.
+        dropInput.resting = entity.bodySequence === 0 && entity.bodyBlend >= 1;
         dropInput.x = pose.position[0];
         dropInput.y = pose.position[1];
         dropInput.z = pose.position[2];
         dropInput.yaw = pose.yaw;
         groundDrop.update(object.ground, dropInput);
-      }
-
-      if (devPose?.bot === entity.id) {
-        applyDevPose(object, devPose);
-      } else {
-        object.animator?.pin(undefined);
       }
 
       if (entity.kind === 'bot') {

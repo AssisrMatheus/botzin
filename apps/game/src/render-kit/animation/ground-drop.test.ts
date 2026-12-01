@@ -165,7 +165,18 @@ describe('ground drop (T-534)', () => {
     expect(state.weight).toBe(0);
   });
 
-  test('the shipped mode is drop', () => {
-    expect(groundDropLevers.defaults.mode).toBe('drop');
+  test('the shipped mode is ik (T-535)', () => {
+    expect(groundDropLevers.defaults.mode).toBe('ik');
+  });
+
+  test('mode ik moves the offset as drop does', () => {
+    const drop = createGroundDropState();
+    const ik = createGroundDropState();
+
+    for (let i = 0; i < 30; i += 1) {
+      stepGroundDrop(drop, -0.1, true, 1 / 60, { ...params(), mode: 'drop' });
+      stepGroundDrop(ik, -0.1, true, 1 / 60, { ...params(), mode: 'ik' });
+    }
+    expect(ik.offset).toBe(drop.offset);
   });
 });

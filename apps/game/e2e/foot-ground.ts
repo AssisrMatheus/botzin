@@ -7,7 +7,15 @@
 // `work/t-531/port/<spot id>.png` (the ids are `<map>-<kind>-<n>`), and every reading to `work/t-531/port/foot-ground.json`.
 //
 //   bun apps/game/e2e/foot-ground.ts [--map <map>] [--only <spot id>] [--limit <metres>] [--sunk <metres>] [--out <dir>]
-//     [--timeout <s>]
+//     [--timeout <s>] [--both-feet] [--original-camera] [--matched <dir>] [--lever <group.key>=<value> ...]
+//     [--run-trace <ticks>]
+//
+// T-535 (additive): `--both-feet` prints a `BOTH` row per spot with each sole's nearest vertex clearance to the drawn ground
+// under it and a `PASS|FAIL foot-ground-both` line (both soles within `--both-limit`, default 0.03 m, near camera).
+// `--original-camera` also captures each spot with the original's capture camera (2.5 m on the bot's right
+// `(+cos yaw, -sin yaw)`, level, at the bot's z + 0.25, 90 degrees horizontal: `work/t-531/original/provenance.md`) into
+// `--matched` (default `work/t-531/matched/<groundDrop.mode>`). `--lever` sets a lever through the page's `?levers=`.
+// `--run-trace <ticks>` prints the drop's cost standing and running (`COST`) and a per-tick trace of a run (`RUN`).
 //
 // The last line is `PASS|FAIL foot-ground ...`: PASS when every spot was measured and every planted foot (the one whose
 // sole vertex is nearest the ground under it) is within `--limit` (default 0.05 m) of the drawn ground. The gap is measured, not fixed here (T-534, T-535).
@@ -41,6 +49,10 @@ const FAR = 80;
 const LIMIT = 0.05;
 /** The default deepest a planted sole may be drawn under the drawn ground, metres (T-534's Done-when). */
 const SUNK = 0.02;
+/** T-535: the default limit on each sole's clearance to the drawn ground under it, metres (`--both-feet`). */
+const BOTH_LIMIT = 0.03;
+/** T-535: the original's capture camera: metres to the bot's right, height over the bot's origin, horizontal field of view. */
+const ORIGINAL_CAMERA = { distance: 2.5, fov: 90, height: 0.25 } as const;
 
 /** One foot of `match.footGround`. */
 type Foot = null | {
@@ -91,6 +103,39 @@ const flag = (name: string) => {
   const at = process.argv.indexOf(`--${name}`);
 
   return at === -1 ? undefined : process.argv[at + 1];
+};
+
+/** Every value of a repeated command-line flag. */
+const flags = (name: string) =>
+  process.argv.flatMap((arg, at) =>
+    arg === `--${name}` && process.argv[at + 1] !== undefined
+      ? [process.argv[at + 1] ?? '']
+      : []
+  );
+
+/** T-535: the `--lever group.key=value` settings as a `?levers=` diff (numbers and booleans parsed, else strings). */
+const leverDiff = () => {
+  const diff: Record<string, boolean | number | string> = {};
+
+  for (const entry of flags('lever')) {
+    const at = entry.indexOf('=');
+
+    if (at <= 0) continue;
+
+    const value = entry.slice(at + 1);
+    const number = Number(value);
+
+    diff[entry.slice(0, at)] =
+      value === 'true'
+        ? true
+        : value === 'false'
+          ? false
+          : value !== '' && Number.isFinite(number)
+            ? number
+            : value;
+  }
+
+  return diff;
 };
 
 /** A port that is free now. */
@@ -252,9 +297,15 @@ const measureMap = async (
   map: string,
   spots: Spot[],
   url: string,
-  out: string
+  out: string,
+  matched?: string
 ) => {
   const browser = createBrowser({});
+  const levers = leverDiff();
+  const leverQuery =
+    Object.keys(levers).length === 0
+      ? ''
+      : `&levers=${encodeURIComponent(JSON.stringify(levers))}`;
   const rows: unknown[] = [];
   /** Feeds the manual clock `ms` in steps of at most 32. */
   const step = async (ms: number) => {
@@ -288,7 +339,7 @@ const measureMap = async (
   const open = async () => {
     await browser.run([
       'open',
-      `${url}?match&type=sandbox&debug&clock=manual&map=${map}&scenario=${encodeURIComponent(JSON.stringify({ turnClient: 0 }))}`
+      `${url}?match&type=sandbox&debug&clock=manual&map=${map}&scenario=${encodeURIComponent(JSON.stringify({ turnClient: 0 }))}${leverQuery}`
     ]);
     await waitFor(browser, READY, `${map}: the match to be ready`);
 
@@ -461,6 +512,19 @@ const measureMap = async (
 
       await browser.run(['screenshot', file]);
 
+      // T-535 (additive): the same pose through the original's capture camera.
+      if (matched !== undefined) {
+        const [ox = 0, oy = 0, oz = 0] = settled.p;
+        const eyeZ = oz + ORIGINAL_CAMERA.height;
+        const originalView = `${(ox + Math.cos(yaw) * ORIGINAL_CAMERA.distance).toFixed(3)},${(oy - Math.sin(yaw) * ORIGINAL_CAMERA.distance).toFixed(3)},${eyeZ.toFixed(3)};${ox.toFixed(3)},${oy.toFixed(3)},${eyeZ.toFixed(3)};${String(ORIGINAL_CAMERA.fov)}h`;
+
+        await browser.evaluate(
+          `window.botzin.match.camera(${JSON.stringify(originalView)})`
+        );
+        await waitFrames(browser, 6);
+        await browser.run(['screenshot', join(matched, `${spot.id}.png`)]);
+      }
+
       // The drawn terrain's level of detail follows the eye (`packages/terrain-view` `TerrainLodDriver.update`): the same
       // feet read again with the eye `FAR` m away and 20 m up, as a distant player sees the bot.
       const [px = 0, py = 0, pz = 0] = settled.p;
@@ -476,6 +540,91 @@ const measureMap = async (
       );
 
       await browser.evaluate('window.botzin.match.camera(null)');
+
+      // T-535 (additive): `--run-trace <ticks>`: the ground drop's cost standing, then the bot runs forward (W held) for
+      // that many ticks; each tick prints the feet's planted weights and sole heights in the clip, and four frames from
+      // a camera that follows the bot's right side go to `<out>/run/<spot>-<tick>.png`.
+      const runTicks = Number(flag('run-trace') ?? 0);
+
+      if (runTicks > 0) {
+        await browser.evaluate(
+          `window.botzin.match.groundDropTimed(${String(me)}, true)`
+        );
+
+        const standing = await need<number[]>(`(async () => {
+          const out = [];
+          for (let i = 0; i < 120; i += 1) {
+            await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+            out.push(window.botzin.match.groundDrop(${String(me)}).ik[10]);
+          }
+          return out;
+        })()`);
+        const mean = standing.reduce((a, b) => a + b, 0) / standing.length;
+
+        console.log(
+          `COST ${spot.id} standing ik update ${mean.toFixed(4)} ms mean over ${String(standing.length)} frames, max ${num(Math.max(...standing), 4)}, 8 bots ${(mean * 8).toFixed(3)} ms/frame`
+        );
+
+        const runDir = join(out, 'run');
+
+        mkdirSync(runDir, { recursive: true });
+        await browser.evaluate(
+          "window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }))"
+        );
+
+        const costs: number[] = [];
+
+        for (let tick = 0; tick < runTicks; tick += 1) {
+          const sample = await need<{
+            ik: number[];
+            p: number[];
+            seq: null | number;
+            weight: number;
+            yaw: number;
+          }>(`(async () => {
+            window.botzin.match.advance(32);
+            await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+            await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+            const s = window.botzin.match.snapshot();
+            const b = s.entities.find((e) => e.kind === 'bot' && e.id === ${String(me)});
+            const d = window.botzin.match.groundDrop(${String(me)});
+            return { ik: d.ik, p: b.curr.position, seq: b.bodySequence, weight: d.weight, yaw: -b.curr.yaw };
+          })()`);
+          const [rx = 0, ry = 0, rz = 0] = sample.p;
+
+          costs.push(sample.ik[10] ?? 0);
+          console.log(
+            `RUN ${spot.id} tick ${String(tick).padStart(3)} seq ${String(sample.seq)} weight ${num(sample.weight)} plant L ${num(sample.ik[1])} R ${num(sample.ik[2])} height L ${num(sample.ik[3])} R ${num(sample.ik[4])} lift L ${num(sample.ik[5])} R ${num(sample.ik[6])} solved ${String(sample.ik[7])} reach ${num(sample.ik[0])}`
+          );
+
+          if (tick > 0 && tick % Math.max(1, Math.floor(runTicks / 4)) === 0) {
+            const side = `${(rx + Math.cos(sample.yaw) * 3.5).toFixed(3)},${(ry - Math.sin(sample.yaw) * 3.5).toFixed(3)},${(rz + 0.6).toFixed(3)};${rx.toFixed(3)},${ry.toFixed(3)},${(rz + 0.4).toFixed(3)};60h`;
+
+            await browser.evaluate(
+              `window.botzin.match.camera(${JSON.stringify(side)})`
+            );
+            await waitFrames(browser, 2);
+            await browser.run([
+              'screenshot',
+              join(runDir, `${spot.id}-${String(tick)}.png`)
+            ]);
+            await browser.evaluate('window.botzin.match.camera(null)');
+          }
+        }
+
+        await browser.evaluate(
+          "window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }))"
+        );
+        await browser.evaluate(
+          `window.botzin.match.groundDropTimed(${String(me)}, false)`
+        );
+
+        const runMean = costs.reduce((a, b) => a + b, 0) / costs.length;
+
+        console.log(
+          `COST ${spot.id} running ik update ${runMean.toFixed(4)} ms mean over ${String(costs.length)} ticks, max ${num(Math.max(...costs), 4)}, 8 bots ${(runMean * 8).toFixed(3)} ms/frame`
+        );
+      }
 
       if ('error' in reading) {
         console.log(`SKIP ${spot.id}: ${reading.error}`);
@@ -551,8 +700,21 @@ if (import.meta.main) {
       (only === undefined || spot.id === only)
   );
   const maps = [...new Set(spots.map((spot) => spot.map))];
+  const matched = process.argv.includes('--original-camera')
+    ? resolve(
+        flag('matched') ??
+          join(
+            ROOT,
+            'work',
+            't-531',
+            'matched',
+            String(leverDiff()['groundDrop.mode'] ?? 'ik')
+          )
+      )
+    : undefined;
 
   mkdirSync(out, { recursive: true });
+  if (matched !== undefined) mkdirSync(matched, { recursive: true });
 
   if (spots.length === 0) {
     console.log('FAIL foot-ground no spot matches the filters');
@@ -572,7 +734,8 @@ if (import.meta.main) {
         map,
         spots.filter((spot) => spot.map === map),
         server.url,
-        out
+        out,
+        matched
       );
 
       all.push(...rows);
@@ -631,5 +794,49 @@ if (import.meta.main) {
   console.log(
     `${sunkVerdict} foot-ground-sunk deepest planted sole ${num(deepest)} m against -${String(sunkLimit)} m (near and far)`
   );
+  // T-535 (additive): each sole's nearest vertex clearance to the drawn ground under it, near camera, against
+  // `--both-limit` (default 0.03 m). The verdicts above are unchanged.
+  if (process.argv.includes('--both-feet')) {
+    const bothLimit = Number(flag('both-limit') ?? BOTH_LIMIT);
+    const both = all.filter(
+      (row): row is { reading: Reading; spot: Spot } =>
+        typeof row === 'object' &&
+        row !== null &&
+        'reading' in row &&
+        !('error' in (row as { reading: Reading }).reading)
+    );
+    const overBoth: string[] = [];
+    let worst = 0;
+
+    for (const row of both) {
+      if ('error' in row.reading) continue;
+
+      const left = drawnGap(row.reading.left);
+      const right = drawnGap(row.reading.right);
+      const bad =
+        left === null ||
+        right === null ||
+        Math.abs(left) > bothLimit ||
+        Math.abs(right) > bothLimit;
+
+      worst = Math.max(
+        worst,
+        Math.abs(left ?? Infinity),
+        Math.abs(right ?? Infinity)
+      );
+      if (bad) overBoth.push(row.spot.id);
+      console.log(
+        `BOTH ${row.spot.id.padEnd(28)} slope ${num(row.spot.slope, 1).padStart(5)} L ${num(left)} R ${num(right)} ${bad ? 'over' : 'ok'}`
+      );
+    }
+
+    const bothVerdict =
+      overBoth.length === 0 && both.length === spots.length ? 'PASS' : 'FAIL';
+
+    console.log(
+      `${bothVerdict} foot-ground-both ${String(both.length)}/${String(spots.length)} spots measured, ${String(overBoth.length)} with a sole over the ${String(bothLimit)} m limit (${overBoth.join(', ') || 'none'}), worst ${num(worst)} m (each sole's nearest vertex - drawn ground under it)`
+    );
+  }
+
   process.exitCode = verdict === 'PASS' ? 0 : 1;
 }

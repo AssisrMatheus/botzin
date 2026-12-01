@@ -692,6 +692,8 @@ export const composeMatch = async (
             : [(extent[0] ?? 0) / 2, (extent[1] ?? 0) / 2];
         },
         drawnTerrain: matchWorld.terrain?.drawnHeight,
+        // T-535: the leg solve skips bots past `ikRange` of the eye.
+        eye: camera,
         rayT,
         /** The simulation's terrain-only ray. */
         terrainT: (from, to) => terrainCast.t(from, to),
