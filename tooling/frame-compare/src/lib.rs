@@ -18,6 +18,8 @@
 
 use image::{ImageFormat, RgbImage};
 
+pub mod sheet;
+
 /// Why a comparison could not run.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CompareError {

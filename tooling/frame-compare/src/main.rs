@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use botzin_log::logger;
+use frame_compare::sheet::{SheetOptions, Tile, contact_sheet};
 use frame_compare::{
     CellOptions, CellsReport, CompareError, Frame, KeyColour, Options, Rect, Report, cell_overlay,
     compare, compare_cells, decode_image, decode_png, encode_png, look, mask_overlay, percent,
@@ -21,6 +22,8 @@ synopsis:
   frame-compare cells <port.png> <original.png> [options]     score by the cell rule (owner, 2026-11-11)
   frame-compare region <frame.png> <x,y,w,h>...               mean colour and luma of each rectangle
   frame-compare look <frame.png|jpg> [name=]x,y,w,h...        tonal measures of each rectangle (T-467)
+  frame-compare sheet --out <sheet.png> [options] <label>=<frame.png>[,<frame.png>]...
+                                                              contact sheet of labelled frames or pairs (T-532)
 
 compare options (defaults in brackets):
   --tolerance <n>          largest channel difference of a pixel that is within [24]
@@ -53,6 +56,15 @@ cell and every compared cell passes.
 look measures each rectangle (PNG or JPEG frame): Rec. 601 luma at p1, p5, p50, p95 and p99, the mean, the mean HSV
 saturation, the local contrast (mean luma standard deviation of its 8x8 blocks) and the share of pixels below luma 32.
 It compares a port frame's tone with a reference frame's; crop out HUD and UI with the rectangles.
+
+sheet options (defaults in brackets): each argument is one tile, `label=frame.png` or a pair
+`label=left.png,right.png` (left and right side by side, tagged); a missing file draws as a grey MISSING tile.
+  --out <sheet.png>        where the sheet is written (required)
+  --columns <n>            tiles per row [3]
+  --width <px>             tile width; a pair splits it [480]
+  --title <text>           title line over the sheet [none]
+  --tags <left>,<right>    the pair tags [ORIGINAL,PORT]
+  --scale <n>              label font scale, 5x7 pixels each n px square [2]
 
 The first line is PASS or FAIL (compare, cells) or PASS (region, look). Exit 0 on PASS, 1 on FAIL, 2 on a usage or I/O error.
 Paths resolve from where pnpm was run. Diagnostics: BOTZIN_LOG=info or =debug.
@@ -522,6 +534,90 @@ fn run_compare(args: &[String], cwd: &Path) -> Result<(Vec<String>, bool), Strin
     Ok((lines, report.pass))
 }
 
+/// The value after a flag (`sheet`).
+fn value<'a>(rest: &mut std::slice::Iter<'a, String>, name: &str) -> Result<&'a String, String> {
+    rest.next().ok_or_else(|| format!("{name} needs a value"))
+}
+
+/// A positive integer flag value (`sheet`).
+fn count(text: &str, name: &str) -> Result<u32, String> {
+    text.parse::<u32>()
+        .ok()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| format!("{name} must be a positive integer, not {text}"))
+}
+
+/// `sheet`: one picture of labelled frames or original/port pairs (T-532).
+fn run_sheet(args: &[String], cwd: &Path) -> Result<Vec<String>, String> {
+    let mut options = SheetOptions::default();
+    let mut out: Option<PathBuf> = None;
+    let mut tiles = Vec::new();
+    let mut missing = 0usize;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--out" => out = Some(cwd.join(value(&mut rest, "--out")?)),
+            "--columns" => options.columns = count(value(&mut rest, "--columns")?, "--columns")?,
+            "--width" => options.tile_width = count(value(&mut rest, "--width")?, "--width")?,
+            "--scale" => options.scale = count(value(&mut rest, "--scale")?, "--scale")?,
+            "--title" => options.title.clone_from(value(&mut rest, "--title")?),
+            "--tags" => {
+                let text = value(&mut rest, "--tags")?;
+                let (left, right) = text
+                    .split_once(',')
+                    .ok_or_else(|| format!("--tags is left,right, not {text}"))?;
+                options.pair_tags = (left.into(), right.into());
+            }
+            tile => {
+                let (label, files) = tile
+                    .split_once('=')
+                    .ok_or_else(|| format!("a tile is label=frame.png[,frame.png], not {tile}"))?;
+                let mut read = |file: &str| {
+                    let path = cwd.join(file);
+                    if path.is_file() {
+                        read_any_frame(&path).map(Some)
+                    } else {
+                        missing += 1;
+                        Ok(None)
+                    }
+                };
+                let tile = match files.split_once(',') {
+                    Some((left, right)) => Tile {
+                        label: label.into(),
+                        left: read(left)?,
+                        right: Some(read(right)?),
+                    },
+                    None => Tile {
+                        label: label.into(),
+                        left: read(files)?,
+                        right: None,
+                    },
+                };
+                tiles.push(tile);
+            }
+        }
+    }
+    let out = out.ok_or("sheet needs --out <sheet.png>")?;
+    if tiles.is_empty() {
+        return Err("sheet needs at least one label=frame.png".into());
+    }
+    let sheet = contact_sheet(&tiles, &options);
+    let bytes = encode_png(&sheet).map_err(|e| e.to_string())?;
+    if let Some(dir) = out.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    fs::write(&out, bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+    Ok(vec![
+        format!(
+            "PASS frame-compare: sheet of {} tiles ({missing} frames missing), {}x{}",
+            tiles.len(),
+            sheet.width,
+            sheet.height
+        ),
+        format!("# frame-compare sheet: {}", out.display()),
+    ])
+}
+
 /// Runs `region`; returns the report lines.
 fn run_region(args: &[String], cwd: &Path) -> Result<Vec<String>, String> {
     let Some((path, rects)) = args.split_first() else {
@@ -609,6 +705,7 @@ fn run() -> io::Result<ExitCode> {
         Some((command, rest)) if command == "cells" => run_cells(rest, &cwd),
         Some((command, rest)) if command == "region" => run_region(rest, &cwd).map(|l| (l, true)),
         Some((command, rest)) if command == "look" => run_look(rest, &cwd).map(|l| (l, true)),
+        Some((command, rest)) if command == "sheet" => run_sheet(rest, &cwd).map(|l| (l, true)),
         _ => {
             writeln!(io::stderr().lock(), "bad arguments\n\n{HELP}")?;
             return Ok(ExitCode::from(2));
