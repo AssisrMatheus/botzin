@@ -38,10 +38,10 @@ void setLocale(locale, { reload: false });
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!--
-      The build's folder stays the document's base, as when the game was `/`: `client.json` and every other relative
-      URL the engine resolves against `document.baseURI` is the release's, not this locale's folder's.
-    -->
+    {
+      // The build's folder stays the document's base, as when the game was `/`: `client.json` and every other relative
+      // URL the engine resolves against `document.baseURI` is the release's, not this locale's folder's.
+    }
     <base href={import.meta.env.BASE_URL} />
     <Favicon />
     {
@@ -62,17 +62,19 @@ void setLocale(locale, { reload: false });
       )
     }
     <title>{m.port_page_title()}</title>
-    <!-- spec: docs/specs/release/offline.md#the-page -->
+    {
+      // spec: docs/specs/release/offline.md#the-page
+    }
     <script src="../../pwa/start.ts"></script>
   </head>
   <body>
     <noscript>{m.port_page_noscript()}</noscript>
-    <!-- spec: docs/specs/game/shell.md#solid -->
-    <!--
-      The shell is one Solid island (ADR 0041): rendered here at build time in this page's locale, then hydrated in
-      the browser, where its `onSettled` starts the engine. Nothing browser-bound runs on the server. `#game` stays the
-      shell's container, which `styles/global.css` (the `legacy-shell` layer) selects.
-    -->
+    {
+      // spec: docs/specs/game/shell.md#solid
+      // The shell is one Solid island (ADR 0041): rendered here at build time in this page's locale, then hydrated in
+      // the browser, where its `onSettled` starts the engine. Nothing browser-bound runs on the server. `#game` stays
+      // the shell's container, which `styles/global.css` (the `legacy-shell` layer) selects.
+    }
     <div id="game"><GameIsland client:load /></div>
   </body>
 </html>

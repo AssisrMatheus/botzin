@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { WASM_TARGET } from './gates.ts';
@@ -39,8 +40,10 @@ const parseMetadata = (text: string) => {
     value === null ||
     !('packages' in value) ||
     !('target_directory' in value) ||
+    !('workspace_root' in value) ||
     !Array.isArray(value.packages) ||
-    typeof value.target_directory !== 'string'
+    typeof value.target_directory !== 'string' ||
+    typeof value.workspace_root !== 'string'
   ) {
     return undefined;
   }
@@ -72,12 +75,32 @@ const parseMetadata = (text: string) => {
     return [{ cdylibs, manifestPath: item.manifest_path }];
   });
 
-  return { packages, targetDirectory: value.target_directory };
+  return {
+    packages,
+    targetDirectory: value.target_directory,
+    workspaceRoot: value.workspace_root
+  };
 };
 
 /**
- * Builds the crate in `cwd` to `wasm32-unknown-unknown` in release mode and copies its `.wasm` to
- * `cwd/dist/`, where Turbo caches it (`outputs: dist/**`) and the TypeScript shell loads it.
+ * The `--config` that rewrites the build machine's absolute paths in the module's panic-location strings: the
+ * repository becomes `botzin` and the cargo home `cargo`, so a shipped `.wasm` names no local folder or user.
+ * `JSON.stringify` writes each path as a TOML basic string (backslashes escaped on Windows).
+ */
+const remapPathsConfig = (workspaceRoot: string) => {
+  const cargoHome = process.env.CARGO_HOME ?? join(homedir(), '.cargo');
+  const flags = [
+    `--remap-path-prefix=${cargoHome}=cargo`,
+    `--remap-path-prefix=${workspaceRoot}=botzin`
+  ];
+
+  return `target.${WASM_TARGET}.rustflags=[${flags.map((flag) => JSON.stringify(flag)).join(',')}]`;
+};
+
+/**
+ * Builds the crate in `cwd` to `wasm32-unknown-unknown` in release mode (stripped: the root `Cargo.toml`'s
+ * `profile.release`, local paths remapped) and copies its `.wasm` to `cwd/dist/`, where Turbo caches it
+ * (`outputs: dist/**`) and the TypeScript shell loads it.
  */
 export const buildWasm = (cwd: string) => {
   const metadata = runStep(
@@ -108,7 +131,15 @@ export const buildWasm = (cwd: string) => {
 
   const build = runStep(
     {
-      args: ['build', '--release', '--locked', '--target', WASM_TARGET],
+      args: [
+        'build',
+        '--release',
+        '--locked',
+        '--target',
+        WASM_TARGET,
+        '--config',
+        remapPathsConfig(parsed.workspaceRoot)
+      ],
       command: 'cargo'
     },
     cwd,

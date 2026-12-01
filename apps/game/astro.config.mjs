@@ -115,6 +115,31 @@ const basisAssets = () => {
 };
 
 /**
+ * Drops the `/*! … *\/` comments the CSS minifier keeps (Tailwind's banner): a production build ships no comments.
+ * @returns {import('vite').Plugin} the plugin
+ */
+const stripCssComments = () => ({
+  apply: 'build',
+  /**
+   * Removes the kept comments from every emitted stylesheet.
+   * @param {unknown} _options the output options
+   * @param {Record<string, { fileName: string, source?: unknown, type: string }>} bundle the emitted files
+   */
+  generateBundle(_options, bundle) {
+    for (const file of Object.values(bundle)) {
+      if (
+        file.type === 'asset' &&
+        file.fileName.endsWith('.css') &&
+        typeof file.source === 'string'
+      ) {
+        file.source = file.source.replaceAll(/\/\*![\s\S]*?\*\/\s*/g, '');
+      }
+    }
+  },
+  name: 'botzin-strip-css-comments'
+});
+
+/**
  * The Astro command this config is evaluated for (`dev`, `build`, `preview`, …), from the command line.
  * @returns {string | undefined} the command
  */
@@ -291,6 +316,7 @@ export default defineConfig({
       classicSignalingDev(),
       devAssets(),
       basisAssets(),
+      stripCssComments(),
       paraglideVitePlugin(paraglideOptions),
       // spec: docs/specs/ui/components.md#the-apps-global-stylesheet
       // Tailwind v4 through its Vite plugin builds `src/styles/global.css` and scans `@botzin/ui`'s source (T-410).
@@ -316,6 +342,10 @@ export default defineConfig({
           target: process.env.BOTZIN_SIM_CDN || 'http://127.0.0.1:8765'
         }
       }
-    }
+    },
+    // A production build ships minified code without comments or source maps. Vite 8 drops comments from the page
+    // bundles when minifying but bundles workers (`static-bvh.worker.ts`) on their own without that default, so they
+    // kept three's licence header and `@__PURE__` annotations.
+    worker: { rolldownOptions: { output: { comments: false } } }
   }
 });

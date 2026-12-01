@@ -92,3 +92,5 @@ codegen-units = 1
 lto = true
 # Speed over size (owner, 2026-11-14; figures in docs/best-practices/rust.md, "Performance wins").
 opt-level = 3
+# A release build ships no symbols or debug info: the `.wasm` modules lose their `name` section (every function's name).
+strip = true
