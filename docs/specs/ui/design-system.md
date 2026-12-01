@@ -87,7 +87,7 @@ case, every name under `--game-`:
 
 Raw values named by what they are. Colours are pixels of the original's bitmaps (read with Pillow, T-409) or
 `GuiControlProfile` fields; each line of `primitive.css` cites its file and pixel or profile line. Families: `steel`
-(23 metal tones), `azure` (23 display faces and edge rings), `indigo` (glow, rim), `slate` (leaderboard foot),
+(23 metal tones), `azure` (24 display faces and edge rings), `indigo` (glow, rim), `slate` (leaderboard foot),
 `pewter` (button face), `lime-face` (mounted slot), the text colours (`lime`, `yellow`, `orange`, `red`, `cyan`,
 `green`, `sand`, `olive`, `blue`, `navy`, `grey`, `white`, `black`), and alpha shades. Then font families and sizes,
 the unit, radii, durations, easings and stacking steps. Only the semantic tier reads them.

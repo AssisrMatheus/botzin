@@ -589,3 +589,42 @@ export const SLAB_SHARE_POWER = 0.8;
  * column (0.74 to 0.83 over column heights 0.3 to 0.9), so Medium takes {@link slabShare} over it.
  */
 export const MEDIUM_PROFILE_SHARE = 0.8;
+
+/**
+ * Medium's column height for a cloud map cover, as a share of the map's own column (G) (T-517 Part K): the slab's
+ * expected column over Medium's profile, {@link slabShare} over {@link MEDIUM_PROFILE_SHARE}. Medium thins its slab by
+ * squashing the column, not by thinning its density: a cloud keeps its full density inside and its edge falls to zero
+ * height where the cover meets {@link SLAB_SHARE_START}, so a thinned sky loses whole small clouds and keeps soft rounded
+ * tops, as the High and Ultra slab erodes (Part I scaled the density instead, which drew translucent flat-topped
+ * blocks with step banding at Medium).
+ */
+// spec: docs/modern-rendering/clouds.md#one-coverage-at-every-level-t-517-part-i
+export const mediumColumnHeight = (cover: number) =>
+  Math.min(1, slabShare(cover) / MEDIUM_PROFILE_SHARE);
+
+/**
+ * Medium's density at height fraction `hf` for a cover and the map's column top `G` (T-517 Part K): the cover times
+ * {@link heightProfile} squashed by {@link mediumColumnHeight}; zero where the column has no height.
+ */
+// spec: docs/modern-rendering/clouds.md#one-coverage-at-every-level-t-517-part-i
+export const mediumDensity = (cover: number, columnTop: number, hf: number) => {
+  const height = mediumColumnHeight(cover);
+
+  return height > 0 ? cover * heightProfile(hf / height, columnTop) : 0;
+};
+
+/**
+ * Medium's cirrus alpha for the cirrus tap's cover `smoothstep( 0.1, 0.7, R )` (T-517 Part K): thinned as the slab is,
+ * {@link slabShare} over its own maximum, so the cirrus keeps its 0.25 peak but draws nothing under
+ * {@link SLAB_SHARE_START}. Unthinned at three times the map's frequency it drew a field of small white specks over
+ * the thinned slab (world_4, world_5, metalworld_2).
+ */
+// spec: docs/modern-rendering/clouds.md#medium
+export const cirrusAlpha = (cover: number) =>
+  0.25 * cover * (slabShare(cover) / SLAB_SHARE_MAX);
+
+/**
+ * The cirrus tap's mip bias over its own footprint (T-517 Part K): four times coarser, a low-pass so what the thinning
+ * keeps reads as soft wisps, not dashes.
+ */
+export const CIRRUS_LOD_BIAS = 2;

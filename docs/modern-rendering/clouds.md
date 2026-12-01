@@ -1404,7 +1404,8 @@ part); a second high, thin layer adds cirrus; a 512² detail noise, baked once, 
    transmittance-weighted mean depth (`hillaire-2016` Eq. 21, for the High composite and the cube). Stop when the
    transmittance falls below 0.02.
 6. Cirrus: one tap of the map's R at 3 times the frequency on a second shell at `base + 3,000 m`, `alpha = 0.25 R`,
-   lit by the phase only, drawn before (behind) the slab.
+   lit by the phase only, drawn before (behind) the slab. As built (T-517 Part K): the tap reads two mips over its own
+   footprint (`CIRRUS_LOD_BIAS`) and its alpha is thinned as the slab is (`cirrusAlpha`, below).
 7. Fog and output as Low.
 
 ```ts
@@ -1903,6 +1904,19 @@ is replaced. The map coverages of iceland (0.75) and swamp (0.8) are back to the
 skies are patchy (iceland's pink sky and mountains, swamp's night box with its clouds), and overcast hid them (sky hue
 from the clean Classic frame 23 to 58 degrees before, within 2 at 0.5, `work/look-pass/i/ice1/`, `sw5/`). Swamp shows
 its painted night box (`classicSkyBox`, as world_1, world_5, iceland and metalworld_2).
+
+**Medium squashes its column, not its density (T-517 Part K).** Part I's density scale drew Medium's slab as
+translucent flat-topped blocks with horizontal step bands, and behind them a field of small white specks, the cirrus
+at three times the map's frequency, unthinned and no longer hidden by a dense slab (world_4, world_5, metalworld_2,
+`work/look-pass/merge/sink-world_4/sky.medium.png`). Medium now keeps the same expected column by shortening it:
+`rho = cover x profile( hf / h, G )` with `h = mediumColumnHeight( cover ) = min( 1, slabShare( cover ) / 0.8 )`
+(`clouds-math.ts` `mediumDensity`; within 0.025 of `slabShare` for column heights 0.45 to 0.9), and the live sun march
+reads the same squashed top. A cloud keeps its full density inside; its height falls to zero where the cover meets
+0.33, so a thinned sky loses whole small clouds and keeps rounded tops, as the High and Ultra slab's remap does. The
+cirrus takes `cirrusAlpha( c ) = 0.25 c slabShare( c ) / 0.53` (nothing under 0.33, 0.25 at full cover) and reads two
+mips over its footprint. Low is unchanged: one 2D layer, whose `cover x slabShare` column already draws soft cores; at
+grazing angles its clouds read flatter than the slab's (no vertical extent), a limit of the layer, not of the remap.
+Frames and numbers: `work/look-pass/k/` (`sheet-k.jpg`).
 
 ## Covers
 

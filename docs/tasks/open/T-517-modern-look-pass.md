@@ -811,3 +811,62 @@ src/render-kit` 872 pass, 0 fail; `tsc --noEmit` (apps/game) 0 errors; ESLint on
   cast on snow and bed (+15 blue). (3) The debris-trail comparison at a matched phase. (4) metalworld_2's bot level
   spread (14.5, was 13). (5) Worktree links (not in git): `packages/*/dist`, `work/{converted,assets,sim,scripts,t-183}`,
   `apps/game/public/assets`; `packages/*/dist` added to the shared `.git/info/exclude`.
+
+### Part K (2026-12-01, Claude Opus)
+
+Medium's speckle field and cloud blocks after Part I. Frames and measures under `work/look-pass/k/` (real GPU
+`nvidia/ampere`, `high=false`, muted, 1280x720, `--poses sky,bot --no-triggers`, levers `j/levers-measure.json`,
+variants `classic`, `low`, `medium`, `high`, `ultra` each with its `-w` warm-up, `variants-k.json`; `before/` is HEAD
+b064710a on world_4 and world_5, `after/` links `it1/`, `after-a/`, `after-b/`, all seven sinks).
+
+- **Cause.** Two terms, both at Medium only:
+  - The speckle field is Medium's **cirrus** (`clouds-dome.ts` `marchColour` step 6: one tap at three times the map's
+    frequency, `alpha 0.25 smoothstep( 0.1, 0.7, R )`). It was already drawn before Part I (`i/before/sink-world_4/
+sky.medium.png` shows it between the clouds) but hidden behind the dense slab; Part I thinned the slab and not the
+    cirrus, so it showed as hard repeating specks. Not a threshold over thin noise: High and Ultra draw no cirrus.
+  - The **blocks** are Part I's density scale (`rho x slabShare / 0.8`, at most 0.66): every cloud became translucent
+    while keeping its full flat-topped height, so a grazing ray crossed many 120 m steps of thin density and drew
+    rectangular boxes with horizontal step bands.
+  - Low has neither: no cirrus, and its single layer draws soft cores. Its clouds read flatter than the slab's at
+    grazing angles (a 2D layer has no vertical extent); unchanged.
+- **Changes per file:**
+  - `features/clouds/clouds-math.ts`: `mediumColumnHeight( cover )` (`min( 1, slabShare / MEDIUM_PROFILE_SHARE )`),
+    `mediumDensity( cover, G, hf )` (`cover x heightProfile( hf / h, G )`), `cirrusAlpha( c )`
+    (`0.25 c slabShare( c ) / SLAB_SHARE_MAX`), `CIRRUS_LOD_BIAS` 2.
+  - `features/clouds/clouds-dome.ts`: `mediumColumnHeightNode`; Medium's view march squashes the profile by the column
+    height at full density (same expected column as Part I, within 0.025); the live sun march reads the squashed top at
+    full density; the cirrus tap reads `CIRRUS_LOD_BIAS` mips over its footprint and is thinned by `cirrusAlpha`. No
+    new tap, pass, uniform or allocation; Low's node is unchanged.
+  - Tests: `clouds-math.test.ts` "Medium coverage at every level (T-517 Part K)" (4): the squashed column keeps
+    `slabShare` of Low's column at four column heights and six covers; full density inside (peak over 0.95 cover at
+    covers 0.6 to 1); the column height is 0 at the threshold, monotone and continuous; the cirrus is 0 under the
+    threshold and 0.25 at full cover. Mutations run: Part I's density scale in `mediumDensity` fails the full-density
+    test; an unthinned `cirrusAlpha` fails the cirrus test. The tests pin the CPU reference; the dome mirrors it by hand,
+    as for the rest of `clouds-math.ts`.
+  - Docs: `clouds.md` Medium step 6 and "Medium squashes its column, not its density (T-517 Part K)".
+- **Frames viewed:** `sheet-k.jpg` (Classic | low | medium | high | ultra, sky pose, seven maps, plus before/after
+  world_4 and world_5 at low and medium), `it1-ba.jpg`, `mw2-crop.jpg`, `it2-crop.jpg`. The speck field is gone on
+  every map at Medium, and no blocks remain: Medium draws a handful of soft, round-topped cumulus where High and
+  Ultra draw theirs. Small remains: (1) metalworld_2 Medium shows four or five tiny grey flecks near the zenith,
+  unchanged with the cirrus at three mips (`it2/`), so they are small slab clouds, not cirrus; Ultra shows fewer.
+  (2) On world_4 at Medium, a cloud's side shows faint stacked contours where it meets the step spacing (the T-460
+  no-jitter march); much weaker than the bands inside Part I's blocks. (3) Low's clouds are flatter slivers than the
+  slab's at grazing angles (the layer's limit).
+- **Sky band hue delta against the same boot's Classic, degrees, low / medium / high / ultra** (`after-hues.txt`,
+  `i/tools/skyhue.py`): world_1 0.6 / 0.7 / 0.1 / 1.0; world_3 5.7 / 5.3 / 4.4 / 6.1; world_4 5.8 / 2.7 / 4.1 / 4.0;
+  world_5 0.6 / 0.6 / 0.5 / 0.5; swamp 0.3 / 1.1 / 1.3 / 1.9; iceland 0.8 / 1.8 / 0.8 / 0.5; metalworld_2 27.8 / 28.7 /
+  18.3 / 17.2. metalworld_2's band is mostly the roof and posts, lit warm by Part J's GI: `j/after` already measured
+  16.3 / 22.0 / 7.3 / 6.4, and High and Ultra (not changed here) moved 6 to 18 between the two boots, so it is
+  geometry lighting, not clouds (the owner, 2026-12-01: differences that come from GI, fog and volumetrics are wanted;
+  match the vibe, not Classic 1:1). Before (`before-hues.txt`) world_4 5.9 / 1.8 / 4.1 / 4.0, world_5 0.6 / 0.3 / 0.5 /
+  0.5.
+- **GPU** (`perf.txt`, scene pass p50, where the dome draws, ms): Medium world_4 1.013 before, 1.059 and 0.994 after
+  (`it1`, `it2`); world_5 0.931 before, 0.926 and 0.918 after; metalworld_2 0.837 after. Low's shader is unchanged; its
+  numbers move with the boot (dynamic resolution and the 30 fps cap at Low: world_4 0.487 before, 1.437 after; world_5
+  0.083, 0.767), not this change.
+- **Checks:** every run `PASS modern summary` with 0 console and 0 WebGPU errors (`before.log`, `it1.log`, `it2.log`,
+  `after-a.log`, `after-b.log`); all-classic `feature:caster` (`k/classic-caster/`, 1280x720) `PASS 3/3`,
+  byte-identical (`cmp` front, side, top) to `work/look-pass/a/classic-before/feature-caster/`;
+  `bun test src/render-kit` 884 pass, 1 skip, 0 fail.
+- **Left:** (1) metalworld_2's tiny zenith flecks at Medium. (2) Medium's faint step contours on cloud sides. (3) Low's
+  flatter clouds at grazing angles (would need a second tap for a vertical extent: a GPU cost at Low).

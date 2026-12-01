@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   banFog,
   bayer4,
+  cirrusAlpha,
   CLOUD_SHAPE,
   cloudColumn,
   type CloudMap,
@@ -16,11 +17,15 @@ import {
   hemiOctEncode,
   henyeyGreenstein,
   integrateStep,
+  MEDIUM_PROFILE_SHARE,
+  mediumColumnHeight,
+  mediumDensity,
   parallaxAngle,
   pcg3d,
   rayPlane,
   rayShell,
   shadowOffset,
+  SLAB_SHARE_START,
   slabShare,
   sunOpticalDepth,
   sunScatter,
@@ -282,5 +287,70 @@ describe('the slab share Low and Medium take (T-517 Part I)', () => {
       expect(Math.abs(slabShare(cover) - share)).toBeLessThan(0.03);
     }
     expect(slabShare(0.2)).toBe(0);
+  });
+});
+
+// T-517 Part K: Medium thins its slab by squashing the column, not by thinning the density.
+// spec: docs/modern-rendering/clouds.md#one-coverage-at-every-level-t-517-part-i
+describe('Medium coverage at every level (T-517 Part K)', () => {
+  /** Integrates the Medium density over one column of the slab. */
+  const column = (cover: number, top: number) => {
+    const n = 2000;
+    let sum = 0;
+
+    for (let i = 0; i < n; i += 1) {
+      sum += mediumDensity(cover, top, (i + 0.5) / n);
+    }
+
+    return sum / n;
+  };
+
+  test("the squashed column keeps the slab share of Low's column (Part I coverage)", () => {
+    for (const top of [0.45, 0.6, 0.75, 0.9]) {
+      for (const cover of [0.35, 0.4, 0.5, 0.6, 0.8, 1]) {
+        // Low's column is `cover x G`; the slab's is `slabShare x` that.
+        expect(
+          Math.abs(column(cover, top) / (cover * top) - slabShare(cover))
+        ).toBeLessThan(0.025);
+      }
+    }
+  });
+
+  test('a cloud keeps its full density inside: thinning shortens the column, never makes it translucent', () => {
+    // The speckle and block defect: Part I scaled the density by `slabShare` (at most 0.53), so every cloud was
+    // translucent and drew as flat blocks. Inside any column tall enough to clear the base ramp the density is the cover.
+    for (const cover of [0.6, 0.8, 1]) {
+      let peak = 0;
+
+      for (let i = 0; i < 400; i += 1) {
+        peak = Math.max(peak, mediumDensity(cover, 0.75, i / 400));
+      }
+      expect(peak).toBeGreaterThan(0.95 * cover);
+    }
+  });
+
+  test('the column height is continuous and rises monotonically from zero at the slab threshold', () => {
+    expect(mediumColumnHeight(SLAB_SHARE_START)).toBe(0);
+    expect(mediumDensity(0.3, 0.75, 0.02)).toBe(0);
+    let last = 0;
+
+    for (let cover = SLAB_SHARE_START; cover <= 1; cover += 0.005) {
+      const height = mediumColumnHeight(cover);
+
+      expect(height).toBeGreaterThanOrEqual(last);
+      expect(height - last).toBeLessThan(0.05);
+      last = height;
+    }
+    expect(mediumColumnHeight(1)).toBeCloseTo(
+      slabShare(1) / MEDIUM_PROFILE_SHARE,
+      6
+    );
+  });
+
+  test('the cirrus is thinned as the slab: nothing under the threshold, 0.25 at full cover', () => {
+    expect(cirrusAlpha(0.2)).toBe(0);
+    expect(cirrusAlpha(SLAB_SHARE_START)).toBe(0);
+    expect(cirrusAlpha(1)).toBeCloseTo(0.25, 6);
+    expect(cirrusAlpha(0.5)).toBeLessThan(0.25 * 0.5);
   });
 });

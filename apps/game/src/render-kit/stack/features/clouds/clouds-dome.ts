@@ -39,6 +39,7 @@ import {
 
 import { applyHorizonLayer, horizonWeight } from '../../horizon-layer.ts';
 import {
+  CIRRUS_LOD_BIAS,
   EARTH_RADIUS,
   MEDIUM_PROFILE_SHARE,
   SLAB_SHARE_MAX,
@@ -198,6 +199,11 @@ export const slabShareNode = (cover: Node<'float'>) =>
     .pow(SLAB_SHARE_POWER)
     .mul(SLAB_SHARE_MAX);
 
+/** `clouds-math.ts` `mediumColumnHeight` on the GPU: Medium's column height share for a cover (T-517 Part K). */
+// spec: docs/modern-rendering/clouds.md#one-coverage-at-every-level-t-517-part-i
+export const mediumColumnHeightNode = (cover: Node<'float'>) =>
+  slabShareNode(cover).div(MEDIUM_PROFILE_SHARE).min(1);
+
 /** Low's colour and alpha along view direction `d` (clouds.md "Low", steps 2 to 8). */
 // spec: docs/modern-rendering/clouds.md#low
 const layerColour = (
@@ -273,14 +279,16 @@ const marchColour = (
     const p = cameraPosition.add(d.mul(t));
     const tap = twoPhaseTap(map, p.xz, lod, u);
     const hf = p.y.sub(u.base).div(u.thickness);
-    const profile = smoothstep(0, 0.08, hf).mul(
-      float(1).sub(smoothstep(tap.g.mul(0.75), tap.g.max(1e-4), hf))
-    );
     const cover = smoothstep(0.05, 0.6, tap.r);
-    // T-517 Part I: the slab's expected density for this cover over Medium's profile (clouds-math.ts `slabShare`).
-    const rho = cover
-      .mul(slabShareNode(cover).div(MEDIUM_PROFILE_SHARE).min(1))
-      .mul(profile);
+    // T-517 Part K: the slab's expected column (Part I's `slabShare`) by squashing the column, not thinning the density
+    // (clouds-math.ts `mediumDensity`): full density inside, the height falls to zero at the cloud's edge, so a thinned
+    // sky loses whole small clouds and keeps rounded tops. Thinned density drew translucent flat-topped blocks.
+    const height = mediumColumnHeightNode(cover);
+    const squashed = hf.div(height.max(1e-4));
+    const profile = smoothstep(0, 0.08, squashed).mul(
+      float(1).sub(smoothstep(tap.g.mul(0.75), tap.g.max(1e-4), squashed))
+    );
+    const rho = cover.mul(profile).mul(height.greaterThan(0).select(1, 0));
     const sigmaS = u.sigma.mul(rho).max(1e-6);
     // The live sun march: three taps at 25, 75 and 175 m toward the sun, then the baked depth for the rest.
     const near = float(0).toVar();
@@ -293,22 +301,19 @@ const marchColour = (
     ] as const) {
       const q = p.add(u.toSun.mul(metres));
       const column = twoPhaseTap(map, q.xz, lod, u);
+      const columnCover = smoothstep(0.05, 0.6, column.r);
+      // T-517 Part K: the column's top squashed as the view march's (`mediumColumnHeight`), at full density.
       const inside = column.g
+        .mul(mediumColumnHeightNode(columnCover))
         .mul(u.thickness)
         .add(u.base)
         .sub(q.y)
         .div(u.thickness.mul(0.05))
         .saturate();
       const below = q.y.greaterThanEqual(u.base).select(1, 0);
-      const columnCover = smoothstep(0.05, 0.6, column.r);
 
       near.addAssign(
-        u.sigma
-          .mul(columnCover)
-          .mul(slabShareNode(columnCover).div(MEDIUM_PROFILE_SHARE).min(1))
-          .mul(inside)
-          .mul(below)
-          .mul(length)
+        u.sigma.mul(columnCover).mul(inside).mul(below).mul(length)
       );
     }
 
@@ -345,6 +350,7 @@ const marchColour = (
   const cirrusAt = cameraPosition.xz.add(d.xz.mul(cirrusDistance));
   // T-460 fix: the cirrus's own footprint (its shell's distance, three times the map's frequency); the slab's `lod + 1`
   // under-filtered it at grazing angles, which drew as white dashes on the sky.
+  // T-517 Part K: plus `CIRRUS_LOD_BIAS`, a low-pass so what the thinning below keeps reads as wisps, not dashes.
   const cirrusLod = log2(
     cirrusDistance
       .mul(u.pixelAngle)
@@ -352,14 +358,22 @@ const marchColour = (
       .div(max(d.y, 0.05))
       .div(u.texelMetres)
       .max(1e-4)
-  ).max(0);
+  )
+    .max(0)
+    .add(CIRRUS_LOD_BIAS);
   const cirrusTap = texture(
     map,
     cirrusAt.div(u.tile).mul(3).add(u.wind.mul(1.5))
   )
     .level(cirrusLod)
     .r.toConst();
-  const cirrusAlpha = smoothstep(0.1, 0.7, cirrusTap).mul(0.25).mul(horizon);
+  // T-517 Part K: thinned as the slab is (clouds-math.ts `cirrusAlpha`); unthinned it drew a field of white specks over
+  // the thinned slab (world_4, world_5, metalworld_2).
+  const cirrusCover = smoothstep(0.1, 0.7, cirrusTap);
+  const cirrusAlpha = cirrusCover
+    .mul(slabShareNode(cirrusCover).div(SLAB_SHARE_MAX))
+    .mul(0.25)
+    .mul(horizon);
   const cirrus = mix(u.sunBase, u.sunTop, 1)
     .mul(u.sunGain)
     .mul(dualLobe(mu, u.g0, u.g1, u.phaseMix).mul(0.35))

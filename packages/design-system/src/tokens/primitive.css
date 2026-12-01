@@ -65,15 +65,15 @@
     --game-primitive-color-azure-13: #3380c6; /* top.png 125,15: display top edge, ring 3 */
     --game-primitive-color-azure-14: #2a7fcd; /* bottom.png 75,30: AimDirection display face */
     --game-primitive-color-azure-15: #2b7cc6; /* top.png 98,24: display left edge, ring 3 */
-    --game-primitive-color-azure-16: #3b76ad; /* top.png 97,24: display left edge, ring 2 */
-    --game-primitive-color-azure-17: #487093; /* top.png 96,24: display left edge, ring 1 */
-    --game-primitive-color-azure-18: #246db2; /* bottom.png 120,30: PowerBar display face, dark column */
-    --game-primitive-color-azure-19: #2168aa; /* top.png 152,24: display right edge, ring 2 */
-    --game-primitive-color-azure-20: #1b5a92; /* top.png 125,34: display bottom edge, ring 2 */
-    --game-primitive-color-azure-21: #154571; /* top.png 153,24: display right edge, ring 1 */
-    --game-primitive-color-azure-22: #0d2c48; /* top.png 125,35: display bottom edge, ring 1 */
-    --game-primitive-color-azure-23: #0b2034; /* bottom.png 120,27: PowerBar tick dots */
-    --game-primitive-color-azure-24: #0079c8; /* lobby/tv01_n.png 80,10: team player card face */
+    --game-primitive-color-azure-16: #0079c8; /* lobby/tv01_n.png 80,10: team player card face */
+    --game-primitive-color-azure-17: #3b76ad; /* top.png 97,24: display left edge, ring 2 */
+    --game-primitive-color-azure-18: #487093; /* top.png 96,24: display left edge, ring 1 */
+    --game-primitive-color-azure-19: #246db2; /* bottom.png 120,30: PowerBar display face, dark column */
+    --game-primitive-color-azure-20: #2168aa; /* top.png 152,24: display right edge, ring 2 */
+    --game-primitive-color-azure-21: #1b5a92; /* top.png 125,34: display bottom edge, ring 2 */
+    --game-primitive-color-azure-22: #154571; /* top.png 153,24: display right edge, ring 1 */
+    --game-primitive-color-azure-23: #0d2c48; /* top.png 125,35: display bottom edge, ring 1 */
+    --game-primitive-color-azure-24: #0b2034; /* bottom.png 120,27: PowerBar tick dots */
 
     /* Control: the menus' check boxes and arrow buttons (customProfiles.cs:186-201 botzinCheck*.png, frame 0 at row 1;
        menu/options/dec_n.png and dec_h.png, which dec_d.png and inc_*.png repeat or mirror). */

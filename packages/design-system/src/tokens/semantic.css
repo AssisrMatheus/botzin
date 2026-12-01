@@ -41,23 +41,23 @@
     --game-color-display-face-soft: var(--game-primitive-color-azure-6);
     --game-color-display-face-tab: var(--game-primitive-color-azure-9);
     --game-color-display-face-deep: var(--game-primitive-color-azure-14);
-    --game-color-display-face-meter: var(--game-primitive-color-azure-18);
+    --game-color-display-face-meter: var(--game-primitive-color-azure-19);
     --game-color-display-face-meter-light: var(--game-primitive-color-azure-12);
     --game-color-display-face-lobby: var(--game-primitive-color-azure-5);
     --game-color-display-face-input: var(--game-primitive-color-azure-1);
-    --game-color-display-face-card: var(--game-primitive-color-azure-24);
+    --game-color-display-face-card: var(--game-primitive-color-azure-16);
     --game-color-display-face-active: var(--game-primitive-color-lime-face-1);
     --game-color-display-ring-top-1: var(--game-primitive-color-azure-2);
     --game-color-display-ring-top-2: var(--game-primitive-color-azure-8);
     --game-color-display-ring-top-3: var(--game-primitive-color-azure-13);
-    --game-color-display-ring-left-1: var(--game-primitive-color-azure-17);
-    --game-color-display-ring-left-2: var(--game-primitive-color-azure-16);
+    --game-color-display-ring-left-1: var(--game-primitive-color-azure-18);
+    --game-color-display-ring-left-2: var(--game-primitive-color-azure-17);
     --game-color-display-ring-left-3: var(--game-primitive-color-azure-15);
-    --game-color-display-ring-right-1: var(--game-primitive-color-azure-21);
-    --game-color-display-ring-right-2: var(--game-primitive-color-azure-19);
+    --game-color-display-ring-right-1: var(--game-primitive-color-azure-22);
+    --game-color-display-ring-right-2: var(--game-primitive-color-azure-20);
     --game-color-display-ring-right-3: var(--game-primitive-color-azure-10);
-    --game-color-display-ring-bottom-1: var(--game-primitive-color-azure-22);
-    --game-color-display-ring-bottom-2: var(--game-primitive-color-azure-20);
+    --game-color-display-ring-bottom-1: var(--game-primitive-color-azure-23);
+    --game-color-display-ring-bottom-2: var(--game-primitive-color-azure-21);
     --game-color-display-ring-bottom-3: var(--game-primitive-color-azure-11);
     --game-color-display-ring-active-top-1: var(
       --game-primitive-color-lime-face-4
@@ -79,7 +79,7 @@
     );
     --game-color-display-glow: var(--game-primitive-color-indigo-1);
     --game-color-display-rim: var(--game-primitive-color-indigo-2);
-    --game-color-display-tick: var(--game-primitive-color-azure-23);
+    --game-color-display-tick: var(--game-primitive-color-azure-24);
 
     /* Frame: the leaderboard outline and its foot */
     --game-color-frame-line: var(--game-primitive-color-steel-3);
@@ -262,7 +262,7 @@
     /* Meter face: 2 px dark, 1 px light columns (bottom.png 120..143, row 30) */
     --game-pattern-meter-face: repeating-linear-gradient(
       to right,
-      var(--game-primitive-color-azure-18) 0
+      var(--game-primitive-color-azure-19) 0
         calc(2 * var(--game-primitive-unit)),
       var(--game-primitive-color-azure-12) calc(2 * var(--game-primitive-unit))
         calc(3 * var(--game-primitive-unit))
@@ -270,7 +270,7 @@
     /* Meter ticks: two rows of 2 px dots, 1 px apart (bottom.png rows 27-28 and 59-60) */
     --game-pattern-meter-ticks: repeating-linear-gradient(
       to right,
-      var(--game-primitive-color-azure-23) 0
+      var(--game-primitive-color-azure-24) 0
         calc(2 * var(--game-primitive-unit)),
       transparent calc(2 * var(--game-primitive-unit))
         calc(3 * var(--game-primitive-unit))
@@ -332,19 +332,19 @@
       inset 0 calc(1 * var(--game-primitive-unit)) 0
         var(--game-primitive-color-azure-2),
       inset calc(1 * var(--game-primitive-unit)) 0 0
-        var(--game-primitive-color-azure-17),
+        var(--game-primitive-color-azure-18),
       inset calc(-1 * var(--game-primitive-unit)) 0 0
-        var(--game-primitive-color-azure-21),
-      inset 0 calc(-1 * var(--game-primitive-unit)) 0
         var(--game-primitive-color-azure-22),
+      inset 0 calc(-1 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-azure-23),
       inset 0 calc(2 * var(--game-primitive-unit)) 0
         var(--game-primitive-color-azure-8),
       inset calc(2 * var(--game-primitive-unit)) 0 0
-        var(--game-primitive-color-azure-16),
+        var(--game-primitive-color-azure-17),
       inset calc(-2 * var(--game-primitive-unit)) 0 0
-        var(--game-primitive-color-azure-19),
-      inset 0 calc(-2 * var(--game-primitive-unit)) 0
         var(--game-primitive-color-azure-20),
+      inset 0 calc(-2 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-azure-21),
       inset 0 calc(3 * var(--game-primitive-unit)) 0
         var(--game-primitive-color-azure-13),
       inset calc(3 * var(--game-primitive-unit)) 0 0
