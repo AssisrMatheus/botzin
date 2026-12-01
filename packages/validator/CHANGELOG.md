@@ -1,5 +1,9 @@
 # @botzin/validator
 
+## 2026.12.1-12.6.7
+
+No changes in this release.
+
 ## 2026.12.1-0.21.2
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # @botzin/classic-directory-worker
 
+## 2026.12.1-12.6.7
+
+### Patch Changes
+
+- Publish main commit `12e0f5aaae1cbf150461fb5316aa435e10e5aa4a`.
+
 ## 2026.12.1-0.21.2
 
 ### Minor Changes
