@@ -2,13 +2,15 @@
 
 > **Status:** Partial
 
-How to upscale the original's 2D art for the port, if a task needs it. No task has adopted a tool yet; these pages are
-a web survey from 2026-11-08, not a decision.
+How to upscale the original's 2D art for the port, if a task needs it. No task has adopted a tool yet: the first two
+pages are a web survey from 2026-11-08, the third a test on eight of the original's textures from 2026-12-01. None is a
+decision.
 
-| Page                         | Covers                                                                                  |
-| ---------------------------- | --------------------------------------------------------------------------------------- |
-| [`ui-hud.md`](ui-hud.md)     | GUI and HUD art: text, bitmaps, pixel art; methods and models that keep edges square    |
-| [`textures.md`](textures.md) | World and shape textures: the chosen local model, alternatives, pipeline, and paid APIs |
+| Page                                     | Covers                                                                                                                                                    |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`ui-hud.md`](ui-hud.md)                 | GUI and HUD art: text, bitmaps, pixel art; methods and models that keep edges square                                                                      |
+| [`textures.md`](textures.md)             | World and shape textures: the chosen local model, alternatives, pipeline, and paid APIs                                                                   |
+| [`chainner-trial.md`](chainner-trial.md) | The 2026-12-01 test: models and blends compared per texture kind, tiling, alpha, normal maps, what is installed, and the command that rebuilds the sheets |
 
 ## Rules that apply to both
 

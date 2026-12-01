@@ -2,14 +2,20 @@
 
 > **Status:** Partial
 
-World and shape textures (terrain, interiors, DTS skins, sky). A web survey from 2026-11-08; no side-by-side test on
-Botzin's textures yet. The rules in [`index.md`](index.md) apply.
+World and shape textures (terrain, interiors, DTS skins, sky). A web survey from 2026-11-08. The side-by-side test on
+eight of Botzin's textures is in [`chainner-trial.md`](chainner-trial.md) (2026-12-01); where it disagrees with this
+survey, the trial wins and this page says so. The rules in [`index.md`](index.md) apply.
 
 The original ships 820 PNG and 51 JPG files, textures and UI together, plus 3 `.ifl` animated textures
 ([`../research/binary-survey.md`](../research/binary-survey.md)). PNG is lossless, so most sources carry no JPEG
-blocks for a model to enlarge.
+blocks for a model to enlarge. The seven PNGs of the trial are 8-bit palette images, so they carry palette
+quantisation and dithering instead.
 
 ## Pick: PBRify_UpscalerV4 (4x, local, free)
+
+The survey's pick. In the trial it kept colour and grain best but stayed noisy and bent small shapes on flat painted
+art; `4xTextureDAT2_otf`, alone or blended 50/50 with it, did better per texture kind
+([`chainner-trial.md`](chainner-trial.md#result)).
 
 | Why                | Evidence                                                                                            |
 | ------------------ | --------------------------------------------------------------------------------------------------- |
@@ -28,7 +34,7 @@ page for licence and quality).
 | 4x RealisticRescaler  | The JPG textures: realistic low-res textures compressed with JPEG or BC1 (DXT1) | WTFPL                               |
 | 4xTextures_GTAV_rgt-s | Trained on game textures; handles JPEG down to quality 80                       | CC-BY-4.0                           |
 | GameAI 2.0            | Mixed realistic and cartoon textures, PS2-era compression                       | See model page                      |
-| 4x TextureDAT2 otf    | Texture-trained DAT2 model, untested                                            | See model page                      |
+| 4x TextureDAT2 otf    | Texture-trained DAT2 model; the trial's best on natural surfaces and flat art   | CC-BY-4.0                           |
 | 4xHDcube              | Cartoon-style game art; recommended in one forum thread over plain ESRGAN       | Not checked; newest version is paid |
 | RealESRGAN_x4plus     | General baseline; one test found it kept concrete and stucco roughness well     | BSD-3                               |
 
@@ -40,9 +46,10 @@ match.
 1. Start from the lossless source; a model reproduces JPEG 8x8 blocks at 4x.
 2. Group textures by kind (organic, hard-edged, pixel-like) and pick a model per group; HUD and GUI art follow
    [`ui-hud.md`](ui-hud.md).
-3. Tiling textures (terrain, walls): pad by wrapping before upscaling and crop after, or seams appear. General practice,
-   not from a cited source.
-4. Alpha: upscale the alpha channel separately (chaiNNer does this) so edges stay clean.
+3. Tiling textures (terrain, walls): use wrap padding, or seams appear; chaiNNer's upscale node has it built in. UV
+   atlases must not wrap ([`chainner-trial.md`](chainner-trial.md#tiling-and-padding), measured).
+4. Alpha: the trial found that upscaling the alpha channel separately adds halos on a noise cut-out; the case is
+   open ([`chainner-trial.md`](chainner-trial.md#alpha)).
 5. `.ifl` frames: same model and settings for every frame, or the animation flickers.
 6. Generate mipmaps from the upscaled image, then compare against the original at 95% agreement
    ([`../architecture/validation.md`](../architecture/validation.md)).
