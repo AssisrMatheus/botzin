@@ -852,7 +852,7 @@ fn check_open(
         if evict {
             engine = NativeEngine::new(BUILD);
             validation =
-                Validation::resume(&mut engine, manifest.clone(), docs.clone(), replay, &state)
+                Validation::resume(&mut engine, manifest.clone(), &docs.view(), replay, &state)
                     .unwrap();
             let mut again = Vec::new();
 
@@ -952,7 +952,7 @@ fn resumed_validation_matches_one_shot_validation() {
         Validation::resume(
             &mut NativeEngine::new(BUILD),
             manifest.clone(),
-            docs.clone(),
+            &docs.view(),
             replay,
             state,
         )

@@ -1,3 +1,4 @@
+import { decode, encode } from '@botzin/codec/msgpack';
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 
@@ -221,6 +222,115 @@ const validateResumed = (
   };
 };
 
+/** Where `scripts/stage.ts` staged the documents the way the Durable Object reads them (T-530). */
+const STAGED = process.env.VALIDATOR_STAGED ?? 'work/t-135/staged';
+
+/** Step time a Workers Free alarm may spend, with the margin T-530 keeps under its 10 ms CPU limit. */
+const STEP_BUDGET_MS = 8;
+
+/** The step budget in units the Durable Object gives an alarm (`STEP_TICKS`, `apps/match-validator/wrangler.jsonc`). */
+const STEP_TICKS = 1_000;
+
+/** The source hashes a replay names, from its header. */
+const named = (replay: Uint8Array) => {
+  const decoded = decode(replay);
+
+  if (decoded instanceof Error) throw decoded;
+  const { build } = (
+    decoded.value as {
+      header: { build: { content: string; shapes: string; terrain: string } };
+    }
+  ).header;
+
+  return build;
+};
+
+/**
+ * The staged manifest and documents (content, terrain, shapes) for the source hashes `build` names, as
+ * `apps/match-validator/src/documents.ts` builds them from the static assets; `null` when one is not staged.
+ */
+const staged = async (build: {
+  content: string;
+  shapes: string;
+  terrain: string;
+}) => {
+  const entries: Record<string, { sha256: string; sourceSha256: string }> = {};
+  const bytes: Uint8Array[] = [];
+
+  for (const kind of ['content', 'terrain', 'shapes'] as const) {
+    const entry = file(`${STAGED}/${kind}/${build[kind]}.json`);
+
+    if (!(await entry.exists())) return null;
+    entries[kind] = (await entry.json()) as {
+      sha256: string;
+      sourceSha256: string;
+    };
+    bytes.push(await file(`${STAGED}/blobs/${entries[kind].sha256}`).bytes());
+  }
+
+  return {
+    documents: bytes,
+    manifest: new TextEncoder().encode(
+      JSON.stringify({
+        content: entries.content,
+        format: 'botzin-sim-docs',
+        shapes: entries.shapes,
+        terrain: entries.terrain,
+        version: 1
+      })
+    )
+  };
+};
+
+/**
+ * Validates like a Durable Object on Workers Free whose isolate is evicted before every step (T-530): each step is a
+ * fresh instance that opens from the state the step before exported, steps `budget` units and exports again. Returns
+ * the verdict and each step's time (the instance, the open, the step and the export).
+ */
+const timedResumed = (
+  manifest: Uint8Array,
+  documents: readonly Uint8Array[],
+  replay: Uint8Array,
+  budget: number
+) => {
+  const steps: number[] = [];
+  let state = new Uint8Array(0);
+
+  for (;;) {
+    const start = performance.now();
+    const module_ = new WebAssembly.Instance(module, {})
+      .exports as unknown as Exports;
+    const buffers = [manifest, ...documents, replay, state].map((bytes) => {
+      const pointer = module_.botzin_validator_alloc(bytes.length);
+
+      new Uint8Array(module_.memory.buffer, pointer, bytes.length).set(bytes);
+
+      return [pointer, bytes.length] as const;
+    });
+    let code = module_.botzin_validator_open(1, ...buffers.flat()) >>> 0;
+
+    for (const [pointer, length] of buffers) {
+      module_.botzin_validator_dealloc(pointer, length);
+    }
+    if (code === RUNNING) code = module_.botzin_validator_step(budget) >>> 0;
+    if (code === RUNNING) {
+      expect(module_.botzin_validator_export()).toBe(0);
+      state = new Uint8Array(
+        module_.memory.buffer,
+        module_.botzin_validator_state_ptr(),
+        module_.botzin_validator_state_len()
+      ).slice();
+    }
+    steps.push(performance.now() - start);
+    if (code !== RUNNING)
+      return { code, steps, tick: module_.botzin_validator_tick() };
+  }
+};
+
+/** The released deadcolony's derived manifest (git-ignored `work/`; its test is skipped without it). */
+const DEADCOLONY = 'work/sim/dev/deadcolony/manifest.json';
+const HAS_DEADCOLONY = await file(DEADCOLONY).exists();
+
 const manifest = await file(`${FIXTURES}/docs/manifest.json`).bytes();
 const content = await file(`${FIXTURES}/docs/content.json`).bytes();
 const terrain = await file(`${FIXTURES}/docs/terrain.ter`).bytes();
@@ -420,6 +530,124 @@ describe('the validator .wasm entry', () => {
     expect(verdict.code).toBe(12);
     expect(verdict.report).toStartWith('INVALID tick=0 manifest');
   });
+
+  // T-530: the Durable Object reads the staged documents (`sim-derive stage`): the content pack as its binary image and
+  // every interior with its hull polygons baked. Resumed before every step from them, the fixtures give exactly the
+  // verdicts, outcomes (final state hash included) and ticks of the derived documents in one go.
+  test('the staged documents give the verdicts of the derived documents', async () => {
+    for (const name of ['peer0.replay', 'peer1.replay']) {
+      const replay = await file(`${FIXTURES}/${name}`).bytes();
+      const stage = await staged(named(replay));
+
+      expect(stage).not.toBeNull();
+      if (!stage) return;
+      expect(stage.documents[0]?.subarray(0, 4)).toEqual(
+        new TextEncoder().encode('BZCP')
+      );
+      const once = validate(manifest, [content, terrain, shapes], replay, true);
+      const outcome = text(
+        exported.botzin_validator_outcome_ptr(),
+        exported.botzin_validator_outcome_len()
+      );
+      const resumed = validateResumed(
+        stage.manifest,
+        stage.documents,
+        replay,
+        STEP_TICKS,
+        true
+      );
+
+      expect({
+        code: resumed.code,
+        outcome: resumed.outcome,
+        report: resumed.report,
+        tick: resumed.tick
+      }).toEqual({
+        code: once.code,
+        outcome,
+        report: once.report,
+        tick: once.tick
+      });
+    }
+  });
+
+  // T-530: on the heaviest released map, deadcolony (its interiors), every step of a validation evicted before every
+  // step stays under the step budget: the checks, creating the match and a resume that creates it again. The replay is
+  // the fixture's moved to deadcolony and unsigned; its first checkpoint (tick 30) no longer reproduces there, so it
+  // ends at tick 30, after a resume in the re-simulation. Round 0 is discarded (the engine's first, unoptimised run).
+  test.skipIf(!HAS_DEADCOLONY)(
+    `on deadcolony every step stays under ${String(STEP_BUDGET_MS)} ms, evicted before every step`,
+    async () => {
+      const source = await file(`${FIXTURES}/peer0.replay`).bytes();
+      const decoded = decode(source);
+
+      if (decoded instanceof Error) throw decoded;
+      const value = structuredClone(decoded.value) as {
+        chunks: unknown[][];
+        header: {
+          build: Record<string, string>;
+          start: { seats: unknown[]; setup: string };
+        };
+        signatures: unknown;
+      };
+      const map = (await file(DEADCOLONY).json()) as Record<
+        string,
+        { sourceSha256: string }
+      >;
+      const setup = JSON.parse(value.header.start.setup) as { mapId: string };
+
+      setup.mapId = 'deadcolony';
+      value.header.start.setup = JSON.stringify(setup);
+      value.header.start.seats = [];
+      value.signatures = null;
+      for (const kind of ['content', 'terrain', 'shapes'])
+        value.header.build[kind] = map[kind]?.sourceSha256 ?? '';
+      for (const chunk of value.chunks) {
+        chunk[1] = 0;
+        chunk[3] = null;
+      }
+      const replay = encode(value);
+      const stage = await staged(named(replay));
+
+      expect(stage).not.toBeNull();
+      if (!stage) return;
+      const rounds: number[][] = [];
+
+      for (let round = 0; round < 6; round += 1) {
+        const run = timedResumed(
+          stage.manifest,
+          stage.documents,
+          replay,
+          STEP_TICKS
+        );
+
+        expect(run.tick).toBe(30);
+        expect(run.code).toBe(
+          validateResumed(
+            stage.manifest,
+            stage.documents,
+            replay,
+            STEP_TICKS,
+            false
+          ).code
+        );
+        if (round > 0) rounds.push(run.steps);
+      }
+      const medians = (rounds[0] ?? []).map((_, step) => {
+        const times = rounds
+          .map((steps) => steps[step] ?? Number.POSITIVE_INFINITY)
+          .sort((a, b) => a - b);
+
+        return times[times.length >> 1] ?? Number.POSITIVE_INFINITY;
+      });
+
+      console.log(
+        `deadcolony, evicted before every step of ${String(STEP_TICKS)} units: ${medians.map((ms) => ms.toFixed(2)).join(', ')} ms`
+      );
+      expect(medians.length).toBeGreaterThan(2);
+      for (const ms of medians) expect(ms).toBeLessThan(STEP_BUDGET_MS);
+    }
+  );
 
   test(`runs at ${String(MIN_SPEEDUP)}x real time or better`, async () => {
     const replay = await file(`${FIXTURES}/peer0.replay`).bytes();

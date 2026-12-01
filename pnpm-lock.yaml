@@ -1286,6 +1286,9 @@ importers:
 
   packages/validator:
     devDependencies:
+      '@botzin/codec':
+        specifier: workspace:*
+        version: link:../codec
       '@botzin/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config

@@ -13,6 +13,7 @@
 use botzin_game_schema::input::{ClientInput, TickInputs};
 use botzin_sim::ffi::Session;
 
+use crate::content_image;
 use crate::docs::Documents;
 use crate::verdict::{Outcome, SeatFacts};
 
@@ -20,12 +21,17 @@ use crate::verdict::{Outcome, SeatFacts};
 /// by `build.rs` (`unset` when `packages/sim/dist/botzin_sim.wasm` did not exist, which no replay names).
 pub const BUILD_ID: &str = env!("BOTZIN_SIM_BUILD");
 
+/// The creation error code for a content document that is neither a content pack's JSON nor its image: the sim's own
+/// code for content that is not a pack (`botzin_sim::ffi`, `CONTENT_JSON`).
+pub const CONTENT_UNREADABLE: u32 = 1;
+
 /// A simulation a replay can be re-run on.
 pub trait Engine {
     /// The hash that names this sim build; a replay's `header.build.sim` must equal it.
     fn build_id(&self) -> &str;
 
-    /// Starts the match from the derived documents and the setup JSON.
+    /// Starts the match from the derived documents and the setup JSON. The content document is the pack's JSON or its
+    /// image ([`crate::content_image`]).
     ///
     /// # Errors
     ///
@@ -139,9 +145,16 @@ impl Engine for NativeEngine {
         &self.build
     }
 
-    /// Builds a [`Session`] over the documents.
+    /// Builds the re-simulation's [`Session`] ([`Session::create_replay`]) over the documents, from the pack the content
+    /// image holds or the content JSON parses to.
     fn create(&mut self, docs: &Documents<'_>, setup: &[u8]) -> Result<(), u32> {
-        let session = Session::create_with_shapes(docs.content, docs.terrain, setup, docs.shapes);
+        let pack = if content_image::is_image(docs.content) {
+            content_image::decode(docs.content).ok()
+        } else {
+            serde_json::from_slice(docs.content).ok()
+        };
+        let pack = pack.ok_or(CONTENT_UNREADABLE)?;
+        let session = Session::create_replay(pack, docs.terrain, setup, docs.shapes);
 
         match session.error() {
             0 => {

@@ -493,9 +493,31 @@ pub const DOCUMENT_BYTES_PER_UNIT: usize = 512;
 /// Units one checkpoint's signatures cost (T-530): its two Ed25519 verifications take 190 to 270 µs.
 pub const SIGNATURE_UNITS: u32 = 90;
 
-/// Units creating the match costs (T-530): parsing the content pack and building the world take 4.4 to 7 ms on the
-/// released maps but deadcolony (about 13 ms, its 1.7 MB of shapes), so on a small budget it is a step of its own.
-pub const CREATE_UNITS: u32 = 2000;
+/// Units reading a content image costs ([`crate::content_image`], T-530 attempt 2): decoding the released pack's image
+/// (555 KB), which `sim-derive stage` derives from its JSON once, takes about 1.5 ms in the validator's WebAssembly under
+/// V8 (`docs/specs/networking/match-validator.md`, "Step timing").
+pub const CONTENT_IMAGE_UNITS: u32 = 500;
+
+/// Units parsing a content pack JSON costs: the released pack (1.8 MB) in about 3.4 ms. Only a derived documents
+/// directory holds JSON; the staged documents the Durable Object reads hold the image.
+pub const CONTENT_JSON_UNITS: u32 = 1000;
+
+/// Units creating the match costs once the content is read: the terrain, the shapes, the world and the start, at most
+/// on deadcolony (its staged shapes, 1.6 MB of baked interiors: about 1.6 ms).
+pub const WORLD_UNITS: u32 = 500;
+
+/// Units creating the match from the content document `content` costs: reading it ([`CONTENT_IMAGE_UNITS`] or
+/// [`CONTENT_JSON_UNITS`]) and [`WORLD_UNITS`]. On a small budget it is a step of its own. The cost does not depend on
+/// the instance, so a validation evicted before every step takes exactly the steps of one never evicted.
+fn create_units(content: &[u8]) -> u32 {
+    let content_units = if crate::content_image::is_image(content) {
+        CONTENT_IMAGE_UNITS
+    } else {
+        CONTENT_JSON_UNITS
+    };
+
+    content_units.saturating_add(WORLD_UNITS)
+}
 
 /// Bytes that open a persisted [`Validation`] state ([`Validation::export`]).
 const STATE_MAGIC: &[u8; 4] = b"BZVS";
@@ -746,7 +768,8 @@ impl Validation {
 
     /// Goes on from a state [`Self::export`] wrote for the same replay and documents, on `engine` (fresh): decodes the
     /// replay and, when the match was already created, creates it again from the documents and installs the
-    /// persisted sim state (the engine checks its hash).
+    /// persisted sim state (the engine checks its hash). The documents are copied only when a later step still reads
+    /// them (before the match is created).
     ///
     /// # Errors
     ///
@@ -754,7 +777,7 @@ impl Validation {
     pub fn resume<E: Engine>(
         engine: &mut E,
         manifest: Manifest,
-        docs: HeldDocuments,
+        docs: &Documents<'_>,
         replay_bytes: &[u8],
         state: &[u8],
     ) -> Result<Self, ResumeError> {
@@ -817,7 +840,7 @@ impl Validation {
 
         if matches!(phase, Phase::Simulate) {
             engine
-                .create(&docs.view(), replay.setup.as_bytes())
+                .create(docs, replay.setup.as_bytes())
                 .map_err(|_| ResumeError::Engine("the match does not start"))?;
             engine
                 .import_state(reader.rest)
@@ -828,7 +851,7 @@ impl Validation {
         let docs = if matches!(phase, Phase::Simulate) {
             HeldDocuments::default()
         } else {
-            docs
+            HeldDocuments::copy(docs)
         };
 
         Ok(Self {
@@ -888,7 +911,7 @@ impl Validation {
     }
 
     /// Does at most `budget` units of work ([`TICK_UNITS`], [`DOCUMENT_BYTES_PER_UNIT`], [`SIGNATURE_UNITS`],
-    /// [`CREATE_UNITS`]; the first piece of work of a step is always done, so a step always makes progress, and a
+    /// [`CONTENT_IMAGE_UNITS`] or [`CONTENT_JSON_UNITS`] and [`WORLD_UNITS`]; the first piece of work of a step is always done, so a step always makes progress, and a
     /// piece that does not fit what is left waits for the next step): `None` while work remains, else the verdict (from the engine's own final state when valid). Call
     /// it again after a verdict and it returns the same verdict without stepping.
     pub fn step<E: Engine>(&mut self, engine: &mut E, budget: u32) -> Option<Verdict> {
@@ -1034,7 +1057,7 @@ impl Validation {
         engine: &mut E,
         budget: &mut Budget,
     ) -> Result<Option<Phase>, Verdict> {
-        if !budget.afford(CREATE_UNITS) {
+        if !budget.afford(create_units(&self.docs.content)) {
             return Ok(None);
         }
         engine

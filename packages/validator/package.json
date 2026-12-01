@@ -1,6 +1,7 @@
 {
   "description": "Headless re-simulator: replays a ranked match's recorded inputs through the sim and returns the exact verdict and tick, as a CLI and as WebAssembly (T-135, ADR 0020)",
   "devDependencies": {
+    "@botzin/codec": "workspace:*",
     "@botzin/eslint-config": "workspace:*",
     "@botzin/rust-gate": "workspace:*",
     "@botzin/sim": "workspace:*",
@@ -19,7 +20,7 @@
     "lint": "rust-gate lint && bun lint --no-script --max-warnings 0",
     "lint:fix": "rust-gate format && bun lint --no-script --fix --max-warnings 0",
     "start": "rust-gate cargo run --locked --quiet --release --package botzin-validator --",
-    "test": "rust-gate test && rust-gate cargo run --locked --quiet --release --package botzin-sim-derive -- fixtures --synthetic --sim-wasm ../sim/dist/botzin_sim.wasm --out ../../work/t-135/synthetic && bun test src",
+    "test": "rust-gate test && rust-gate cargo run --locked --quiet --release --package botzin-sim-derive -- fixtures --synthetic --sim-wasm ../sim/dist/botzin_sim.wasm --out ../../work/t-135/synthetic && bun scripts/stage.ts && bun test src",
     "typecheck": "rust-gate typecheck && tsc --noEmit"
   },
   "sideEffects": false,

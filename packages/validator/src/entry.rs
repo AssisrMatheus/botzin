@@ -75,14 +75,17 @@ unsafe fn input<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
     unsafe { core::slice::from_raw_parts(ptr, len) }
 }
 
-/// Allocates a zeroed buffer of `len` bytes for the host to fill; release it with [`botzin_validator_dealloc`].
+/// Allocates a buffer of `len` bytes for the host to fill, not initialised: the host writes all of it before it passes
+/// the buffer to an export. Release it with [`botzin_validator_dealloc`].
 #[expect(
     unsafe_code,
     reason = "`no_mangle` keeps the export name stable for the host (FFI boundary)"
 )]
 #[unsafe(no_mangle)]
 pub extern "C" fn botzin_validator_alloc(len: usize) -> *mut u8 {
-    Box::into_raw(vec![0_u8; len].into_boxed_slice()).cast::<u8>()
+    // Not zeroed: the host writes every byte before passing the buffer on (T-530: zeroing the 4 MB of documents a
+    // resume copies in took about 1.5 ms of its 10 ms CPU limit).
+    Box::into_raw(Box::<[u8]>::new_uninit_slice(len)).cast::<u8>()
 }
 
 /// Releases a buffer from [`botzin_validator_alloc`].
@@ -99,8 +102,14 @@ pub unsafe extern "C" fn botzin_validator_dealloc(ptr: *mut u8, len: usize) {
     if ptr.is_null() {
         return;
     }
-    // SAFETY: the caller passes the pointer and length of a boxed slice made by `botzin_validator_alloc`.
-    drop(unsafe { Box::from_raw(core::ptr::slice_from_raw_parts_mut(ptr, len)) });
+    // SAFETY: the caller passes the pointer and length of a boxed slice made by `botzin_validator_alloc`; it is
+    // released as the uninitialised bytes it was made as.
+    drop(unsafe {
+        Box::from_raw(core::ptr::slice_from_raw_parts_mut(
+            ptr.cast::<core::mem::MaybeUninit<u8>>(),
+            len,
+        ))
+    });
 }
 
 /// Re-simulates a replay. Arguments are pointer and length pairs: the manifest JSON, the content pack, the
@@ -352,7 +361,7 @@ pub extern "C" fn botzin_validator_simulating() -> u32 {
 /// wrote for the same replay and documents. A fresh open decodes the replay and makes the cheap header checks only;
 /// the document hashes, the signatures and the creation of the match run in [`botzin_validator_step`]s. A resume
 /// recreates the match when it was created and installs the persisted sim state. The validator keeps copies of the
-/// documents it still needs: the host may release its buffers. Returns [`RUNNING`]; on a fresh open, the verdict's
+/// documents it still needs (a resume in the re-simulation needs none): the host may release its buffers. Returns [`RUNNING`]; on a fresh open, the verdict's
 /// code when a header check fails; [`NOT_RESUMED`] when the state cannot be resumed (start again without it). A
 /// validation already running is dropped.
 ///
@@ -395,17 +404,25 @@ pub unsafe extern "C" fn botzin_validator_open(
         Ok(manifest) => manifest,
         Err(error) => return manifest_error(&error),
     };
-    let docs = HeldDocuments::copy(&Documents {
+    let docs = Documents {
         content,
         terrain,
         shapes,
-    });
+    };
     let mut engine = NativeEngine::embedded();
     let opened = if state.is_empty() {
-        Validation::open(&engine, manifest, docs, replay, &[], None, ranked != 0)
-            .map_err(|verdict| keep(&verdict))
+        Validation::open(
+            &engine,
+            manifest,
+            HeldDocuments::copy(&docs),
+            replay,
+            &[],
+            None,
+            ranked != 0,
+        )
+        .map_err(|verdict| keep(&verdict))
     } else {
-        Validation::resume(&mut engine, manifest, docs, replay, state).map_err(|error| {
+        Validation::resume(&mut engine, manifest, &docs, replay, state).map_err(|error| {
             TICK.with(|cell| *cell.borrow_mut() = 0);
             REPORT.with(|cell| *cell.borrow_mut() = format!("NOT RESUMED {error}"));
             OUTCOME.with(|cell| cell.borrow_mut().clear());
