@@ -1,5 +1,13 @@
 # @botzin/game
 
+## 2026.12.1-18.57.28
+
+### Patch Changes
+
+- 1d5dc8c: With Volumetric effects on Classic and other settings above it, the dark band below the horizon is gone: the frame
+  there shows the map's fog colour, as the original does.
+- Publish main commit `1d5dc8ce8b110b4206951181882c391b37bb6af3`.
+
 ## 2026.12.1-16.56.3
 
 ### Patch Changes

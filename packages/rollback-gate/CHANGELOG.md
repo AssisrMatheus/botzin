@@ -1,5 +1,9 @@
 # @botzin/rollback-gate
 
+## 2026.12.1-18.57.28
+
+No changes in this release.
+
 ## 2026.12.1-16.56.3
 
 No changes in this release.
