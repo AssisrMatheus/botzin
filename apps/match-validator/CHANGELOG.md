@@ -1,5 +1,14 @@
 # @botzin/match-validator
 
+## 2026.12.1-20.31.39
+
+### Patch Changes
+
+- Publish main commit `95eb0790c1309c36aa1ab97c2e73c1fa2380f32d`.
+- Updated dependencies
+  - @botzin/classic-directory@2026.12.1-20.31.39
+  - @botzin/validator@2026.12.1-20.31.39
+
 ## 2026.12.1-18.57.28
 
 ### Patch Changes

@@ -195,7 +195,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-accounts"
-version = "2026.12.1-12.19.46"
+version = "2026.12.1-20.31.39"
 dependencies = [
  "base64",
  "botzin-account",
@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-asset-pack"
-version = "2026.11.28-21.57.0"
+version = "2026.12.1-20.31.39"
 dependencies = [
  "botzin-dif",
  "botzin-log-rs",
@@ -236,7 +236,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-ballistics-ref"
-version = "2026.12.1-18.57.28"
+version = "2026.12.1-20.31.39"
 dependencies = [
  "botzin-game-schema",
  "botzin-sim",
@@ -290,7 +290,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-damage-ref"
-version = "2026.12.1-18.57.28"
+version = "2026.12.1-20.31.39"
 dependencies = [
  "botzin-game-schema",
  "botzin-sim",
@@ -474,7 +474,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-relay"
-version = "2026.11.27-17.25.26"
+version = "2026.12.1-20.31.39"
 dependencies = [
  "botzin-codec-rs",
  "futures-util",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-release"
-version = "2026.12.1-18.57.28"
+version = "2026.12.1-20.31.39"
 dependencies = [
  "botzin-asset-pack",
  "botzin-sim",
@@ -511,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-rollback-gate"
-version = "2026.12.1-18.57.28"
+version = "2026.12.1-20.31.39"
 dependencies = [
  "botzin-game-schema",
  "botzin-sim",
@@ -538,7 +538,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-sim"
-version = "2026.12.1-18.57.28"
+version = "2026.12.1-20.31.39"
 dependencies = [
  "allocation-counter",
  "botzin-ballistics-ref",
@@ -562,7 +562,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-sim-derive"
-version = "2026.12.1-18.57.28"
+version = "2026.12.1-20.31.39"
 dependencies = [
  "allocation-counter",
  "botzin-codec-rs",
@@ -614,7 +614,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-validator"
-version = "2026.12.1-18.57.28"
+version = "2026.12.1-20.31.39"
 dependencies = [
  "botzin-codec-rs",
  "botzin-game-schema",

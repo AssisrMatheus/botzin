@@ -1,6 +1,6 @@
 [package]
 name = "botzin-accounts"
-version = "2026.12.1-12.19.46"
+version = "2026.12.1-20.31.39"
 description = "Optional account service running on Cloudflare Workers (Rust) and D1 behind a swappable SQL adapter."
 edition.workspace = true
 publish.workspace = true

@@ -1,5 +1,11 @@
 # @botzin/relay
 
+## 2026.12.1-20.31.39
+
+### Patch Changes
+
+- Publish main commit `95eb0790c1309c36aa1ab97c2e73c1fa2380f32d`.
+
 ## 2026.11.27-17.25.26
 
 ### Patch Changes
