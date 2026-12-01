@@ -1,5 +1,11 @@
 # @botzin/classic-directory
 
+## 2026.12.1-12.58.5
+
+### Patch Changes
+
+- Publish main commit `cb53fc850825274245cba0a7b051456931116eb1`.
+
 ## 2026.12.1-0.21.2
 
 ### Minor Changes
