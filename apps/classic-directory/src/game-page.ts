@@ -54,24 +54,32 @@ export const gamePage = async (
       ? data.client
       : undefined;
   const version = requested ?? stable;
-  if (typeof version !== 'string' || !RELEASE.test(version))
-    return new Response('Unknown release', {
-      status: requested === null ? 503 : 404
-    });
-  if (requested === null || url.pathname.endsWith('/')) {
+  /** Sends a stale or unknown pin to the stable client, keeping the path and every other query parameter. */
+  const toStable = (stableVersion: string) => {
     url.pathname = '/' + locale;
-    url.searchParams.set('version', version);
+    url.searchParams.set('version', stableVersion);
     return new Response(null, {
       headers: { 'Cache-Control': 'no-store', Location: url.href },
       status: 302
     });
-  }
+  };
+  if (typeof version !== 'string' || !RELEASE.test(version))
+    return stable && requested !== stable
+      ? toStable(stable)
+      : new Response('Unknown release', {
+          status: requested === null ? 503 : 404
+        });
+  if (requested === null || url.pathname.endsWith('/'))
+    return toStable(version);
   // The public document also reflects the current channel. Archive validators apply only to its source HTML.
   const page = await assets.fetch(
     new Request(new URL(`/client/${version}/${locale}/`, url), {
       method: request.method
     })
   );
+  // WHY: a pin the site does not publish is a dead end that runs no code; stable always recovers it.
+  if (page.status === 404 && stable && version !== stable)
+    return toStable(stable);
   const headers = new Headers(page.headers);
   headers.set('Cache-Control', 'no-store');
   headers.delete('etag');
