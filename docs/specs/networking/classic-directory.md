@@ -160,6 +160,16 @@ is advisory and never used; the match end time the awards carry is the directory
   or the secret a report awards nothing (ADR 0062 "Offline"); play is never blocked. The validator itself:
   [`match-validator.md`](match-validator.md).
 
+## Live releases
+
+`GET /classic-directory/live-releases` answers `200` with `application/json` and `cache-control: no-store`:
+`{ "clients": ["<dated>", …], "releases": [{ "assets", "client", "sim" }, …] }`. It lists the distinct release versions
+of the rooms that exist now, in the lobby or playing; a room whose last attached player's heartbeat expired (`roomExpiresAt`) is
+gone and does not count. Both lists are sorted. Other methods on the path answer `404`. It needs no secret: it reveals only public
+version ids, never a room, player or key. The deploy workflow reads it to decide which older clients to keep
+([retention](../release/versions.md#static-release-staging)). Code: `liveReleases` in `packages/classic-directory/src/directory.ts`, the route in
+`apps/classic-directory/src/worker.ts`.
+
 ## Covers
 
 - `apps/game/src/scenes/match/net/peer-role.ts` admits player and spectator traffic on the match transport.

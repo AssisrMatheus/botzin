@@ -448,6 +448,54 @@ export const roomExpiresAt = (room: Room) =>
     0
   );
 
+/** The release versions of the rooms that exist at an instant, for the site's retention (ADR 0032). */
+export type LiveReleases = {
+  /** The distinct client versions, sorted. */
+  clients: string[];
+  /** The distinct `{assets, client, sim}` triples, sorted by client, then assets, then sim. */
+  releases: { assets: string; client: string; sim: string }[];
+};
+
+/**
+ * Lists the release versions of every room that exists at `now`, lobby or playing: a room whose last attached player's
+ * heartbeat has expired is gone and does not count. Rooms are stored with `versions` as the JSON of
+ * `[client, assets, sim]`; a malformed entry is skipped.
+ */
+// spec: docs/specs/networking/classic-directory.md#live-releases
+export const liveReleases = (rooms: Rooms, now: number): LiveReleases => {
+  const seen = new Map<
+    string,
+    { assets: string; client: string; sim: string }
+  >();
+  for (const room of rooms) {
+    if (roomExpiresAt(room) <= now) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(room.versions);
+    } catch {
+      continue;
+    }
+    if (
+      !Array.isArray(parsed) ||
+      parsed.length !== 3 ||
+      !parsed.every((entry) => typeof entry === 'string')
+    )
+      continue;
+    const [client, assets, sim] = parsed as [string, string, string];
+    seen.set(room.versions, { assets, client, sim });
+  }
+  const releases = [...seen.values()].toSorted(
+    (a, b) =>
+      a.client.localeCompare(b.client) ||
+      a.assets.localeCompare(b.assets) ||
+      a.sim.localeCompare(b.sim)
+  );
+  return {
+    clients: [...new Set(releases.map((release) => release.client))],
+    releases
+  };
+};
+
 /** Error of a create or join the account's level does not allow (ADR 0062); the client shows its level notice. */
 export const LEVEL_RESTRICTED = 'level_restricted';
 
