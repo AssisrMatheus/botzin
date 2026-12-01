@@ -266,6 +266,23 @@ First-time setup on any OS: install rustup (<https://rustup.rs>, user level), th
 pinned toolchain installs itself on the first cargo command. Windows needs the MSVC build tools and macOS the
 Xcode command-line tools, for `cargo install`.
 
+## Security and concurrent state
+
+- **Fail closed.** A missing security secret, failed verification or failed revocation is a refusal, not success.
+  Only an explicitly selected development environment can disable a protection. A development fallback is never
+  the default of a deployed service.
+- **One atomic transition.** Check the live token, revision or ledger state in the write that consumes or changes
+  it (or in the same SQL transaction). Revocations, field changes, totals and state transitions must agree.
+  Use relative increments and calculate derived totals from live rows, not from an earlier read. Both SQL
+  adapters must enforce the same contract. Test stale writes, overlapping operations and storage failures.
+- **Ranked integrity.** Reject non-normal and scenario-modified ranked setups at the validator boundary, and
+  reject scenario overrides at normal rollback startup. Signed replay fields are not authoritative room settings;
+  bind the re-simulated result to the directory's launched metadata
+  ([validator](../specs/networking/match-validator.md)).
+- **Bound resources before work.** Cap accepted connections, rooms, message counts and retained bytes (in-flight
+  writes included). Start admission time at accept, not after handshake. Expired or kicked connections must stop
+  stalled writes. Bound streamed request bodies before copying or decoding. Test both limits and cleanup.
+
 ## Review checklist
 
 - [ ] Every item has rustdoc that states intent; `cargo doc` is clean.
@@ -275,6 +292,13 @@ Xcode command-line tools, for `cargo install`.
 - [ ] `unsafe` only in `ffi.rs` or a measured hot path, each block with `// SAFETY:`; a hot-path one has its
       figure, a safe wrapper, edge tests and a comparison with the safe form.
 - [ ] Simulation code takes time, tick and seeds as arguments; overflow is explicit.
+- [ ] Security failures refuse the operation; check-and-write transitions are atomic and race-tested.
+- [ ] Ranked replay setup and outcomes are checked against trusted launch metadata, not only peer signatures.
+- [ ] Server reads, writes, admissions and retained queues have explicit resource limits and cancellation paths.
+- [ ] Per-session mutable rules and tuning live in session-owned state, never `thread_local!` or a mutable global.
+      Thread-local ABI scratch is fine when it carries no rule or state between sessions.
+- [ ] Derive immutable map bounds and armor thresholds at world creation, not in every tick or trajectory sample.
+      Allocate spectator history only for runs that need it; rollback and replay have their own storage needs.
 - [ ] No allocation in a hot path, in any form; a new hot path has an allocation count.
 - [ ] No `clone`, `collect` or `mem::take` whose only job is to end a borrow; state is split so functions take the
       sub-structs they use. Checkout only for scratch storage, returned on every path.

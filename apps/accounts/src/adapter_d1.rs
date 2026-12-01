@@ -122,6 +122,16 @@ fn map_worker_err(err: &worker::Error) -> StoreError {
     StoreError::Backend(msg)
 }
 
+/// Reads D1's affected row count, treating absent metadata as no confirmed writes.
+fn changes(result: &worker::d1::D1Result) -> Result<u64, StoreError> {
+    Ok(result
+        .meta()
+        .map_err(|e| map_worker_err(&e))?
+        .and_then(|meta| meta.changes)
+        .and_then(|n| u64::try_from(n).ok())
+        .unwrap_or(0))
+}
+
 impl SqlExecutor for D1Executor {
     fn query_all<'a>(
         &'a self,
@@ -148,26 +158,25 @@ impl SqlExecutor for D1Executor {
     ) -> BoxFuture<'a, Result<u64, StoreError>> {
         Box::pin(async move {
             let stmt = self.prepare(sql, values)?;
-            let _ = stmt.run().await.map_err(|e| map_worker_err(&e))?;
-            Ok(1)
+            changes(&stmt.run().await.map_err(|e| map_worker_err(&e))?)
         })
     }
 
     fn execute_batch<'a>(
         &'a self,
         statements: &'a [(String, Vec<Value>)],
-    ) -> BoxFuture<'a, Result<(), StoreError>> {
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
         Box::pin(async move {
             let mut prepared = Vec::with_capacity(statements.len());
             for (sql, values) in statements {
                 prepared.push(self.prepare(sql, values)?);
             }
-            let _ = self
+            let results = self
                 .db
                 .batch(prepared)
                 .await
                 .map_err(|e| map_worker_err(&e))?;
-            Ok(())
+            results.last().map_or(Ok(0), changes)
         })
     }
 }

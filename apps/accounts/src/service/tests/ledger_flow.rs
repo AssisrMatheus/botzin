@@ -381,13 +381,10 @@ fn a_stale_lower_level_never_lowers_the_stored_level() {
     assert_eq!((row.points, row.highest_level), (600, 2));
     block_on(svc.store().commit_awards(
         "m2",
-        &[crate::ledger::CommitEntry {
-            award: crate::ledger::AwardValues {
-                account_id: &alpha,
-                bonus: -8,
-                credits: 10,
-            },
-            level: 1,
+        &[crate::ledger::AwardValues {
+            account_id: &alpha,
+            bonus: -8,
+            credits: 10,
         }],
         T0 + 1,
         "stale",
@@ -396,6 +393,32 @@ fn a_stale_lower_level_never_lowers_the_stored_level() {
     .unwrap();
     let row = block_on(svc.store().progression(&alpha)).unwrap().unwrap();
     assert_eq!((row.points, row.highest_level), (592, 2));
+}
+
+/// Transactions prepared from the same ledger snapshot can only apply one award per match.
+#[test]
+fn concurrent_awards_advance_totals_once_and_use_the_live_level() {
+    let clock = FakeClock::new(T0);
+    let svc = service(&clock);
+    let (id, _) = account(&svc, "alpha");
+    let entry = [crate::ledger::AwardValues {
+        account_id: &id,
+        bonus: 300,
+        credits: 5,
+    }];
+    for key in ["first", "first", "second"] {
+        block_on(svc.store().commit_awards(key, &entry, T0, "alpha", T0)).unwrap();
+    }
+    let row = block_on(svc.store().progression(&id)).unwrap().unwrap();
+    assert_eq!(
+        (
+            row.points,
+            row.credits,
+            row.ranked_matches,
+            row.highest_level
+        ),
+        (600, 10, 2, 2)
+    );
 }
 
 /// Ranking orders committed points with the ADR ties, shares positions, pages and is live.

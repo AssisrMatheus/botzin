@@ -305,6 +305,7 @@ describe('finish', () => {
     ]);
     expect(world.starts).toHaveLength(1);
     expect(world.starts[0]).toMatchObject({
+      bots: 1,
       channel: 2,
       expectedReports: 2,
       keys: KEYS,

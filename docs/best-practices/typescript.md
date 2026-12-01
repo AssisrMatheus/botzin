@@ -302,6 +302,23 @@ Catch infrastructure exceptions as `unknown`, narrow them, and turn them into a 
   that return errors as values. Never cast a buffer region to a shape.
 - **No `as` on network, file or database data.** Parse it.
 
+## Security, concurrency and teardown
+
+- **Fail closed at trust boundaries.** Missing configuration, failed authentication and failed security writes
+  never authorize an operation. An explicit development mode is the only protection bypass. Keep database
+  transitions conditional and atomic; an earlier read is not a lock.
+- **Bind ranked metadata.** Signatures prove input authorship, not the room's setup. Use directory-launched bot
+  count, ordered seat ids, account, level and team when checking outcomes; reject scenario overrides in ranked
+  setup. See [match validator](../specs/networking/match-validator.md).
+- **Separate retryable I/O from invalid data.** A rejected fetch or failed body read must reach the retry path,
+  not become a negative validation verdict. Parse successfully read bytes separately.
+- **Bound work and storage reads.** Cap messages and streamed bodies before decoding; limit concurrent admissions,
+  queue messages and bytes, and deadlines. Read the Durable Object keys or prefixes needed by the operation,
+  not every collection on every request. Cancel stalled work when its owner closes or is kicked.
+- **Guard cleanup steps independently.** Clear ownership once, then attempt every release in order, even if
+  another disposer throws. Preserve both the primary and cleanup errors; a scene disposer must never prevent
+  scope or store disposal. Test throwing disposers and superseded transitions.
+
 ## Project rules for this port
 
 - **Simulation code is deterministic.** It takes time, tick count and random seeds as arguments. No `Date.now()`,
@@ -340,6 +357,10 @@ Catch infrastructure exceptions as `unknown`, narrow them, and turn them into a 
 
 ## Review checklist
 
+- [ ] Fail closed; atomic state changes have stale/concurrent and error-path checks.
+- [ ] Ranked outcomes use trusted launched metadata; transport failures are retryable, invalid data is not.
+- [ ] Untrusted streams, queues and operations have bounded resource use; DO reads are scoped.
+- [ ] Teardown attempts all owned releases and reports errors without losing the primary failure.
 - [ ] New composable units are `create*` factories; classes only for `Error` subclasses and third-party bases.
 - [ ] No annotation that inference would supply; deferred assignments use a derived type.
 - [ ] A named type exists only for a cross-module contract; implementations use `satisfies`.

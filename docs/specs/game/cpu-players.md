@@ -52,7 +52,7 @@ The CPU is a pure function of the match state. These rules have no exceptions:
   (lowest client id, then lowest bot index, then lowest candidate index).
 - Tracing and profiling never change an outcome: a run with tracing on is byte-identical to one with it off.
 - The `cpu` lever override is the one input outside the match state; it exists only in a local debug match, never in
-  a rollback session (INV-LEVERS-001).
+  a rollback session (INV-LEVERS-001). Its owner is the local run's `TickBuffers`, not the thread or module.
 - The CPU acts only through `ClientInput`, reduced by the same legality rules as a person's (INV-NET-008).
 
 ## Behaviour-tree engine
@@ -180,9 +180,11 @@ The values are lever-tunable in development (`cpu` lever group) and written back
   thinking, aim and power error, hesitation, time margin), perception (wind weight and error, a range misjudgement
   fixed per target), search (power stride, pitches, refinement traces, steady rows, every own bot) and tactics (the
   goal families, the utility sharpness, every score weight). The `cpu` lever group
-  (`apps/game/src/debug/cpu-levers.ts`) reads and writes them through the debug exports `botzin_sim_cpu_tuning_len`,
-  `_ptr` and `_set`; the simulation keeps a lever override per thread, outside the match state, and refuses it for a
-  rollback session, so a networked match always reads the source values (INV-LEVERS-001). The match scene binds the
+  (`apps/game/src/debug/cpu-levers.ts`) reads and writes them through the debug exports `botzin_sim_cpu_tuning_session_len(handle)`,
+  `botzin_sim_cpu_tuning_ptr` and `botzin_sim_cpu_tuning_set`. The older length export reads the defaults;
+  a transient thread-local JSON buffer is only ABI scratch. The override belongs to that run's tick buffers,
+  outside match state; fresh runs start with defaults, and conversion to an observer clears the override. The
+  setter refuses rollback sessions, which always read the source values (INV-LEVERS-001). The match scene binds the
   group in a local match only, over its session, in development and debug builds; a networked match has no `cpu`
   group (binding it there would stop the match from starting).
 - **Three trees from shared subtrees** (`cpu/brain/trees.rs`): off turn (a gesture after a kill), after the shot, no

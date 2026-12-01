@@ -226,7 +226,7 @@ struct Run {
     /// out and puts it back.
     input_scratch: TickInputs,
     /// What the run played, as the data a rollback match exchanges, for an observer ([`crate::net::solo`]).
-    history: SoloHistory,
+    history: Option<SoloHistory>,
     /// The CPU seats' rolled loadouts as JSON ([`crate::cpu::loadout::Loadout`] list), written once at the start for
     /// the shell's warm-up stage ([`botzin_sim_cpu_loadouts_ptr`]).
     cpu_loadouts: Vec<u8>,
@@ -258,10 +258,11 @@ fn static_world(
     drawn: bool,
 ) -> Result<(StaticsWorld, Vec<f32>), u32> {
     if shapes.is_empty() {
-        let world = terrain.map_or_else(
+        let mut world = terrain.map_or_else(
             || StaticsWorld::empty(map.mission_area),
             StaticsWorld::terrain_only,
         );
+        world.preload_volumes(map);
         return Ok((world, Vec::new()));
     }
     let library = ShapeLibrary::from_blob(shapes).map_err(|error| {
@@ -360,26 +361,43 @@ const fn cpu_name(difficulty: botzin_game_schema::state::CpuDifficulty) -> &'sta
     }
 }
 
+/// Startup products depend on who will advance the match.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RunKind {
+    /// The local player keeps input history for a spectator handover.
+    Local,
+    /// The rollback session owns its checkpoints and input history.
+    Rollback,
+    /// A validation replay needs neither spectator history nor drawable replicas.
+    Replay,
+}
+
 /// Builds the match from the documents; the failure is the code to report. `shapes` is the optional blob of
 /// original DTS files ([`ShapeLibrary::from_blob`]): empty means the map's statics are not collided with.
-fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<Run, u32> {
+fn build(
+    content: &[u8],
+    terrain: &[u8],
+    setup: &[u8],
+    shapes: &[u8],
+    kind: RunKind,
+) -> Result<Run, u32> {
     let pack: ContentPack = serde_json::from_slice(content).map_err(|error| {
         warn("content is not a ContentPack", &error.to_string());
         CONTENT_JSON
     })?;
 
-    build_from_pack(pack, terrain, setup, shapes, true)
+    build_from_pack(pack, terrain, setup, shapes, kind)
 }
 
 /// [`build`] from a content pack already parsed (T-530: the validator decodes it from a binary image of the pack):
-/// checks it and builds the match. Without `drawn` the shapes every client's replicators create are left out: only
+/// checks it and builds the match. For a replay the shapes every client's replicators create are left out: only
 /// the shell draws them ([`Session::replicas`]), the simulation never reads them.
 fn build_from_pack(
     pack: ContentPack,
     terrain: &[u8],
     setup: &[u8],
     shapes: &[u8],
-    drawn: bool,
+    kind: RunKind,
 ) -> Result<Run, u32> {
     if let Err(errors) = validate_content(&pack) {
         warn(
@@ -392,12 +410,19 @@ fn build_from_pack(
         warn("setup is not a Setup", &error.to_string());
         SETUP_JSON
     })?;
+    if kind == RunKind::Rollback
+        && document.session_type == SessionType::Normal
+        && document.scenario.is_some()
+    {
+        return Err(SETUP_RULE);
+    }
     let map = pack.maps.get(&document.map_id).ok_or_else(|| {
         warn("unknown map", &document.map_id);
         SETUP_RULE
     })?;
     let terrain_world = build_terrain(terrain, map)?;
-    let (world, replicas) = static_world(terrain_world, map, shapes, drawn)?;
+    let (mut world, replicas) = static_world(terrain_world, map, shapes, kind != RunKind::Replay)?;
+    world.preload_armors(&pack);
     let config = MatchConfig {
         map_id: document.map_id,
         settings: document.settings,
@@ -428,7 +453,9 @@ fn build_from_pack(
         warn("match did not start", &error.to_string());
         SETUP_RULE
     })?;
-    let initial_state = state.clone();
+    let history = (kind == RunKind::Local).then(|| SoloHistory::new(&state));
+    let cpu_loadouts =
+        serde_json::to_vec(&crate::cpu::loadout::of_state(&state)).unwrap_or_default();
     let mut run = Run {
         index: ContentIndex::from_pack(&pack),
         prev: state.clone(),
@@ -465,9 +492,8 @@ fn build_from_pack(
             tick: 0,
             inputs: Vec::with_capacity(crate::input_block::MAX_CLIENTS),
         },
-        history: SoloHistory::new(&initial_state),
-        cpu_loadouts: serde_json::to_vec(&crate::cpu::loadout::of_state(&initial_state))
-            .unwrap_or_default(),
+        history,
+        cpu_loadouts,
     };
 
     for event in events {
@@ -777,8 +803,9 @@ impl Run {
             Ok(()) => {
                 let commands = std::mem::take(&mut self.debug_pending);
 
-                self.history
-                    .record(self.next.tick, &inputs.inputs, &commands);
+                if let Some(history) = &mut self.history {
+                    history.record(self.next.tick, &inputs.inputs, &commands);
+                }
                 if !commands.is_empty() {
                     // T-183: debug commands run after the tick, on the state it made, and their events follow the tick's.
                     self.queue_tick_events();
@@ -1021,7 +1048,7 @@ impl Session {
     /// ([`ShapeLibrary::from_blob`]); an empty blob leaves the statics out of the world.
     #[must_use]
     pub fn create_with_shapes(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Self {
-        Self::from_run(build(content, terrain, setup, shapes))
+        Self::from_run(build(content, terrain, setup, shapes, RunKind::Local))
     }
 
     /// The session a re-simulation runs (T-530): [`Session::create_with_shapes`]'s checks and match from a content pack
@@ -1034,7 +1061,13 @@ impl Session {
         setup: &[u8],
         shapes: &[u8],
     ) -> Self {
-        Self::from_run(build_from_pack(content, terrain, setup, shapes, false))
+        Self::from_run(build_from_pack(
+            content,
+            terrain,
+            setup,
+            shapes,
+            RunKind::Replay,
+        ))
     }
 
     /// Wraps a startup result in the handle returned across the ABI.
@@ -1064,19 +1097,22 @@ impl Session {
         shapes: &[u8],
         local: u8,
     ) -> Self {
-        Self::from_run(build(content, terrain, setup, shapes).and_then(|mut run| {
-            let create = if run.session_type == SessionType::Sandbox {
-                NetSession::new_sandbox
-            } else {
-                NetSession::new
-            };
-            let net = create(&run.state, local, run.content.ruleset.tick_ms).map_err(|error| {
-                warn("rollback session refused", &error.to_string());
-                NET_SETUP
-            })?;
-            run.net = Some(Box::new(net));
-            Ok(run)
-        }))
+        Self::from_run(
+            build(content, terrain, setup, shapes, RunKind::Rollback).and_then(|mut run| {
+                let create = if run.session_type == SessionType::Sandbox {
+                    NetSession::new_sandbox
+                } else {
+                    NetSession::new
+                };
+                let net =
+                    create(&run.state, local, run.content.ruleset.tick_ms).map_err(|error| {
+                        warn("rollback session refused", &error.to_string());
+                        NET_SETUP
+                    })?;
+                run.net = Some(Box::new(net));
+                Ok(run)
+            }),
+        )
     }
 
     /// One rollback step with the local input (see [`botzin_net_step`]); 0, 10 (stalled) or an error code.
@@ -1281,7 +1317,7 @@ impl Session {
             Some(_) => return Err(WRONG_KIND),
             None => {}
         }
-        if run.state.tick != run.history.base_tick() {
+        if Some(run.state.tick) != run.history.as_ref().map(SoloHistory::base_tick) {
             return Err(NET_SETUP);
         }
         let observer = NetSession::new_observer(
@@ -1294,6 +1330,8 @@ impl Session {
             NET_SETUP
         })?;
 
+        run.tick_buffers.cpu_tuning = None;
+        run.history = None;
         run.net = Some(Box::new(observer));
         Ok(())
     }
@@ -1394,10 +1432,10 @@ impl Session {
         if run.net.is_some() {
             return self.net_checkpoint();
         }
-        match run
-            .history
-            .resume(&run.state, run.session_type == SessionType::Sandbox)
-        {
+        let Some(history) = &run.history else {
+            return WRONG_KIND;
+        };
+        match history.resume(&run.state, run.session_type == SessionType::Sandbox) {
             Ok(bytes) => {
                 run.outgoing = bytes;
                 0
@@ -1423,10 +1461,10 @@ impl Session {
             return WRONG_KIND;
         }
         run.outgoing.clear();
-        match run
-            .history
-            .frames(seat, since, run.session_type == SessionType::Sandbox)
-        {
+        let Some(history) = &run.history else {
+            return WRONG_KIND;
+        };
+        match history.frames(seat, since, run.session_type == SessionType::Sandbox) {
             Ok(bytes) => {
                 run.outgoing = bytes.unwrap_or_default();
                 0
@@ -3401,7 +3439,7 @@ pub unsafe extern "C" fn botzin_sim_cpu_loadouts_ptr(handle: *mut c_void) -> *co
     unsafe { session(handle) }.map_or(core::ptr::null(), |found| found.cpu_loadouts().as_ptr())
 }
 
-/// Writes the CPU tuning tables in force (the `cpu` lever group, `crate::cpu::tuning::Tables`: UTF-8 JSON
+/// Writes the default CPU tuning tables (the `cpu` lever group, `crate::cpu::tuning::Tables`: UTF-8 JSON
 /// `{ "novice": {...}, "advanced": {...}, "pro": {...} }`) into this thread's buffer and returns its byte length;
 /// [`botzin_sim_cpu_tuning_ptr`] addresses it until the next call. Read by the shell's debug lever group only
 /// (INV-LEVERS-001); a production build never calls it.
@@ -3412,7 +3450,25 @@ pub unsafe extern "C" fn botzin_sim_cpu_loadouts_ptr(handle: *mut c_void) -> *co
 )]
 #[unsafe(no_mangle)]
 pub extern "C" fn botzin_sim_cpu_tuning_len() -> u32 {
-    u32::try_from(crate::cpu::tuning::write_json()).unwrap_or(0)
+    u32::try_from(crate::cpu::tuning::write_json(
+        &crate::cpu::tuning::DEFAULTS,
+    ))
+    .unwrap_or(0)
+}
+
+/// Writes the tuning tables of this session into the ABI's transient JSON buffer.
+///
+/// # Safety
+/// The handle must be null or a live simulation session.
+#[expect(unsafe_code, reason = "stable C ABI for the session handle")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_cpu_tuning_session_len(handle: *mut c_void) -> u32 {
+    // SAFETY: the caller supplies a live handle or null.
+    let tables = unsafe { session(handle) }
+        .and_then(|s| s.run.as_ref())
+        .and_then(|run| run.tick_buffers.cpu_tuning.as_deref())
+        .unwrap_or(&crate::cpu::tuning::DEFAULTS);
+    u32::try_from(crate::cpu::tuning::write_json(tables)).unwrap_or(0)
 }
 
 /// The address of the buffer [`botzin_sim_cpu_tuning_len`] wrote.
@@ -3446,7 +3502,7 @@ pub unsafe extern "C" fn botzin_sim_cpu_tuning_set(
     len: usize,
 ) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    let Some(run) = unsafe { session(handle) }.and_then(|active| active.run.as_ref()) else {
+    let Some(run) = unsafe { session(handle) }.and_then(|active| active.run.as_mut()) else {
         return NO_SESSION;
     };
     if run.net.is_some() {
@@ -3456,11 +3512,14 @@ pub unsafe extern "C" fn botzin_sim_cpu_tuning_set(
     let bytes = unsafe { input(ptr, len) };
 
     if bytes.is_empty() {
-        crate::cpu::tuning::set_override(None);
+        run.tick_buffers.cpu_tuning = None;
         return 0;
     }
-    match crate::cpu::tuning::set_from_json(bytes) {
-        Ok(()) => 0,
+    match crate::cpu::tuning::parse(bytes) {
+        Ok(tables) => {
+            run.tick_buffers.cpu_tuning = Some(Box::new(tables));
+            0
+        }
         Err(crate::cpu::tuning::Refusal::Malformed) => CONTENT_JSON,
         Err(crate::cpu::tuning::Refusal::OutOfRange(_)) => CONTENT_INVALID,
     }

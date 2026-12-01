@@ -3,12 +3,14 @@
 // deleting or reordering a line of the module fails a test here.
 // spec: docs/specs/game/scenes/match.md#the-scene
 import { describe, expect, test } from 'bun:test';
+import { Object3D } from 'three/webgpu';
 
 import type { FrameInfo } from '../../engine/loop.ts';
 import type { FrameDeps, MatchCells } from './frame.ts';
 
 import { FRAME_DELTA_S, FRAME_ELAPSED_S } from '../../engine/loop.ts';
 import { animationSeconds } from '../../render-kit/world/water-clock.ts';
+import { createControlEye } from './control-eye.ts';
 import { createMatchFrame } from './frame.ts';
 import { MAX_FRAME_MS } from './sim/sim-loop.ts';
 
@@ -366,4 +368,22 @@ describe('frame', () => {
     );
     expect(calls.at(-1)).toBe('profile.renderEnd');
   });
+});
+
+test('the cached control eye tracks animation, visual replacement and the followed bot', () => {
+  const resolve = createControlEye();
+  const holder = new Object3D();
+  const eye = new Object3D();
+  eye.name = 'Eye';
+  holder.add(eye);
+  expect(resolve(holder)).toBe(eye);
+  holder.position.x = 5;
+  eye.position.x = 2;
+  expect(resolve(holder).matrixWorld.elements[12]).toBe(7);
+  const other = new Object3D();
+  expect(resolve(other)).toBe(other);
+  holder.remove(eye);
+  expect(resolve(holder)).toBe(holder);
+  holder.add(eye);
+  expect(resolve(holder)).toBe(eye);
 });

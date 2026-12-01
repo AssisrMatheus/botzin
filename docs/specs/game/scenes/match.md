@@ -125,6 +125,10 @@ block (for example `world_2`) carries an empty terrain document. Its world build
 a height field, terrain mesh, or terrain lightmap. Each route is fetched once. A missing or wrong-typed part is a
 `SimFileError` naming its part and problem, and a terrain module error is returned as reported.
 
+`loadSimWasm` caches the latest compiled `WebAssembly.Module` promise by the digest of the exact supplied bytes.
+Concurrent same-build loads and rematches reuse compilation; each load instantiates separate memory and exports.
+Changed bytes compile anew, and a rejected compilation is evicted for retry.
+
 `createMatchWorld` (`scenes/match/world.ts`) builds, in this order, the texture selections, the render stack, the
 projected shadows, the map world, the bot model, the replicated shapes, the scenery, the precipitation (one `Precipitation`
 per rule whose drop texture loads), the mission wall, the scene objects and the foliage (only where the map has a
@@ -223,7 +227,9 @@ scene): `resolve` reads no URL. In order:
    from the `planTransport` capability (the build's configuration, the relay the params name and whether the page
    joins or hosts); a bad configuration fails here, before anything connects. A local match plans none.
 4. **Scenario.** A named scenario is fetched through the engine's `fetchText` under the transition's signal and
-   parsed ([scenarios](../../../architecture/scenarios.md)); a refusal is the error.
+   parsed ([scenarios](../../../architecture/scenarios.md)); a refusal is the error. The Rust simulation refuses a
+   scenario override in a normal rollback session at creation; the ranked validator independently refuses it in
+   replay setup. Local development scenarios remain available.
 5. **Setup.** The setup document the sim starts from is built from the params alone (`sim/match-setup.ts`
    `hotSeatSetup`); no module remembers a choice between two matches.
 
@@ -437,6 +443,10 @@ debug focus, and the FOV and aspect. It reads entities through the driver's `hol
 `applyShake` and follows the engine's viewport through the scene context. `rig.update(info)` reads the frame delta from
 the loop's cell and eases the third-person fraction; the body calls it where `rig.advance(delta / 1000)` was, so no double
 is passed boxed. The match reads no window size: the body sets the render-scale cap on the context's viewport (`engine/viewport.ts`) when it is created, through `scenes/match/render-scale-cap.ts`, whose one restore sits on the scope's disposer; `activate` applies the size at that cap and takes it from the viewport.
+
+The camera and the frame's mission-wall eye read share the `createControlEye` helper: cache the eye node (or holder
+fallback) until the holder or its first visual child changes, then refresh only the node's ancestor path and its own
+world matrix before reading. No whole-subtree forced matrix update on these per-frame paths.
 
 When a followed projectile disappears near the end of a turn, a bot still in its death animation takes the camera
 before item focus. The orbit stays at the last death position after destruction until an item takes focus or the next
@@ -664,6 +674,7 @@ a touchpad's pan and the pad's right stick and D-pad all pass through `mouseAmou
 - `apps/game/src/scenes/match/shape-loaders.ts` the driver's item and weapon template loaders over the GPU content cache (T-390)
 - `apps/game/src/shell/hud/gui-font-metrics.ts` the GUI font's pure metrics and layout, shared by the canvas overlays and the DOM HUD (split from `renderer/gui-font.ts` by T-388)
 - `apps/game/src/scenes/match/scene.ts` the match's composition (`composeMatch`, `matchModules`) and `footprint-textures.ts` its footprint textures (T-393)
+- `apps/game/src/scenes/match/control-eye.ts` caches and refreshes the camera and mission-wall control eye.
 - `apps/game/src/scenes/match/frame.ts` the match's frame and draw; `tick-fanout.ts` its tick fan-out (T-393)
 - `apps/game/src/scenes/match/activation.ts` the activation and viewport sync; `teardown.ts` the two teardowns (T-393)
 - `apps/game/src/scenes/match/warm-up.ts` the match's warm-up frames (T-393)

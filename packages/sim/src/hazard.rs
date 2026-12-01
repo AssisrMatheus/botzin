@@ -136,8 +136,11 @@ pub fn physical_zone_box(zone: &PhysicalZone) -> WorldBox {
 /// Whether a point lies inside (or on the boundary of) an axis-aligned `PhysicalZone`.
 #[must_use]
 pub fn point_in_physical_zone(zone: &PhysicalZone, point: Vec3) -> bool {
-    let bounds = physical_zone_box(zone);
+    point_in_box(&physical_zone_box(zone), point)
+}
 
+/// Inclusive containment in a preloaded zone.
+fn point_in_box(bounds: &WorldBox, point: Vec3) -> bool {
     (0..3).all(|axis| {
         let value = at(point, axis);
 
@@ -149,13 +152,24 @@ pub fn point_in_physical_zone(zone: &PhysicalZone, point: Vec3) -> bool {
 /// (`ShapeBase::physicalZoneFind`, `bin:0x4c2c83..0x4c2c8f`; `GuiTrajectoryHud`, `bin:0x4e70b0`).
 #[must_use]
 pub fn physical_zone_gravity_mod(map: &MapDef, point: Vec3) -> f32 {
+    gravity_in_zones(map, &[], point)
+}
+
+/// Accumulates gravity from the mission's preloaded bounds in mission order.
+pub(crate) fn gravity_in_zones(map: &MapDef, boxes: &[WorldBox], point: Vec3) -> f32 {
     if map.physical_zones.is_empty() {
         return 1.0;
     }
     let mut gravity_mod = 1.0_f32;
 
-    for zone in &map.physical_zones {
-        if point_in_physical_zone(zone, point) {
+    for (index, zone) in map.physical_zones.iter().enumerate() {
+        if point_in_box(
+            &boxes
+                .get(index)
+                .copied()
+                .unwrap_or_else(|| physical_zone_box(zone)),
+            point,
+        ) {
             gravity_mod =
                 crate::collide::store(f64::from(zone.gravity_mod) * f64::from(gravity_mod));
         }
@@ -189,9 +203,28 @@ pub fn box_in_volume(player: &WorldBox, volume: &WorldBox) -> bool {
 /// in its own order; with one volume the order is moot (`HYPOTHESIS` for more).
 #[must_use]
 pub fn killing_volume<'a>(map: &'a MapDef, player: &WorldBox) -> Option<&'a KillVolume> {
+    killing_volume_cached(map, &[], player)
+}
+
+/// Finds the first touching trigger using mission-order cached bounds.
+pub(crate) fn killing_volume_cached<'a>(
+    map: &'a MapDef,
+    boxes: &[WorldBox],
+    player: &WorldBox,
+) -> Option<&'a KillVolume> {
     map.kill_volumes
         .iter()
-        .find(|volume| box_in_volume(player, &kill_volume_box(volume)))
+        .enumerate()
+        .find_map(|(index, volume)| {
+            box_in_volume(
+                player,
+                &boxes
+                    .get(index)
+                    .copied()
+                    .unwrap_or_else(|| kill_volume_box(volume)),
+            )
+            .then_some(volume)
+        })
 }
 
 /// `mSurfaceZ = P.z + mObjScale.z` (stock `waterBlock.cc:123`): the water surface, `f32` sum.
@@ -350,11 +383,28 @@ pub fn update_container<'a>(
     armor: &ArmorDef,
     shape: &WorldBox,
 ) -> (Container, Option<&'a str>) {
+    container_cached(map, masks, armor, shape, &[])
+}
+
+/// Updates the shape container using the world's physical-zone bounds.
+pub(crate) fn container_cached<'a>(
+    map: &'a MapDef,
+    masks: &[FluidMask],
+    armor: &ArmorDef,
+    shape: &WorldBox,
+    boxes: &[WorldBox],
+) -> (Container, Option<&'a str>) {
     let mut gravity_mod = 1.0_f32;
     let mut applied_force = [0.0_f32; 3];
 
-    for zone in &map.physical_zones {
-        if box_in_volume(shape, &physical_zone_box(zone)) {
+    for (index, zone) in map.physical_zones.iter().enumerate() {
+        if box_in_volume(
+            shape,
+            &boxes
+                .get(index)
+                .copied()
+                .unwrap_or_else(|| physical_zone_box(zone)),
+        ) {
             gravity_mod =
                 crate::collide::store(f64::from(zone.gravity_mod) * f64::from(gravity_mod));
             for (sum, force) in applied_force.iter_mut().zip(zone.applied_force) {

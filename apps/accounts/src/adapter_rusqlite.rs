@@ -174,18 +174,19 @@ impl SqlExecutor for RusqliteExecutor {
     fn execute_batch<'a>(
         &'a self,
         statements: &'a [(String, Vec<Value>)],
-    ) -> BoxFuture<'a, Result<(), StoreError>> {
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
         Box::pin(async move {
             let mut conn = self.conn.borrow_mut();
             let tx = conn.transaction().map_err(|e| map_sqlite_err(&e))?;
+            let mut changed = 0;
             for (sql, values) in statements {
                 let params: Vec<RusqliteValue> = values.iter().map(to_rusqlite_value).collect();
-                let _ = tx
+                changed = tx
                     .execute(sql, params_from_iter(params))
                     .map_err(|e| map_sqlite_err(&e))?;
             }
             tx.commit().map_err(|e| map_sqlite_err(&e))?;
-            Ok(())
+            Ok(u64::try_from(changed).unwrap_or(0))
         })
     }
 }

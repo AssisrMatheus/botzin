@@ -14,7 +14,7 @@ use super::roles::{Role, classify};
 use super::search;
 use super::tests::{Match, Seat, care_package};
 use super::tournament::game_with;
-use super::tuning::{DEFAULTS, Tuning, goal_index, set_override, tuning};
+use super::tuning::{DEFAULTS, Tuning, goal_index, tuning};
 use crate::trajectory::{ShotPrediction, ShotQuery, predict_shot};
 
 /// The ground's height the bots stand on.
@@ -104,6 +104,11 @@ fn wound(state: &mut MatchState, id: u32, damage: f32) {
 
 /// One decision of the CPU's tree, stored in its memory; the draft.
 fn decide(game: &mut Match) -> Draft {
+    decide_with(game, tuning(game.state.cpus[0].difficulty))
+}
+
+/// Runs a decision with this seat's chosen local table.
+fn decide_with(game: &mut Match, table: Tuning) -> Draft {
     let cpu = game.state.cpus[0];
     let tree = brain::tree(cpu.difficulty);
     let mut decision = Brain::new(Blackboard::new(
@@ -113,6 +118,7 @@ fn decide(game: &mut Match) -> Draft {
         cpu,
         game.state.tick,
     ));
+    decision.board.tuning = table;
     let _ = tick_tree(tree, &mut decision, &mut NoTrace);
     let draft = decision.draft;
     let mut seat = cpu;
@@ -134,6 +140,7 @@ fn search_now(game: &mut Match) -> CpuState {
         CpuSearchPhase::Table | CpuSearchPhase::Goals
     ) {
         let _ = search::step(
+            &tuning(cpu.difficulty),
             &game.content,
             &game.state,
             &game.world,
@@ -242,7 +249,7 @@ fn the_reach_table_matches_predict_shot() {
         2 * 3 * 20,
         "two charged weapons, three pitches, 20 traced powers"
     );
-    let wind = search::estimated_wind(&game.state, &cpu);
+    let wind = search::estimated_wind(&tuning(cpu.difficulty), &game.state, &cpu);
     let mut prediction = ShotPrediction::default();
 
     for (weapon, key) in [(0, "SingleCannon"), (1, "TeleportGun")] {
@@ -318,14 +325,26 @@ fn perception_differs_by_difficulty() {
     };
 
     assert_eq!(
-        search::estimated_wind(&game.state, &seat(CpuDifficulty::Novice)),
+        search::estimated_wind(
+            &tuning(CpuDifficulty::Novice),
+            &game.state,
+            &seat(CpuDifficulty::Novice)
+        ),
         [0.0; 3]
     );
     assert_eq!(
-        search::estimated_wind(&game.state, &seat(CpuDifficulty::Pro)),
+        search::estimated_wind(
+            &tuning(CpuDifficulty::Pro),
+            &game.state,
+            &seat(CpuDifficulty::Pro)
+        ),
         exact
     );
-    let advanced = search::estimated_wind(&game.state, &seat(CpuDifficulty::Advanced));
+    let advanced = search::estimated_wind(
+        &tuning(CpuDifficulty::Advanced),
+        &game.state,
+        &seat(CpuDifficulty::Advanced),
+    );
     let speed = |v: [f32; 3]| crate::dmath::hypotf(v[0], v[1]);
 
     assert!(
@@ -337,15 +356,30 @@ fn perception_differs_by_difficulty() {
     );
     assert!((speed(advanced) - speed(exact)).abs() <= speed(exact) * 0.3 + 1e-4);
     assert_eq!(
-        search::range_error(&game.state, &seat(CpuDifficulty::Pro), enemy),
+        search::range_error(
+            &tuning(CpuDifficulty::Pro),
+            &game.state,
+            &seat(CpuDifficulty::Pro),
+            enemy
+        ),
         0.0
     );
-    let guess = search::range_error(&game.state, &seat(CpuDifficulty::Novice), enemy);
+    let guess = search::range_error(
+        &tuning(CpuDifficulty::Novice),
+        &game.state,
+        &seat(CpuDifficulty::Novice),
+        enemy,
+    );
 
     assert!(guess != 0.0 && guess.abs() <= 0.15, "{guess}");
     assert_eq!(
         guess,
-        search::range_error(&game.state, &seat(CpuDifficulty::Novice), enemy),
+        search::range_error(
+            &tuning(CpuDifficulty::Novice),
+            &game.state,
+            &seat(CpuDifficulty::Novice),
+            enemy
+        ),
         "fixed per target"
     );
     assert_eq!(search::resolution(CpuDifficulty::Novice), (2, 2), "coarse");
@@ -463,6 +497,7 @@ fn bracketing_corrects_the_next_shot() {
 
     // 10 units long (east), 4 to the left (north) of a shot heading east.
     super::bracket(
+        &tuning(cpu.difficulty),
         &game.state,
         &mut cpu,
         &watch,
@@ -474,6 +509,7 @@ fn bracketing_corrects_the_next_shot() {
     assert!((adjust.along + 10.0 * gain).abs() < 1e-3, "{adjust:?}");
     assert!((adjust.lateral + 4.0 * gain).abs() < 1e-3, "{adjust:?}");
     super::bracket(
+        &tuning(cpu.difficulty),
         &game.state,
         &mut cpu,
         &watch,
@@ -495,7 +531,13 @@ fn bracketing_corrects_the_next_shot() {
         ..watch
     };
 
-    super::bracket(&game.state, &mut cpu, &other, target);
+    super::bracket(
+        &tuning(cpu.difficulty),
+        &game.state,
+        &mut cpu,
+        &other,
+        target,
+    );
     assert_eq!(
         cpu.tactics.adjust.unwrap().shots,
         1,
@@ -1078,10 +1120,7 @@ fn a_kill_brings_a_gesture() {
     let mut sure = DEFAULTS;
 
     sure[0].gesture_per_mille = 1000;
-    set_override(Some(sure));
-    let draft = decide(&mut game);
-
-    set_override(None);
+    let draft = decide_with(&mut game, sure[0]);
     assert!(
         matches!(draft.plan, CpuPlan::Gesture { number } if (1..=10).contains(&number)),
         "{draft:?}"
@@ -1091,44 +1130,25 @@ fn a_kill_brings_a_gesture() {
     let mut never = DEFAULTS;
 
     never[0].gesture_per_mille = 0;
-    set_override(Some(never));
-    let draft = decide(&mut game);
-
-    set_override(None);
+    let draft = decide_with(&mut game, never[0]);
     assert!(matches!(draft.plan, CpuPlan::Wait { .. }), "{draft:?}");
 }
 
 #[test]
-/// Spec "Difficulties": the `cpu` lever group's tables round-trip through JSON, an out-of-range value is refused, the
-/// override is this thread's only, and the shell's group defaults are the Advanced table.
+/// Spec "Difficulties": the CPU tables round-trip through JSON, reject out-of-range values and match the shell defaults.
 fn the_lever_tables_round_trip() {
-    let length = super::tuning::write_json();
+    let length = super::tuning::write_json(&DEFAULTS);
 
     assert!(length > 0);
-    let json = super::tuning::Tables::current();
+    let json = super::tuning::Tables::from_values(DEFAULTS);
     let text = serde_json::to_string(&json).unwrap();
 
-    assert!(super::tuning::set_from_json(text.as_bytes()).is_ok());
-    assert_eq!(super::tuning::tables(), DEFAULTS);
+    assert_eq!(super::tuning::parse(text.as_bytes()).unwrap(), DEFAULTS);
     let mut bad = serde_json::to_value(&json).unwrap();
 
     bad["pro"]["aimError"] = serde_json::json!(-1.0);
-    assert!(super::tuning::set_from_json(bad.to_string().as_bytes()).is_err());
-    assert!(super::tuning::set_from_json(b"{}").is_err());
-    let mut tuned = json.into_array();
-
-    tuned[2].aim_error = 0.01;
-    set_override(Some(tuned));
-    assert_eq!(tuning(CpuDifficulty::Pro).aim_error, 0.01);
-    let other = std::thread::spawn(|| tuning(CpuDifficulty::Pro).aim_error)
-        .join()
-        .unwrap();
-
-    set_override(None);
-    assert_eq!(
-        other, DEFAULTS[2].aim_error,
-        "another thread keeps the defaults"
-    );
+    assert!(super::tuning::parse(bad.to_string().as_bytes()).is_err());
+    assert!(super::tuning::parse(b"{}").is_err());
     let shell = include_str!("../../../../apps/game/src/debug/cpu-levers.ts");
     let advanced = DEFAULTS[1];
 

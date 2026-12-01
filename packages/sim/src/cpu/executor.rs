@@ -59,13 +59,13 @@ pub(crate) fn turn_step(error: f32, tuning: &Tuning) -> f32 {
 /// The input of seat `cpu` for `tick`, advancing its plan. Runs the shot search on think ticks.
 // spec: docs/specs/game/cpu-players.md#decision-and-execution
 pub(crate) fn execute(
+    tuning: &Tuning,
     content: &ContentPack,
     state: &MatchState,
     world: &dyn WorldQuery,
     cpu: &mut CpuState,
     tick: u32,
 ) -> ClientInput {
-    let tuning = tuning(cpu.difficulty);
     let mut input = neutral(cpu.client_id);
     let controlled =
         crate::players::controlled_bot(state, cpu.client_id).and_then(|id| bot(state, id));
@@ -78,8 +78,15 @@ pub(crate) fn execute(
             }
         }
         CpuPlan::Think { until_tick } => {
-            let _traced =
-                super::search::step(content, state, world, cpu, tick, tuning.traces_per_tick);
+            let _traced = super::search::step(
+                tuning,
+                content,
+                state,
+                world,
+                cpu,
+                tick,
+                tuning.traces_per_tick,
+            );
             let searching = matches!(
                 cpu.search.phase,
                 CpuSearchPhase::Table | CpuSearchPhase::Goals
@@ -103,7 +110,7 @@ pub(crate) fn execute(
                 let error = wrap(crate::dmath::atan2f(-dx, dy) - own.yaw);
 
                 // The stored heading turns by minus the `Move` yaw (`player_physics::look`).
-                input.yaw = -turn_step(error, &tuning);
+                input.yaw = -turn_step(error, tuning);
                 input.axes[1] = if error.abs() < 0.5 { 1.0 } else { 0.0 };
             }
         }
@@ -124,12 +131,10 @@ pub(crate) fn execute(
                 cpu.plan = CpuPlan::Idle;
                 return input;
             };
-            let yaw_step = turn_step(wrap(yaw - own.yaw), &tuning);
-            let pitch_step = turn_step(pitch - own.pitch, &tuning);
 
             // Both stored angles turn by minus the `Move` deltas (`player_physics::look`).
-            input.yaw = -yaw_step;
-            input.pitch = -pitch_step;
+            input.yaw = -turn_step(wrap(yaw - own.yaw), tuning);
+            input.pitch = -turn_step(pitch - own.pitch, tuning);
             // The movement decodes the deltas once more (`player_move::move_of`); when that leaves nothing to turn,
             // the bot is as close as the lattice allows.
             if angle(input.yaw) == 0.0 && angle(input.pitch) == 0.0 {

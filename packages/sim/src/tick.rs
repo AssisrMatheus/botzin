@@ -438,6 +438,8 @@ pub struct TickBuffers {
     collision: CollisionScratch,
     /// The tick's inputs with the CPU seats' own ([`crate::cpu::merge_inputs`]).
     cpu_inputs: TickInputs,
+    /// Local CPU lever tables, owned by this run only.
+    pub(crate) cpu_tuning: Option<Box<[crate::cpu::tuning::Tuning; 3]>>,
 }
 
 /// Room for one input per client of the largest room, so merging the CPU seats' inputs allocates nothing.
@@ -469,6 +471,7 @@ impl TickBuffers {
             blocked: Vec::with_capacity(spawn_count),
             explosion: ExplosionScratch::new(capacity),
             collision: CollisionScratch::new(capacity),
+            cpu_tuning: None,
             cpu_inputs: TickInputs {
                 tick: 0,
                 inputs: Vec::with_capacity(MERGED_INPUTS),
@@ -584,6 +587,7 @@ pub fn tick_with(
         explosion,
         collision,
         cpu_inputs,
+        cpu_tuning,
     } = buffers;
     let next = state.tick.checked_add(1).ok_or(SimError::TimeOverflow)?;
 
@@ -598,7 +602,17 @@ pub fn tick_with(
     let inputs: &TickInputs = if state.cpus.is_empty() {
         inputs
     } else {
-        crate::cpu::merge_inputs(content, state, world, inputs, next, cpu_inputs);
+        crate::cpu::merge_inputs(
+            cpu_tuning
+                .as_deref()
+                .unwrap_or(&crate::cpu::tuning::DEFAULTS),
+            content,
+            state,
+            world,
+            inputs,
+            next,
+            cpu_inputs,
+        );
         cpu_inputs
     };
     let now = next

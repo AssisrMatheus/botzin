@@ -253,6 +253,7 @@ fn the_per_tick_budget_holds_and_the_cost_is_reported() {
 
             if matches!(cpu.plan, botzin_game_schema::state::CpuPlan::Think { .. }) {
                 let traced = super::search::step(
+                    &table,
                     &game.content,
                     &game.state,
                     &game.world,
@@ -287,6 +288,7 @@ fn the_per_tick_budget_holds_and_the_cost_is_reported() {
         let started = Instant::now();
 
         super::merge_inputs(
+            &super::tuning::DEFAULTS,
             &game.content,
             &mut probe,
             &game.world,

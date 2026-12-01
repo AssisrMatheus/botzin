@@ -114,6 +114,7 @@ loadScene(name, input)
   its transition is still the current one and that its signal is not aborted; a superseded transition disposes its
   scope and any half-created scene and stops with an `AbortError`.
 - **An abort is not a failure.** A superseded or disposed transition publishes no `scene:error` and changes no status.
+  If its cleanup throws, the transition still aborts its state but returns `failed` with the cleanup error.
 - **The new scene activates before the old one is disposed**, so there is never a frame without a scene to draw. The
   previous scene keeps drawing until then.
 - **Exclusive scenes trade that for memory.** For two heavy scenes, keeping both alive for the length of a load can
@@ -126,6 +127,12 @@ loadScene(name, input)
   scope, sets the bus status to `error`, and publishes `scene:error` with the cause, only if the transition is still
   the current one. The failed scope's bus is gone by then, so `scene:error` goes to the previous scene's bus, which,
   if still alive, keeps running.
+- **Teardown is guarded.** A failed scene disposer cannot prevent its scope from being disposed, whether the scene
+  is active, partially created, superseded or exclusive. Active teardown clears the active reference first, then
+  detaches the frame, disposes the scene and disposes its scope. A partial scene is released once; cleanup
+  aggregates errors without replacing the original transition failure. Manager disposal also attempts store
+  disposal if active teardown fails. After activation, previous-scene cleanup errors go to `reportError`, not to
+  the live scene's failure path.
 - **Only meaningful UI state crosses to the UI**: the bus gets `status`, the scene name, its `Versions` and the loading
   progress of the blocking lane.
 

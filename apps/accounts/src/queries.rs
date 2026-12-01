@@ -1,7 +1,6 @@
 //! Typed SQL queries built once with `sea-query` (`INV-DATA-002`, `ADR 0060`, `T-509`).
 //!
-//! Every SQL statement executed by both the native `rusqlite` adapter and the Cloudflare D1 adapter
-//! is constructed here using [`SqliteQueryBuilder`].
+//! The native `rusqlite` adapter and Cloudflare D1 share these parameterized SQLite writes.
 //! spec: docs/specs/networking/accounts.md
 
 pub mod ledger;
@@ -377,26 +376,30 @@ pub fn delete_expired_unverified_account(username_canonical: &str, now: i64) -> 
 // spec: docs/specs/networking/accounts.md#password-reset
 #[must_use]
 pub fn update_account_password(
-    account_id: &str,
+    reset: &crate::store::PasswordResetRow,
     password_salt: &[u8],
     password_hash: &[u8],
     kdf_version: i64,
+    now: i64,
 ) -> BuiltQuery {
     Query::update()
         .table(Accounts::Table)
         .value(Accounts::PasswordSalt, password_salt.to_vec())
         .value(Accounts::PasswordHash, password_hash.to_vec())
         .value(Accounts::KdfVersion, kdf_version)
-        .and_where(Expr::col(Accounts::Id).eq(account_id))
+        .value(Accounts::EmailVerifiedAt, Expr::cust_with_values("COALESCE(email_verified_at, ?)", [now]))
+        .and_where(Expr::col(Accounts::Id).eq(reset.account_id.as_str()))
+        .and_where(Expr::cust_with_values("EXISTS (SELECT 1 FROM password_resets WHERE account_id = accounts.id AND token_hash = ? AND expires_at > ?)", [sea_query::Value::from(reset.token_hash.to_vec()), now.into()]))
         .build(SqliteQueryBuilder)
 }
 
-/// Builds `UPDATE accounts SET profile_revision = ? WHERE id = ?`.
+/// Advances the profile revision only if it still matches the patch snapshot.
 #[must_use]
 pub fn update_account_revision(account_id: &str, revision: i64) -> BuiltQuery {
     Query::update()
         .table(Accounts::Table)
         .value(Accounts::ProfileRevision, revision)
+        .and_where(Expr::col(Accounts::ProfileRevision).eq(revision.saturating_sub(1)))
         .and_where(Expr::col(Accounts::Id).eq(account_id))
         .build(SqliteQueryBuilder)
 }
@@ -514,13 +517,33 @@ pub fn upsert_profile_field(
         .build(SqliteQueryBuilder)
 }
 
+/// Upserts one field from the account row only while the patch still owns the expected revision.
+#[must_use]
+pub fn patch_field(id: &str, name: &str, value: &str, now: i64, revision: i64) -> BuiltQuery {
+    ("INSERT INTO profile_fields (account_id, field_name, field_value, updated_at)
+      SELECT id, ?, ?, ? FROM accounts WHERE id = ? AND profile_revision = ?
+      ON CONFLICT(account_id, field_name) DO UPDATE SET field_value = excluded.field_value, updated_at = excluded.updated_at".into(),
+     Values(vec![name.into(), value.into(), now.into(), id.into(), revision.into()]))
+}
+
 /// Builds `DELETE FROM profile_fields WHERE account_id = ? AND field_name = ?`.
 #[must_use]
-pub fn delete_profile_field(account_id: &str, field_name: &str) -> BuiltQuery {
+pub fn delete_profile_field(account_id: &str, field_name: &str, revision: i64) -> BuiltQuery {
     Query::delete()
         .from_table(ProfileFields::Table)
         .and_where(Expr::col(ProfileFields::AccountId).eq(account_id))
         .and_where(Expr::col(ProfileFields::FieldName).eq(field_name))
+        .and_where(Expr::cust_with_values("EXISTS (SELECT 1 FROM accounts WHERE id = profile_fields.account_id AND profile_revision = ?)", [revision]))
+        .build(SqliteQueryBuilder)
+}
+
+/// Deletes the session if the cookie authenticates it.
+#[must_use]
+pub fn revoke_session(id: &str, hash: &[u8]) -> BuiltQuery {
+    Query::delete()
+        .from_table(Sessions::Table)
+        .and_where(Expr::col(Sessions::Id).eq(id))
+        .and_where(Expr::col(Sessions::SecretHash).eq(hash.to_vec()))
         .build(SqliteQueryBuilder)
 }
 
@@ -541,12 +564,7 @@ pub fn select_login_throttle(username_canonical: &str) -> BuiltQuery {
 
 /// Builds `INSERT INTO login_throttles (...) VALUES (...) ON CONFLICT DO UPDATE`.
 #[must_use]
-pub fn upsert_login_throttle(
-    username_canonical: &str,
-    failed_attempts: i64,
-    locked_until: i64,
-    updated_at: i64,
-) -> BuiltQuery {
+pub fn upsert_login_throttle(name: &str, now: i64, maximum: i64, duration: i64) -> BuiltQuery {
     Query::insert()
         .into_table(LoginThrottles::Table)
         .columns([
@@ -555,19 +573,22 @@ pub fn upsert_login_throttle(
             LoginThrottles::LockedUntil,
             LoginThrottles::UpdatedAt,
         ])
-        .values_panic([
-            username_canonical.into(),
-            failed_attempts.into(),
-            locked_until.into(),
-            updated_at.into(),
-        ])
+        .values_panic([name.into(), 1.into(), 0.into(), now.into()])
         .on_conflict(
             OnConflict::column(LoginThrottles::UsernameCanonical)
-                .update_columns([
+                .value(
                     LoginThrottles::FailedAttempts,
+                    Expr::cust("CASE WHEN locked_until > 0 THEN 1 ELSE failed_attempts + 1 END"),
+                )
+                .value(
                     LoginThrottles::LockedUntil,
-                    LoginThrottles::UpdatedAt,
-                ])
+                    Expr::cust_with_values(
+                        "CASE WHEN locked_until = 0 AND failed_attempts + 1 >= ? THEN ? ELSE 0 END",
+                        [maximum, now.saturating_add(duration)],
+                    ),
+                )
+                .value(LoginThrottles::UpdatedAt, now)
+                .action_and_where(Expr::col(LoginThrottles::LockedUntil).lte(now))
                 .to_owned(),
         )
         .build(SqliteQueryBuilder)
@@ -582,39 +603,27 @@ pub fn delete_login_throttle(username_canonical: &str) -> BuiltQuery {
         .build(SqliteQueryBuilder)
 }
 
-/// Builds `INSERT INTO password_resets (...) VALUES (...) ON CONFLICT(account_id) DO UPDATE`.
+/// Replaces a reset token only while the intended recipient owns this address.
 // spec: docs/specs/networking/accounts.md#password-reset
 #[must_use]
 pub fn upsert_password_reset(
-    account_id: &str,
-    token_hash: &[u8],
-    expires_at: i64,
-    created_at: i64,
+    reset: &crate::store::PasswordResetRow,
+    recipient: &str,
 ) -> BuiltQuery {
-    Query::insert()
-        .into_table(PasswordResets::Table)
-        .columns([
-            PasswordResets::AccountId,
-            PasswordResets::TokenHash,
-            PasswordResets::ExpiresAt,
-            PasswordResets::CreatedAt,
-        ])
-        .values_panic([
-            account_id.into(),
-            token_hash.to_vec().into(),
-            expires_at.into(),
-            created_at.into(),
-        ])
-        .on_conflict(
-            OnConflict::column(PasswordResets::AccountId)
-                .update_columns([
-                    PasswordResets::TokenHash,
-                    PasswordResets::ExpiresAt,
-                    PasswordResets::CreatedAt,
-                ])
-                .to_owned(),
-        )
-        .build(SqliteQueryBuilder)
+    (
+        "INSERT INTO password_resets (account_id, token_hash, expires_at, created_at)
+      SELECT id, ?, ?, ? FROM accounts WHERE id = ? AND email = ?
+      ON CONFLICT(account_id) DO UPDATE SET token_hash = excluded.token_hash,
+          expires_at = excluded.expires_at, created_at = excluded.created_at"
+            .into(),
+        Values(vec![
+            reset.token_hash.to_vec().into(),
+            reset.expires_at.into(),
+            reset.created_at.into(),
+            reset.account_id.clone().into(),
+            recipient.into(),
+        ]),
+    )
 }
 
 /// Builds `SELECT ... FROM password_resets WHERE token_hash = ?`.
@@ -657,56 +666,33 @@ pub fn select_reset_throttle(account_id: &str) -> BuiltQuery {
 /// Builds `INSERT INTO reset_throttles (...) VALUES (...) ON CONFLICT(account_id) DO UPDATE`.
 // spec: docs/specs/networking/accounts.md#password-reset
 #[must_use]
-pub fn upsert_reset_throttle(account_id: &str, last_sent_at: i64) -> BuiltQuery {
-    Query::insert()
-        .into_table(ResetThrottles::Table)
-        .columns([ResetThrottles::AccountId, ResetThrottles::LastSentAt])
-        .values_panic([account_id.into(), last_sent_at.into()])
-        .on_conflict(
-            OnConflict::column(ResetThrottles::AccountId)
-                .update_columns([ResetThrottles::LastSentAt])
-                .to_owned(),
-        )
-        .build(SqliteQueryBuilder)
+pub fn upsert_reset_throttle(account_id: &str, last_sent_at: i64, recipient: &str) -> BuiltQuery {
+    (
+        "INSERT INTO reset_throttles (account_id, last_sent_at)
+      SELECT id, ? FROM accounts WHERE id = ? AND email = ?
+      ON CONFLICT(account_id) DO UPDATE SET last_sent_at = excluded.last_sent_at"
+            .into(),
+        Values(vec![
+            last_sent_at.into(),
+            account_id.into(),
+            recipient.into(),
+        ]),
+    )
 }
 
-/// Builds `INSERT INTO email_verifications (...) VALUES (...) ON CONFLICT(account_id) DO UPDATE`.
+/// Issues a verification link only for the current address of an unverified account.
 // spec: docs/specs/networking/accounts.md#e-mail-verification
 #[must_use]
 pub fn upsert_email_verification(
-    account_id: &str,
-    token_hash: &[u8],
-    remember: bool,
-    expires_at: i64,
-    created_at: i64,
+    row: &crate::store::EmailVerificationRow,
+    recipient: Option<&str>,
 ) -> BuiltQuery {
-    Query::insert()
-        .into_table(EmailVerifications::Table)
-        .columns([
-            EmailVerifications::AccountId,
-            EmailVerifications::TokenHash,
-            EmailVerifications::Remember,
-            EmailVerifications::ExpiresAt,
-            EmailVerifications::CreatedAt,
-        ])
-        .values_panic([
-            account_id.into(),
-            token_hash.to_vec().into(),
-            i64::from(remember).into(),
-            expires_at.into(),
-            created_at.into(),
-        ])
-        .on_conflict(
-            OnConflict::column(EmailVerifications::AccountId)
-                .update_columns([
-                    EmailVerifications::TokenHash,
-                    EmailVerifications::Remember,
-                    EmailVerifications::ExpiresAt,
-                    EmailVerifications::CreatedAt,
-                ])
-                .to_owned(),
-        )
-        .build(SqliteQueryBuilder)
+    ("INSERT INTO email_verifications (account_id, token_hash, remember, expires_at, created_at)
+      SELECT id, ?, ?, ?, ? FROM accounts WHERE id = ? AND email = ? AND email_verified_at IS NULL
+      ON CONFLICT(account_id) DO UPDATE SET token_hash = excluded.token_hash, remember = excluded.remember,
+          expires_at = excluded.expires_at, created_at = excluded.created_at".into(),
+      Values(vec![row.token_hash.to_vec().into(), i64::from(row.remember).into(), row.expires_at.into(),
+             row.created_at.into(), row.account_id.clone().into(), recipient.into()]))
 }
 
 /// Builds `SELECT ... FROM email_verifications WHERE token_hash = ?`.

@@ -52,14 +52,19 @@ export class DocumentsUnavailableError extends Error {
   readonly name = 'DocumentsUnavailableError';
 }
 
+/** Converts a failed transport operation into a retryable alarm error. */
+const unavailable = (cause: unknown): never => {
+  throw new DocumentsUnavailableError('Asset transport interrupted', { cause });
+};
+
 /** Fetches one asset path, or throws `DocumentsUnavailableError`. */
 const get = async (assets: AssetFetcher, path: string) => {
-  const response = await assets.fetch(
-    new Request(`https://assets.internal/${path}`)
-  );
+  const response = await assets
+    .fetch(new Request(`https://assets.internal/${path}`))
+    .catch(unavailable);
   if (!response.ok)
     throw new DocumentsUnavailableError(`${path}: ${String(response.status)}`);
-  return new Uint8Array(await response.arrayBuffer());
+  return new Uint8Array(await response.arrayBuffer().catch(unavailable));
 };
 
 /**
@@ -75,9 +80,9 @@ export const fetchDocuments = async (
   const entries: Record<string, { sha256: string; sourceSha256: string }> = {};
   const bytes: Record<string, Uint8Array> = {};
   for (const kind of kinds) {
-    const response = await assets.fetch(
-      new Request(`https://assets.internal/${kind}/${build[kind]}.json`)
-    );
+    const response = await assets
+      .fetch(new Request(`https://assets.internal/${kind}/${build[kind]}.json`))
+      .catch(unavailable);
     if (response.status === 404) {
       entries[kind] = { sha256: '0'.repeat(64), sourceSha256: '0'.repeat(64) };
       bytes[kind] = new Uint8Array(0);
@@ -87,7 +92,7 @@ export const fetchDocuments = async (
       throw new DocumentsUnavailableError(
         `${kind}: ${String(response.status)}`
       );
-    const entry = (await response.json()) as {
+    const entry = JSON.parse(await response.text().catch(unavailable)) as {
       sha256?: unknown;
       sourceSha256?: unknown;
     };

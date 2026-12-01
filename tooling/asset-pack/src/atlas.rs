@@ -680,11 +680,13 @@ mod tests {
     #[test]
     fn atlas_step_writes_both_atlases_twice_with_the_same_bytes() {
         let scratch = Scratch::new();
-        let layout = layout(&scratch);
+        let mut layout = layout(&scratch);
         // The weapons spec wants a `Gun_n.png` crop of 5x3 from the solid 5x5, and the mounted rule is unused.
         let spec = scratch.0.join("atlases.json");
-        fs::write(&spec, SPEC_JSON).unwrap_or_default();
-        let entries = produce_atlases_from(&layout, &spec).unwrap_or_default();
+        assert!(fs::write(&spec, SPEC_JSON).is_ok());
+        let produced = produce_atlases_from(&layout, &spec);
+        assert!(produced.is_ok(), "{produced:?}");
+        let entries = produced.unwrap_or_default();
         assert_eq!(
             entries
                 .iter()
@@ -693,27 +695,21 @@ mod tests {
             [("general", 2), ("weapons", 2)]
         );
         let dir = layout.out.join("client/ui/atlas");
-        let first: Vec<Vec<u8>> = [
+        layout.out = scratch.0.join("second");
+        assert_eq!(produce_atlases_from(&layout, &spec).ok(), Some(entries));
+        for file in [
             "general.webp",
             "general.json",
             "weapons.webp",
             "weapons.json",
-        ]
-        .iter()
-        .map(|f| fs::read(dir.join(f)).unwrap_or_default())
-        .collect();
-        assert!(first.iter().all(|bytes| !bytes.is_empty()));
-        let _ = produce_atlases_from(&layout, &spec);
-        let second: Vec<Vec<u8>> = [
-            "general.webp",
-            "general.json",
-            "weapons.webp",
-            "weapons.json",
-        ]
-        .iter()
-        .map(|f| fs::read(dir.join(f)).unwrap_or_default())
-        .collect();
-        assert_eq!(first, second);
+        ] {
+            let first = fs::read(dir.join(file)).unwrap_or_default();
+            assert_ne!(first, Vec::<u8>::new());
+            assert_eq!(
+                Some(first),
+                fs::read(layout.out.join("client/ui/atlas").join(file)).ok()
+            );
+        }
     }
 
     #[test]

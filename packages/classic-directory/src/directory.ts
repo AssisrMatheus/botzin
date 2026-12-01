@@ -869,7 +869,13 @@ export type Transaction = (
     /** Matches whose rooms a report deleted, kept for the other seats' reports (T-528). */
     finished?: FinishedMatch[]
   ) => unknown,
-  scope: { id?: string; session?: string }
+  scope: {
+    channel?: number;
+    id?: string;
+    op?: string;
+    roundKey?: string;
+    session?: string;
+  }
 ) => Promise<unknown>;
 /** Largest frame of any operation but `finish`. */
 const FRAME_BYTES = 48 * 1024;
@@ -936,22 +942,27 @@ export const directoryRequest = async (
       const plan = (await transaction(
         (rooms, _channels, _guests, finished = []) =>
           claimFinish(rooms, finished, report, Date.now()),
-        {}
+        { id: report.room, op: 'finish' }
       )) as Parameters<typeof settleFinish>[0];
       const pending = await settleFinish(plan, services);
       if (plan.kind === 'first' && pending.length > 0)
-        await transaction((_rooms, _channels, _guests, finished = []) => {
-          const match = finished.find(
-            (entry) => entry.matchId === plan.matchId
-          );
-          if (match) match.pending = pending;
-          return null;
-        }, {});
+        await transaction(
+          (_rooms, _channels, _guests, finished = []) => {
+            const match = finished.find(
+              (entry) => entry.matchId === plan.matchId
+            );
+            if (match) match.pending = pending;
+            return null;
+          },
+          { roundKey: plan.roundKey }
+        );
       return reply({ ok: true, pending }, 200);
     }
     if (typeof fields.op === 'string' && fields.op.startsWith('buddy'))
       fields.guest = await guestId(hex(fields.token, 64));
     const scope = {
+      channel: Number(fields.channel),
+      op: typeof fields.op === 'string' ? fields.op : '',
       ...(typeof fields.id === 'string' && /^[0-9a-f]{32}$/u.test(fields.id)
         ? { id: fields.id }
         : {}),

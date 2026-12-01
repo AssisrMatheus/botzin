@@ -38,6 +38,7 @@ type FakeOptions = {
   readonly exclusive?: boolean;
   /** Runs inside `activate`, given the scene's `navigate`. */
   readonly onActivate?: (navigate: Navigate) => void;
+  readonly onDispose?: () => void;
   readonly resolve?: (input: unknown, signal: AbortSignal) => Promise<unknown>;
 };
 
@@ -82,7 +83,10 @@ const bed = (
           fake.onActivate?.(context.navigate);
         },
         /** Logs the disposal. */
-        dispose: () => log.push(`${name}.dispose`),
+        dispose: () => {
+          log.push(`${name}.dispose`);
+          fake.onDispose?.();
+        },
         /** Logs a drawn frame, or returns the frame the loop holds. */
         frame: () => log.push(`${name}.frame`)
       };
@@ -573,4 +577,50 @@ describe('fillVersions', () => {
       'not an object'
     );
   });
+});
+
+/** A scene disposer failure for exercising every ownership path. */
+const throwOnDispose = () => {
+  throw new Error('scene disposal failed');
+};
+
+test('exclusive replacement releases the previous scope after its scene throws', async () => {
+  const { log, manager } = bed({
+    next: { exclusive: true },
+    old: { onDispose: throwOnDispose }
+  });
+  await manager.loadScene('old', {});
+  expect((await manager.loadScene('next', {})).kind).toBe('failed');
+  expect(log).toContain('old.scope.disposer');
+});
+
+test('aborted creation disposes the scene and its scope exactly once on failure', async () => {
+  const started = deferred<undefined>();
+  const resume = deferred<undefined>();
+  const { log, manager } = bed({
+    next: {},
+    old: {
+      /** Holds creation until this transition has been superseded. */
+      create: () => {
+        started.settle(undefined);
+        return resume.promise;
+      },
+      onDispose: throwOnDispose
+    }
+  });
+  const pending = manager.loadScene('old', {});
+  await started.promise;
+  await manager.loadScene('next', {});
+  resume.settle(undefined);
+  expect((await pending).kind).toBe('failed');
+  expect(log.filter((line) => line === 'old.dispose')).toHaveLength(1);
+  expect(log).toContain('old.scope.disposer');
+});
+
+test('manager disposal releases the scope even when the scene throws', async () => {
+  const { log, manager } = bed({ old: { onDispose: throwOnDispose } });
+  await manager.loadScene('old', {});
+  expect(manager.dispose).toThrow();
+  expect(log).toContain('old.scope.disposer');
+  expect(manager.dispose).not.toThrow();
 });

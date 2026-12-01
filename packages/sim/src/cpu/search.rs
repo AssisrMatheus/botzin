@@ -121,8 +121,7 @@ fn cells_per_row(charged: bool, stride: u8) -> u16 {
 /// error fixed for the turn (drawn from the seat's wind key and the turn number, so it moves no counter).
 // spec: docs/specs/game/cpu-players.md#difficulties
 #[must_use]
-pub fn estimated_wind(state: &MatchState, cpu: &CpuState) -> Vec3 {
-    let table = tuning(cpu.difficulty);
+pub fn estimated_wind(table: &Tuning, state: &MatchState, cpu: &CpuState) -> Vec3 {
     let exact = crate::flight::wind_vector(&state.wind);
 
     if table.wind_weight <= 0.0 {
@@ -161,9 +160,7 @@ fn keyed_signed(state: &MatchState, cpu: &CpuState, key: u64, counter: u32) -> f
 /// The seat's misjudgement of the distance to `target_bot`, a relative error fixed for the match per target (a guess
 /// the bracketing corrects shot by shot; zero for a tuning without range error).
 #[must_use]
-pub fn range_error(state: &MatchState, cpu: &CpuState, target_bot: u32) -> f32 {
-    let table = tuning(cpu.difficulty);
-
+pub fn range_error(table: &Tuning, state: &MatchState, cpu: &CpuState, target_bot: u32) -> f32 {
     if table.range_error <= 0.0 || target_bot == 0 {
         return 0.0;
     }
@@ -303,6 +300,7 @@ fn table_range(prediction: &ShotPrediction, origin: Vec3, heading: f32) -> u16 {
 
 /// Traces up to `budget` cells of the seat's reach tables (in table order). Returns the cells traced.
 fn step_tables(
+    table: &Tuning,
     content: &ContentPack,
     state: &MatchState,
     world: &dyn WorldQuery,
@@ -310,7 +308,6 @@ fn step_tables(
     wind: Vec3,
     budget: u32,
 ) -> u32 {
-    let table = tuning(cpu.difficulty);
     let mut prediction = ShotPrediction::default();
     let mut traced = 0;
 
@@ -321,8 +318,7 @@ fn step_tables(
                 reach.built = reach.total;
                 break;
             };
-            let Some((weapon, pitch, cell)) =
-                table_item(content, found, reach, &table, reach.built)
+            let Some((weapon, pitch, cell)) = table_item(content, found, reach, table, reach.built)
             else {
                 reach.built = reach.total;
                 break;
@@ -574,6 +570,7 @@ fn item_at(content: &ContentPack, state: &MatchState, cpu: &CpuState, index: u16
 /// [`Tuning::refine`] traces.
 // spec: docs/specs/game/cpu-players.md#choosing-a-weapon-and-where-to-shoot
 pub fn step(
+    table: &Tuning,
     content: &ContentPack,
     state: &MatchState,
     world: &dyn WorldQuery,
@@ -581,11 +578,11 @@ pub fn step(
     tick: u32,
     budget: u32,
 ) -> u32 {
-    let wind = estimated_wind(state, cpu);
+    let wind = estimated_wind(table, state, cpu);
     let mut traced = 0;
 
     if cpu.search.phase == CpuSearchPhase::Table {
-        traced += step_tables(content, state, world, cpu, wind, budget);
+        traced += step_tables(table, content, state, world, cpu, wind, budget);
         cpu.search.next = cpu.tactics.reach.iter().map(|reach| reach.built).sum();
         if cpu
             .tactics
@@ -609,6 +606,7 @@ pub fn step(
                 continue;
             };
             let (candidate, used) = evaluate(
+                table,
                 content,
                 state,
                 world,
@@ -783,6 +781,7 @@ fn guessed_effects(
 /// and the charge ([`super::plan`]), plus the tuning's expected hesitation.
 #[must_use]
 pub fn shot_ticks(
+    table: &Tuning,
     content: &ContentPack,
     state: &MatchState,
     cpu: &CpuState,
@@ -790,7 +789,6 @@ pub fn shot_ticks(
     slot: u8,
     aim: (f32, f32, f32),
 ) -> u32 {
-    let table = tuning(cpu.difficulty);
     let tick_ms = content.ruleset.tick_ms;
     let controlled = crate::players::controlled_bot(state, cpu.client_id);
     let mut ticks = 0;
@@ -806,7 +804,7 @@ pub fn shot_ticks(
     {
         ticks += super::plan::equip_ticks(weapon, tick_ms);
     }
-    ticks += super::plan::turn_ticks((found.yaw, found.pitch), (aim.0, aim.1), &table);
+    ticks += super::plan::turn_ticks((found.yaw, found.pitch), (aim.0, aim.1), table);
     if let Some(weapon) = weapon {
         ticks += if weapon.image.power_rate > 0.0 {
             super::plan::charge_ticks(aim.2, weapon, tick_ms)
@@ -1122,6 +1120,7 @@ fn landing(
 /// traces it took.
 #[expect(clippy::too_many_arguments, reason = "the search's whole context")]
 fn evaluate(
+    table: &Tuning,
     content: &ContentPack,
     state: &MatchState,
     world: &dyn WorldQuery,
@@ -1134,12 +1133,11 @@ fn evaluate(
     let Some(Some(goal)) = cpu.search.goals.get(item.goal).copied() else {
         return (None, 0);
     };
-    let table = tuning(cpu.difficulty);
     let team = client(state, cpu.client_id).map_or(0, |owner| owner.team);
     let left = ticks_left(content, state, tick);
 
     if item.weapon == usize::MAX {
-        return (walk_or_decoy(content, state, cpu, goal, &table, left), 0);
+        return (walk_or_decoy(content, state, cpu, goal, table, left), 0);
     }
     let Some(reach) = cpu.tactics.reach.get(item.table) else {
         return (None, 0);
@@ -1159,7 +1157,7 @@ fn evaluate(
         max_reach(reach, item.weapon) * 0.95,
     );
     let believed =
-        flat_distance(origin, wanted) * (1.0 + range_error(state, cpu, subject_bot(&goal)));
+        flat_distance(origin, wanted) * (1.0 + range_error(table, state, cpu, subject_bot(&goal)));
     let Some(solution) = solve(
         reach,
         item.weapon,
@@ -1194,7 +1192,7 @@ fn evaluate(
         return (None, u32::from(traces));
     };
     let (yaw, pitch, power) = aim;
-    let ticks = shot_ticks(content, state, cpu, found, slot, aim) + follow_up_ticks(&goal);
+    let ticks = shot_ticks(table, content, state, cpu, found, slot, aim) + follow_up_ticks(&goal);
 
     if ticks.saturating_add(table.time_margin_ticks) > left {
         return (None, u32::from(traces));
@@ -1206,12 +1204,12 @@ fn evaluate(
         impact,
         wanted,
     };
-    let Some(mut score) = goal_score(content, state, world, &table, &goal, &scored, prediction)
+    let Some(mut score) = goal_score(content, state, world, table, &goal, &scored, prediction)
     else {
         return (None, u32::from(traces));
     };
 
-    score -= time_cost(content, state, &table, ticks);
+    score -= time_cost(content, state, table, ticks);
     if role.role == Role::Damage && ammo(content, found, key) <= 1 && score < table.kill_weight {
         score -= 5.0;
     }
@@ -1331,6 +1329,7 @@ fn walk_or_decoy(
             })
             .map(|(slot, _)| u8::try_from(slot).unwrap_or(u8::MAX))?;
         let ticks = shot_ticks(
+            table,
             content,
             state,
             cpu,
@@ -1423,6 +1422,7 @@ fn walk_or_decoy(
 /// studies them all) along the heading to `subject`, and `goals` to evaluate once the tables are built.
 #[must_use]
 pub fn start(
+    table: &Tuning,
     content: &ContentPack,
     state: &MatchState,
     cpu: &CpuState,
@@ -1430,7 +1430,6 @@ pub fn start(
     target_bot: u32,
     goals: [Option<CpuGoalSpec>; CPU_MAX_GOALS],
 ) -> (CpuSearch, [CpuReachTable; CPU_REACH_BOTS]) {
-    let table = tuning(cpu.difficulty);
     let controlled = crate::players::controlled_bot(state, cpu.client_id);
     let mut reach = [CpuReachTable::default(); CPU_REACH_BOTS];
     let mut next = 0;
@@ -1448,7 +1447,7 @@ pub fn start(
         .filter(|found| found.life == Life::Alive)
     {
         if let Some(slot) = reach.get_mut(next) {
-            *slot = table_for(content, found, heading_to(found.position, subject), &table);
+            *slot = table_for(content, found, heading_to(found.position, subject), table);
             next += 1;
         }
     }

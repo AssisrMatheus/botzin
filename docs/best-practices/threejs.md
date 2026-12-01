@@ -216,6 +216,12 @@ Sources: [InstancedMesh](https://github.com/mrdoob/three.js/blob/r187/docs/pages
 [Babylon.js: vertex animation textures](https://doc.babylonjs.com/lite/architecture/15-vertex-animation-texture),
 `three/src/math/Frustum.js` and `three/src/renderers/webgpu/utils/WebGPUAttributeUtils.js` (r187).
 
+**Matrix work in the frame.** Resolve named nodes once per visual lifetime, and invalidate the cached reference
+when its holder or visual changes. To read one node's world position, refresh only the ancestor path (including
+static intermediate nodes) and that node, root first. Do not traverse a whole subtree with
+`updateMatrixWorld(true)` or search with `getObjectByName` each frame. The match camera and mission-wall eye
+share this helper (`scenes/match/control-eye.ts`); the test must cover a moved ancestor and a replaced visual.
+
 ## Not filling up memory
 
 - **Budget GPU memory, not file size.** A 2048² RGBA8 texture is 16 MiB on the GPU, about 21 MiB with mipmaps,
@@ -273,6 +279,11 @@ Sources: [GLTFLoader (r187 source)](https://github.com/mrdoob/three.js/blob/r187
 [Khronos: KTX 2.0](https://www.khronos.org/ktx/), [meshoptimizer / gltfpack](https://github.com/zeux/meshoptimizer),
 [MDN: Cache-Control](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control),
 [forum: compileAsync and first-render lag](https://discourse.threejs.org/t/reduce-first-render-lag-renderer-compileasync-is-not-doing-anything/86191).
+
+**Rematches.** Cache the compiled `WebAssembly.Module`, not a mutable instance or session. Key the bounded
+cache by the exact version bytes, share pending compilation on a same-build load, and evict a failed compilation
+so the next attempt can retry. Each match gets fresh memory and exports. The cost of compilation belongs to
+loading, not every rematch (`scenes/match/sim/sim-wasm.ts`).
 
 ## WebGPU and TSL
 

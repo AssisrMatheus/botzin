@@ -28,7 +28,7 @@ use crate::cpu::intention::Verdict;
 use crate::cpu::perception::{BotView, MAX_BOTS, OwnBot};
 use crate::cpu::roles::Role;
 use crate::cpu::search::{self, direction, flat_distance, heading_to};
-use crate::cpu::tuning::{GOALS, Tuning, goal_bit, goal_index, tuning};
+use crate::cpu::tuning::{GOALS, Tuning, goal_bit, goal_index};
 
 /// Ticks between decisions while the seat has nothing to do (off turn, after its shot).
 pub const WAIT_TICKS: u32 = 8;
@@ -87,7 +87,7 @@ fn wrap(value: f32) -> f32 {
 
 /// The seat's tuning.
 fn table(brain: &Brain<'_>) -> Tuning {
-    tuning(brain.board.difficulty())
+    brain.board.tuning
 }
 
 /// Condition: the seat owns the turn and may act.
@@ -170,6 +170,7 @@ pub fn clock_low(brain: &mut Brain<'_>) -> bool {
             let found = crate::access::bot(brain.board.state, course.pick.shooter)?;
 
             Some(search::shot_ticks(
+                &brain.board.tuning,
                 brain.board.content,
                 brain.board.state,
                 &brain.board.cpu,
@@ -671,6 +672,7 @@ pub fn start_search(brain: &mut Brain<'_>) -> Status {
 
     cpu.tactics = brain.draft.tactics;
     let (search, reach) = search::start(
+        &brain.board.tuning,
         brain.board.content,
         brain.board.state,
         &cpu,

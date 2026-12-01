@@ -6,7 +6,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, mpsc};
 
 use crate::protocol::{Channel, DIGEST_BYTES, ErrorCode, ServerMessage, encode_server};
 
@@ -14,12 +14,23 @@ use crate::protocol::{Channel, DIGEST_BYTES, ErrorCode, ServerMessage, encode_se
 pub const MAX_MEMBERS: usize = 32;
 /// Encoded messages queued for one member before frames start being dropped.
 pub const QUEUE_DEPTH: usize = 1024;
+/// Total encoded bytes retained for one receiver, including a write in progress.
+const QUEUE_BYTES: usize = 4 * 1024 * 1024;
+/// Maximum simultaneously occupied rooms in one relay.
+pub const MAX_ROOMS: usize = 256;
 
 /// One encoded message waiting for a member's socket.
-pub type Outbound = Vec<u8>;
+pub struct Outbound {
+    /// Encoded websocket message.
+    pub bytes: Vec<u8>,
+    /// Returns this frame's byte budget when written or dropped.
+    _reservation: OwnedSemaphorePermit,
+}
 
 /// What the hub keeps for one connected member.
 struct Member {
+    /// Available outbound bytes.
+    budget: Arc<Semaphore>,
     /// Set when the member's queue overflowed on a reliable frame: the connection must close.
     kick: Arc<Notify>,
     /// The member's outbound queue.
@@ -84,6 +95,9 @@ impl Hub {
         id: &str,
     ) -> Result<Joined, ErrorCode> {
         let mut rooms = self.lock();
+        if rooms.len() >= MAX_ROOMS && !rooms.contains_key(&key) {
+            return Err(ErrorCode::RoomFull);
+        }
         let room = rooms.entry(key).or_insert_with(|| Room {
             auth,
             members: HashMap::new(),
@@ -109,19 +123,16 @@ impl Hub {
 
         // The welcome goes first, so the member sees the room before anything else. The queue is empty and bounded
         // above one message, so this cannot fail.
-        let _ = queue.try_send(welcome);
-
-        for member in room.members.values() {
-            deliver(member, announce.clone(), Channel::Reliable);
+        let member = Member {
+            budget: Arc::new(Semaphore::new(QUEUE_BYTES)),
+            kick: Arc::clone(&kick),
+            queue,
+        };
+        deliver(&member, welcome, Channel::Reliable);
+        for other in room.members.values() {
+            deliver(other, announce.clone(), Channel::Reliable);
         }
-
-        let _ = room.members.insert(
-            id.to_owned(),
-            Member {
-                kick: Arc::clone(&kick),
-                queue,
-            },
-        );
+        let _ = room.members.insert(id.to_owned(), member);
 
         Ok(Joined {
             kick,
@@ -188,8 +199,22 @@ impl Hub {
 
 /// Queues a message for a member. A full queue drops an unreliable frame and disconnects a member that cannot keep up
 /// with reliable ones, so one slow receiver never holds the relay's memory or reorders a reliable stream.
-fn deliver(member: &Member, bytes: Outbound, channel: Channel) {
-    if member.queue.try_send(bytes).is_err() && channel == Channel::Reliable {
+fn deliver(member: &Member, bytes: Vec<u8>, channel: Channel) {
+    let reservation = u32::try_from(bytes.len())
+        .ok()
+        .and_then(|len| member.budget.clone().try_acquire_many_owned(len).ok());
+    if let Some(permit) = reservation
+        && member
+            .queue
+            .try_send(Outbound {
+                bytes,
+                _reservation: permit,
+            })
+            .is_ok()
+    {
+        return;
+    }
+    if channel == Channel::Reliable {
         member.kick.notify_one();
     }
 }
@@ -259,6 +284,47 @@ mod tests {
             hub.join(key, [2; 32], "zzzzzzzzzzzzzzzz").err(),
             Some(ErrorCode::RoomFull)
         );
+    }
+
+    /// Filling the room table still allows a peer into an existing room.
+    #[test]
+    fn room_limit_only_applies_to_new_rooms() {
+        let hub = Hub::new();
+        for index in 0..MAX_ROOMS {
+            let mut key = [0; DIGEST_BYTES];
+            key[..size_of::<usize>()].copy_from_slice(&index.to_be_bytes());
+            let _room = hub.join(key, [1; DIGEST_BYTES], "first").unwrap();
+        }
+        assert_eq!(
+            hub.join([255; DIGEST_BYTES], [1; DIGEST_BYTES], "first")
+                .err(),
+            Some(ErrorCode::RoomFull)
+        );
+        assert!(
+            hub.join([0; DIGEST_BYTES], [1; DIGEST_BYTES], "second")
+                .is_ok()
+        );
+    }
+
+    /// A few large frames exhaust the byte budget well before the message-count limit.
+    #[tokio::test]
+    async fn queued_bytes_are_bounded() {
+        let hub = Hub::new();
+        let key = [0; DIGEST_BYTES];
+        let mut member = hub.join(key, key, "receiver").unwrap();
+        let payload = vec![0; crate::protocol::MAX_PAYLOAD_BYTES];
+        for _ in 0..=QUEUE_BYTES / payload.len() {
+            hub.forward(&key, "sender", "receiver", Channel::Reliable, &payload);
+        }
+        assert!(member.queue.len() < QUEUE_DEPTH);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_secs(1), member.kick.notified())
+                .await
+                .is_ok()
+        );
+        while member.queue.try_recv().is_ok() {}
+        hub.forward(&key, "sender", "receiver", Channel::Reliable, &payload);
+        assert!(member.queue.try_recv().is_ok());
     }
 
     /// A full reliable queue kicks the member; a full unreliable queue only drops.

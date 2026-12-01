@@ -23,6 +23,7 @@ import type { MatchWorld } from './world.ts';
 import type { WorldEmitterSet } from './world/world-emitters.ts';
 
 import { FRAME_DELTA_S, FRAME_ELAPSED_S } from '../../engine/loop.ts';
+import { createControlEye } from './control-eye.ts';
 import { MAX_FRAME_MS } from './sim/sim-loop.ts';
 
 /** What a frame is made of. */
@@ -148,6 +149,7 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
   };
   /** The control object's eye in scene axes, refilled each frame for the mission wall (T-207). */
   const controlEye = new Vector3();
+  const controlNode = createControlEye();
   /** {@link flareView} refilled for this frame (T-158: one object for the match). */
   const sceneView = (snapshot: RenderSnapshot) => {
     // The mission wall measures from the control object's eye (`bin:0x4085f3`: `getCameraTransform` with no `pos`), not
@@ -158,10 +160,7 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
     if (holder === undefined) {
       flareView.eye = undefined;
     } else {
-      holder.updateMatrixWorld(true);
-      controlEye.setFromMatrixPosition(
-        (holder.getObjectByName('Eye') ?? holder).matrixWorld
-      );
+      controlEye.setFromMatrixPosition(controlNode(holder).matrixWorld);
       flareView.eye = controlEye;
     }
 

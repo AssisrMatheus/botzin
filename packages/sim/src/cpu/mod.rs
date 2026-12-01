@@ -106,6 +106,7 @@ pub(crate) fn seats(clients: &[crate::setup::ClientSetup]) -> Vec<CpuState> {
 /// room for every client.
 // spec: docs/specs/game/cpu-players.md#seat
 pub(crate) fn merge_inputs(
+    tables: &[tuning::Tuning; 3],
     content: &ContentPack,
     state: &mut MatchState,
     world: &dyn WorldQuery,
@@ -123,7 +124,7 @@ pub(crate) fn merge_inputs(
             .copied(),
     );
     for index in 0..state.cpus.len() {
-        if let Some(input) = step_seat(content, state, world, index, tick) {
+        if let Some(input) = step_seat(tables, content, state, world, index, tick) {
             out.inputs.push(input);
         }
     }
@@ -132,6 +133,7 @@ pub(crate) fn merge_inputs(
 
 /// One CPU seat's tick: observe, decide when due, execute. `None` when the seat has left the match.
 fn step_seat(
+    tables: &[tuning::Tuning; 3],
     content: &ContentPack,
     state: &mut MatchState,
     world: &dyn WorldQuery,
@@ -143,11 +145,12 @@ fn step_seat(
     if !crate::access::client(state, cpu.client_id).is_some_and(|client| client.connected) {
         return None;
     }
-    observe(state, &mut cpu);
+    let table = tuning::select(tables, cpu.difficulty);
+    observe(table, state, &mut cpu);
     if decision_due(state, &cpu, tick) {
-        decide(content, state, world, &mut cpu, tick);
+        decide(table, content, state, world, &mut cpu, tick);
     }
-    let input = executor::execute(content, state, world, &mut cpu, tick);
+    let input = executor::execute(table, content, state, world, &mut cpu, tick);
 
     if let Some(slot) = state.cpus.get_mut(index) {
         *slot = cpu;
@@ -158,7 +161,7 @@ fn step_seat(
 /// Updates what the seat knows from the state: a new turn clears the turn's plan, shot, search, course and tables;
 /// a kill of its client since the last look is one to celebrate; a watched shot that landed becomes the last miss
 /// and folds into the bracketing correction ([`bracket`]).
-fn observe(state: &MatchState, cpu: &mut CpuState) {
+fn observe(table: &tuning::Tuning, state: &MatchState, cpu: &mut CpuState) {
     if cpu.turn_num != state.turn.turn_num {
         cpu.turn_num = state.turn.turn_num;
         cpu.shot = None;
@@ -208,7 +211,7 @@ fn observe(state: &MatchState, cpu: &mut CpuState) {
     if let Some(point) = landed {
         cpu.last_miss = Some(crate::fmath::sub(point, watch.target));
         cpu.watch = None;
-        bracket(state, cpu, &watch, point);
+        bracket(table, state, cpu, &watch, point);
     }
 }
 
@@ -217,6 +220,7 @@ fn observe(state: &MatchState, cpu: &mut CpuState) {
 /// target from about the same spots; a new target or a moved shooter or target starts a new correction.
 // spec: docs/specs/game/cpu-players.md#difficulties
 fn bracket(
+    table: &tuning::Tuning,
     state: &MatchState,
     cpu: &mut CpuState,
     watch: &botzin_game_schema::state::CpuWatch,
@@ -225,7 +229,7 @@ fn bracket(
     if watch.target_bot == 0 {
         return;
     }
-    let gain = tuning::tuning(cpu.difficulty).bracket_gain;
+    let gain = table.bracket_gain;
     let target_now =
         crate::access::bot(state, watch.target_bot).map_or(watch.target, |found| found.position);
     let [dx, dy] = search::direction(search::heading_to(watch.origin, watch.target));
@@ -267,6 +271,7 @@ fn decision_due(state: &MatchState, cpu: &CpuState, tick: u32) -> bool {
 /// `debug` in scope `sim.cpu`; the trace never changes the outcome.
 // spec: docs/specs/game/cpu-players.md#behaviour-tree-engine
 fn decide(
+    table: &tuning::Tuning,
     content: &ContentPack,
     state: &MatchState,
     world: &dyn WorldQuery,
@@ -277,6 +282,7 @@ fn decide(
     let mut decision = brain::Brain::new(perception::Blackboard::new(
         content, state, world, *cpu, tick,
     ));
+    decision.board.tuning = *table;
     let mut trace = TraceBuffer::<TRACE_EVENTS>::default();
     let status = tick_tree(tree, &mut decision, &mut trace);
 

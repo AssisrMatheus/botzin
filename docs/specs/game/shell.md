@@ -280,7 +280,8 @@ LOD use the same derived terrain, while the renderer reads the original terrain 
 match's `resolve` accepts `dev` or a dated version, and `loadSimFiles(map, sim)` loads the working tree's files for `dev`
 and, for a released version, the sim base's `release.json` and its listed files, each hashed before use (versions.md,
 "Integrity"). The terrain module and the environment's terrain file still come from the dev routes (client code and
-renderer assets). A map without a terrain block supplies a zero-byte terrain document. The shell skips the terrain module and materials for that map.
+renderer assets). A map without a terrain block supplies a zero-byte terrain document. The shell skips the terrain module and materials for that map. The simulation module's compilation is shared across
+same-build loads; each match instantiates it anew (see [world and boot](scenes/match.md#world-and-boot)).
 
 `?match` (dev only, see below) replaces the demo scene with one local match: world_1, two `Bot01Shape` bots on opposite
 teams with `SingleCannon`, hot-seat in one browser, no network (T-060 adds it). The shell runs the Rust simulation in

@@ -623,3 +623,35 @@ fn physical_zone_scales_projectile_gravity() {
 
     assert!(step_low.velocity[2] > step_full.velocity[2]);
 }
+
+/// Every shipped trigger, zone and armor slope keeps the original calculation's float bits after preload.
+#[test]
+fn preloaded_geometry_preserves_every_threshold() {
+    let pack = content();
+    for map in pack.maps.values() {
+        let mut world = crate::statics_world::StaticsWorld::empty(map.mission_area);
+        world.preload_volumes(map);
+        world.preload_armors(&pack);
+        let bits = |bounds: WorldBox| [bounds.min.map(f32::to_bits), bounds.max.map(f32::to_bits)];
+        assert!(
+            world.kill_boxes().iter().copied().map(bits).eq(map
+                .kill_volumes
+                .iter()
+                .map(kill_volume_box)
+                .map(bits))
+        );
+        assert!(
+            world.zone_boxes().iter().copied().map(bits).eq(map
+                .physical_zones
+                .iter()
+                .map(crate::hazard::physical_zone_box)
+                .map(bits))
+        );
+        for bot in pack.bots.values() {
+            assert_eq!(
+                world.surface_cosines(&bot.armor).map(f32::to_bits),
+                crate::player_move::surface_cosines(&bot.armor).map(f32::to_bits)
+            );
+        }
+    }
+}

@@ -64,7 +64,7 @@ use crate::collide::store;
 use crate::damage::{apply_damage, speed_modifier};
 use crate::damage_model::{WorldBox, script_number};
 use crate::error::SimError;
-use crate::hazard::{Container, killing_volume, update_container};
+use crate::hazard::{Container, container_cached, killing_volume_cached};
 use crate::player_physics::update_move;
 use crate::player_sweep::update_pos;
 use crate::tick::Ctx;
@@ -139,7 +139,7 @@ pub(crate) struct Params {
     /// The bot's box is in a kill volume: `findContact` enters the trigger, `Armor::Damage` kills the bot and the rest
     /// of `updateMove` sees a disabled bot ([`crate::hazard`]).
     pub kill_on_contact: bool,
-    /// The water coverage, drag and buoyancy the last `updateContainer` left ([`update_container`]).
+    /// The water coverage, drag and buoyancy the last `updateContainer` left ([`crate::hazard::update_container`]).
     pub container: Container,
 }
 
@@ -174,6 +174,14 @@ fn surface_cos(degrees: f32) -> f32 {
     let radians = store(f64::from(degrees) * f64::from(core::f32::consts::PI / 180.0));
 
     store(crate::dmath::cos(f64::from(radians)))
+}
+
+/// Run and jump contact thresholds from the datablock's two slope angles.
+pub(crate) fn surface_cosines(armor: &ArmorDef) -> [f32; 2] {
+    [
+        surface_cos(armor.run_surface_angle),
+        surface_cos(armor.jump_surface_angle),
+    ]
 }
 
 /// The scaled box `mScaledBox`: the datablock's `boundingBox` centred on x and y, standing on z
@@ -494,7 +502,11 @@ fn step_selected(
         let killing_volume = map
             .filter(|_| bot.life == Life::Alive)
             .and_then(|map| {
-                killing_volume(map, &WorldBox::player(bot.position, def.armor.bounding_box))
+                killing_volume_cached(
+                    map,
+                    world.kill_boxes(),
+                    &WorldBox::player(bot.position, def.armor.bounding_box),
+                )
             })
             .map(|volume| volume.damage_type.as_str());
         // `updateContainer` ran at the end of the bot's last `updatePos` (`bin:0x4adc80`, stock `player.cc:2692`), at
@@ -511,15 +523,24 @@ fn step_selected(
                 },
                 None,
             ),
-            |map| update_container(map, world.fluid_masks(), &def.armor, &shape),
+            |map| {
+                container_cached(
+                    map,
+                    world.fluid_masks(),
+                    &def.armor,
+                    &shape,
+                    world.zone_boxes(),
+                )
+            },
         );
         // `onEnterLiquid` / `onLeaveLiquid`: the liquid the box is in with a coverage other than 0 (`crate::liquid`).
         let liquid = liquid_type.filter(|_| container.coverage != 0.0);
+        let [run_cos, jump_cos] = world.surface_cosines(&def.armor);
         let params = Params {
             armor: def.armor,
             speed_mod: store(speed_modifier(content, state, client_id)),
-            run_cos: surface_cos(def.armor.run_surface_angle),
-            jump_cos: surface_cos(def.armor.jump_surface_angle),
+            run_cos,
+            jump_cos,
             kill_on_contact: killing_volume.is_some(),
             container,
         };

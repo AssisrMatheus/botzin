@@ -16,13 +16,14 @@ request is a `POST` with a MessagePack body and the header `X-Botzin-Service-Sec
 (401 without or with another value, compared in constant time; 503 when the worker has no secret). The body's
 `matchId` (1 to 64 of `A-Za-z0-9._-`, else 400) names the Durable Object (`idFromName`).
 
-| Route     | Body                                                                        | Answer                                                                       |
-| --------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `/start`  | `{ matchId, endedAt, channel, expectedReports, seat, seats, keys, replay }` | 202, 409 when this match already started, 400 `other_match`                  |
-| `/report` | `{ matchId, seat, replay }`: another seat's replay of the match             | 200 `{ kept }` (false once collecting ended), 404 unknown, 400 `other_match` |
-| `/void`   | `{ matchId }`: the directory could not write the pending awards             | 200, 404 unknown                                                             |
+| Route     | Body                                                                              | Answer                                                                       |
+| --------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `/start`  | `{ matchId, endedAt, channel, bots, expectedReports, seat, seats, keys, replay }` | 202, 409 when this match already started, 400 `other_match`                  |
+| `/report` | `{ matchId, seat, replay }`: another seat's replay of the match                   | 200 `{ kept }` (false once collecting ended), 404 unknown, 400 `other_match` |
+| `/void`   | `{ matchId }`: the directory could not write the pending awards                   | 200, 404 unknown                                                             |
 
-`seats` are the room's seats as the directory seated them from the seat tickets: `{ seat, account | null, level, team }`.
+`bots` is the directory's launched bots-per-client count (required on new starts, a safe integer).
+`seats` are the room's ordered seats as the directory seated them from the seat tickets and launched teams: `{ seat, account | null, level, team }`.
 `keys` are each seat's per-match public key as the seat registered it with the directory before tick 0 (64 lower-case
 hex, seat order, one per seat, else 400; [`classic-directory.md`](classic-directory.md#ranked-key-registration)).
 Every replay is bound to the object's match: one whose header `signatures.matchId` (lower-case hex) is not the match id,
@@ -45,7 +46,9 @@ the match with a valid replay of another of its matches, nor prove a match it si
    proves; only when none validates is the match rolled back. Among the valid replays the longest (the most re-simulated
    ticks; the earliest stored on a tie) decides, because each carries every seat's checkpoint signatures: a seat cannot
    cut its own replay short of the verdict so that it awards nothing. Its outcome's seats must carry exactly the
-   directory's accounts and levels, else roll back. Valid replays that disagree on who dropped void the match (ADR 0062
+   directory's seat ids, accounts, levels and teams in order, and the outcome's `botsPerClient` must match the
+   launched `bots`, else roll back. Matches already in flight at upgrade without stored `bots` skip only that
+   comparison. Valid replays that disagree on who dropped void the match (ADR 0062
    section 1). A replay that ends before a departure lands (tick `last + 1` of the departure the other replay's
    `header.end.departures` records) cannot record it and is silent on that seat, not a disagreement: a leaver's own
    replay stops at its last stamped tick and never names its own departure (`NetSession::departures` lists only the
@@ -66,6 +69,9 @@ every `RETRY_MS`.
 timeout is only for a stuck object, never a pacing mechanism.
 
 ## Re-simulation
+
+The ranked setup must be normal and have no scenario override. The Rust validator checks this before
+re-simulation, independently of the directory and client. A rejected setup cannot award points.
 
 The validator never plays in real time (owner, 2026-11-30). It re-simulates ticks back to back as fast as the sim runs,
 with no wall-clock pacing, sleeps or per-tick timers. The only reason to split the work is the CPU limit of one
@@ -113,7 +119,9 @@ under 10 ms; a rare longer one (the first steps of a cold isolate) is tolerated.
 - **Equivalence.** Stepping in any budget, with or without a resume before every step, gives exactly the one-shot
   verdict and outcome (`resumed_validation_matches_one_shot_validation`, the validator's Bun test over every fixture
   and tamper case, and the MatchValidator test with an instance evicted before every step).
-- One validator instance per object: two objects in one isolate never share a stepped match.
+- One validator instance per object: two objects in one isolate never share a stepped match. A replay session does not allocate or
+  record solo spectator history and builds no drawable replicas; the validator needs only its own state and
+  input cursors.
 
 ### Requests per match
 
@@ -199,7 +207,9 @@ documents directory (what `sim-derive derive` writes):
 
 The object builds the `botzin-sim-docs` manifest from the three entries; the validator checks each document against
 it again (`CorruptDocument`). A hash the assets do not hold makes the replay invalid (`UnknownDocument`); any other fetch
-failure is retried. The same layout can be published under the game site's `/validation/` path.
+failure is retried. Asset transport rejections and response-body read failures become
+`DocumentsUnavailableError` and are retried at `RETRY_MS`, not counted as an invalid replay. Malformed manifest
+content is not a transport failure. The same layout can be published under the game site's `/validation/` path.
 
 ## Tunables
 

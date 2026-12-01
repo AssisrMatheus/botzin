@@ -190,6 +190,12 @@ impl ShapeLibrary {
 /// The static collision world: optional terrain, `TSStatic`s, `InteriorInstance`s and mission area.
 #[derive(Clone, Debug)]
 pub struct StaticsWorld {
+    /// The mission's immutable trigger bounds.
+    kill_boxes: Vec<crate::damage_model::WorldBox>,
+    /// The mission's immutable physical-zone bounds.
+    zone_boxes: Vec<crate::damage_model::WorldBox>,
+    /// Armor slope cosines keyed by the exact run and jump angles.
+    slopes: BTreeMap<[u32; 2], [f32; 2]>,
     /// The terrain object, or `None` for an interior-only map (T-239).
     terrain: Option<TerrainWorld>,
     /// The mission area for [`WorldQuery::inside_mission_area`].
@@ -249,6 +255,34 @@ fn build_faces(statics: &[StaticObject]) -> Vec<StaticFaces> {
 }
 
 impl StaticsWorld {
+    /// Preloads the mission volumes for a world built without static geometry.
+    pub(crate) fn preload_volumes(&mut self, map: &MapDef) {
+        self.kill_boxes = map
+            .kill_volumes
+            .iter()
+            .map(crate::hazard::kill_volume_box)
+            .collect();
+        self.zone_boxes = map
+            .physical_zones
+            .iter()
+            .map(crate::hazard::physical_zone_box)
+            .collect();
+    }
+
+    /// Preloads the slope limits of every defined bot armor.
+    pub(crate) fn preload_armors(&mut self, pack: &botzin_game_schema::content::ContentPack) {
+        for bot in pack.bots.values() {
+            let armor = &bot.armor;
+            let _ = self
+                .slopes
+                .entry([
+                    armor.run_surface_angle.to_bits(),
+                    armor.jump_surface_angle.to_bits(),
+                ])
+                .or_insert_with(|| crate::player_move::surface_cosines(armor));
+        }
+    }
+
     /// A world of the terrain alone (no statics or interiors).
     #[must_use]
     pub const fn terrain_only(terrain: TerrainWorld) -> Self {
@@ -257,6 +291,9 @@ impl StaticsWorld {
         Self {
             terrain: Some(terrain),
             area,
+            slopes: BTreeMap::new(),
+            kill_boxes: Vec::new(),
+            zone_boxes: Vec::new(),
             statics: Vec::new(),
             faces: Vec::new(),
             interiors: Vec::new(),
@@ -269,6 +306,9 @@ impl StaticsWorld {
         Self {
             terrain: None,
             area,
+            slopes: BTreeMap::new(),
+            kill_boxes: Vec::new(),
+            zone_boxes: Vec::new(),
             statics: Vec::new(),
             faces: Vec::new(),
             interiors: Vec::new(),
@@ -384,13 +424,18 @@ impl StaticsWorld {
         }
         let faces = build_faces(&statics);
 
-        Ok(Self {
+        let mut world = Self {
             terrain,
             area: map.mission_area,
+            slopes: BTreeMap::new(),
+            kill_boxes: Vec::new(),
+            zone_boxes: Vec::new(),
             statics,
             faces,
             interiors,
-        })
+        };
+        world.preload_volumes(map);
+        Ok(world)
     }
 
     /// The interiors, in mission-file order.
@@ -464,6 +509,22 @@ impl StaticsWorld {
 }
 
 impl WorldQuery for StaticsWorld {
+    fn kill_boxes(&self) -> &[crate::damage_model::WorldBox] {
+        &self.kill_boxes
+    }
+    fn zone_boxes(&self) -> &[crate::damage_model::WorldBox] {
+        &self.zone_boxes
+    }
+    fn surface_cosines(&self, armor: &botzin_game_schema::content::ArmorDef) -> [f32; 2] {
+        self.slopes
+            .get(&[
+                armor.run_surface_angle.to_bits(),
+                armor.jump_surface_angle.to_bits(),
+            ])
+            .copied()
+            .unwrap_or_else(|| crate::player_move::surface_cosines(armor))
+    }
+
     /// The terrain's masks, or empty for an interior-only map.
     fn fluid_masks(&self) -> &[crate::fluid_mask::FluidMask] {
         self.terrain.as_ref().map_or(&[], TerrainWorld::fluid_masks)

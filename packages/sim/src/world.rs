@@ -94,6 +94,19 @@ impl CollisionPoly {
 
 /// Read-only questions the rules ask about the static world. Implementations hold no mutable state.
 pub trait WorldQuery {
+    /// Mission-order kill-volume bounds preloaded with the world.
+    fn kill_boxes(&self) -> &[crate::damage_model::WorldBox] {
+        &[]
+    }
+    /// Mission-order physical-zone bounds preloaded with the world.
+    fn zone_boxes(&self) -> &[crate::damage_model::WorldBox] {
+        &[]
+    }
+    /// The preloaded cosines for the armor's run and jump slope limits.
+    fn surface_cosines(&self, armor: &botzin_game_schema::content::ArmorDef) -> [f32; 2] {
+        crate::player_move::surface_cosines(armor)
+    }
+
     /// The collision polygons of every object in the player's collision-move mask that overlap the world box
     /// `min..max` (`Container::findObjects` then `Convex::getPolyList`, `bin:0x4adc80`, `bin:0x4aa7c0`), or
     /// `None` when this world has no collision model at all. The simulation does not move a bot in a world that

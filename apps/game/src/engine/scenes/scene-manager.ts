@@ -134,6 +134,20 @@ const versionsOf = (data: unknown): null | Versions =>
 const asError = (cause: unknown): Error =>
   cause instanceof Error ? cause : new Error(String(cause));
 
+/** Runs every cleanup in ownership order and preserves each failure. */
+const cleanUp = (...steps: (() => void)[]): void => {
+  const errors: unknown[] = [];
+  for (const step of steps) {
+    try {
+      step();
+    } catch (cause) {
+      errors.push(cause);
+    }
+  }
+  if (errors.length > 0)
+    throw new AggregateError(errors, 'Scene cleanup failed');
+};
+
 /** Creates the scene manager. */
 // spec: docs/specs/game/engine/scene-management.md#the-scene-lifecycle
 export const createSceneManager = <Engine extends object>(
@@ -185,9 +199,17 @@ export const createSceneManager = <Engine extends object>(
     }
 
     active = null;
-    options.setFrame(null);
-    live.scene.dispose();
-    live.scope.dispose();
+    cleanUp(
+      () => {
+        options.setFrame(null);
+      },
+      () => {
+        live.scene.dispose();
+      },
+      () => {
+        live.scope.dispose();
+      }
+    );
   };
 
   /** Runs one transition; `generation` identifies it. */
@@ -212,10 +234,21 @@ export const createSceneManager = <Engine extends object>(
       dispatch({ generation, step, type: 'manager/stepReached' });
     };
 
+    /** Releases partial resources once, even if a disposer throws. */
+    const release = () => {
+      const scene = created;
+      created = null;
+      cleanUp(() => scene?.dispose(), scope.dispose);
+    };
+
     /** Stops a superseded or disposed transition: its half-created scene and its scope go; nothing is reported. */
     const abort = (): TransitionOutcome => {
-      created?.dispose();
-      scope.dispose();
+      try {
+        release();
+      } catch (cause) {
+        dispatch({ generation, type: 'manager/transitionAborted' });
+        return { error: asError(cause), kind: 'failed' };
+      }
       dispatch({ generation, type: 'manager/transitionAborted' });
 
       return { kind: 'aborted' };
@@ -227,8 +260,11 @@ export const createSceneManager = <Engine extends object>(
         return abort();
       }
 
-      created?.dispose();
-      scope.dispose();
+      try {
+        release();
+      } catch (cause) {
+        error = new AggregateError([error, cause], error.message);
+      }
       dispatch({
         generation,
         message: error.message,
@@ -281,8 +317,11 @@ export const createSceneManager = <Engine extends object>(
       const plan = definition.planAssets(data);
 
       if (exclusive) {
-        disposeActive();
-        dispatch({ type: 'manager/previousDisposed' });
+        try {
+          disposeActive();
+        } finally {
+          dispatch({ type: 'manager/previousDisposed' });
+        }
       }
 
       reach('loading');
@@ -392,8 +431,7 @@ export const createSceneManager = <Engine extends object>(
     disposed = true;
     pendingScope?.abort();
     pendingScope = null;
-    disposeActive();
-    store.dispose();
+    cleanUp(disposeActive, store.dispose);
   };
 
   return { dispose, loadScene, state: store.getState };

@@ -16,25 +16,35 @@ interface as with peer-to-peer. Frames the game sends are opaque bytes to the re
 
 ## Client to relay
 
-| Message | Array                                          | Meaning                                                                                                                                                                              |
-| ------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| join    | `[0, 1, roomKey: bin32, auth: bin32, id: str]` | First message, within 10 s. `roomKey = SHA-256("botzin-relay-room\|" + roomId)`; `auth = HKDF-SHA-256(secret, salt "botzin-relay-v1", info "auth")`; `id` is 128 random bits in hex. |
-| data    | `[1, to: str, channel: 0\|1, payload: bin]`    | Forward `payload` to peer `to` of the same room. Channel 0 is `reliable`, 1 is `unreliable`. An unknown `to` is dropped.                                                             |
+| Message | Array                                          | Meaning                                                                                                                                                                                                                         |
+| ------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| join    | `[0, 1, roomKey: bin32, auth: bin32, id: str]` | First message, within 10 s of TCP accept (WebSocket upgrade included). `roomKey = SHA-256("botzin-relay-room\|" + roomId)`; `auth = HKDF-SHA-256(secret, salt "botzin-relay-v1", info "auth")`; `id` is 128 random bits in hex. |
+| data    | `[1, to: str, channel: 0\|1, payload: bin]`    | Forward `payload` to peer `to` of the same room. Channel 0 is `reliable`, 1 is `unreliable`. An unknown `to` is dropped.                                                                                                        |
 
 ## Relay to client
 
-| Message    | Array                         | Meaning                                                                                                                          |
-| ---------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| welcome    | `[0, [id...]]`                | The join succeeded; the peers already in the room. Always first.                                                                 |
-| peer-join  | `[1, id]`                     | A peer entered.                                                                                                                  |
-| peer-leave | `[2, id]`                     | A peer left (closed or dropped).                                                                                                 |
-| data       | `[3, from, channel, payload]` | A forwarded payload.                                                                                                             |
-| error      | `[4, code]` then close        | `bad-join`, `auth` (the room's auth token differs: wrong secret), `room-full` (32 connections including spectators), `id-taken`. |
+| Message    | Array                         | Meaning                                                                                                              |
+| ---------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| welcome    | `[0, [id...]]`                | The join succeeded; the peers already in the room. Always first.                                                     |
+| peer-join  | `[1, id]`                     | A peer entered.                                                                                                      |
+| peer-leave | `[2, id]`                     | A peer left (closed or dropped).                                                                                     |
+| data       | `[3, from, channel, payload]` | A forwarded payload.                                                                                                 |
+| error      | `[4, code]` then close        | `bad-join`, `auth` (the room's auth token differs: wrong secret), `room-full` (member or room capacity), `id-taken`. |
 
 The relay keeps rooms in memory, keyed by `roomKey`; the first joiner sets the room's `auth`, later joiners must match
-it (constant-time compare). An empty room is dropped. Per member the relay queues up to 1 024 messages: a full queue
-drops an `unreliable` frame and disconnects the member on a `reliable` one, so a slow receiver never reorders a
-reliable stream or holds unbounded memory. `--origin` (repeatable) pins the browser `Origin` header.
+it (constant-time compare). An empty room is dropped. `--origin` (repeatable) pins the browser `Origin` header.
+
+The native relay bounds admission and backpressure:
+
+- At most 512 accepted connections, including pending upgrades and joins; excess sockets are dropped before spawning
+  a task. One 10 s deadline from TCP accept covers both the upgrade and the first join. Refusal writes and closes
+  are bounded too.
+- At most 256 occupied rooms, with 32 members per room including spectators; a full room table still admits members
+  to an existing room with space.
+- Each member queues at most 1 024 messages and retains at most 4 MiB of encoded outbound bytes, counting an
+  in-progress write against that budget. Either limit drops an unreliable frame or kicks the receiver on a reliable
+  frame. A kick interrupts a stalled write, releasing its reservation and the connection instead of holding the
+  room and queued memory. Reliable delivery never silently drops an overflowing frame and continues the stream.
 
 ## End-to-end encryption (INV-NET-003)
 

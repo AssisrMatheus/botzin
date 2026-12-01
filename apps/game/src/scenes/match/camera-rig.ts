@@ -25,6 +25,7 @@ import {
   type DevCamera,
   verticalFov
 } from '../../renderer/dev-camera.ts';
+import { createControlEye } from './control-eye.ts';
 import { PROJECTILE_CAMERA } from './data/weapon-presentation.ts';
 
 /** The camera values (the lever group `camera`, `renderer/camera-params.ts`). */
@@ -970,11 +971,12 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     lookCameraAt(camera, lookTarget);
   };
 
+  const controlNode = createControlEye();
+
   /** Writes the world position of a bot holder's `Eye` node (its render eye transform) into `eyeTorque`. */
   const eyeOf = (holder: Object3D) => {
-    const eye = holder.getObjectByName('Eye') ?? holder;
+    const eye = controlNode(holder);
 
-    // The caller has updated the holder's matrices (`updateMatrixWorld(true)`), so the world position is the matrix's.
     eyeScene.setFromMatrixPosition(eye.matrixWorld);
     // `sceneToTorque` without its arrays: scene `(x, y, z)` is Torque `(x, -z, y)`.
     eyeTorque[0] = eyeScene.x;
@@ -1058,7 +1060,6 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     let pastVertical = false;
 
     if (target.kind === 'bot' && holder !== undefined) {
-      holder.updateMatrixWorld(true);
       eyeOf(holder);
       // spec: docs/research/hud-allocation.md (T-331 `rig.sample`: the readouts in one Float64Array, no boxed returns)
       state.sampleInput.alpha = snapshot.alpha;
@@ -1080,7 +1081,6 @@ export const createMatchRig = (deps: MatchRigDeps) => {
       if (holder !== undefined) {
         // `Camera::processTick`: the centre is the orbited object's render eye transform (stock `camera.cc:198`).
         if (target.mode === 'botOrbit' || target.mode === 'death') {
-          holder.updateMatrixWorld(true);
           eyeOf(holder);
           director.remember(eyeTorque[0], eyeTorque[1], eyeTorque[2]);
         } else if (target.mode === 'object' || target.mode === 'item') {

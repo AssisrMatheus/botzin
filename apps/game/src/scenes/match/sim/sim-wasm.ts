@@ -186,11 +186,35 @@ const isWasmFunction = (
   value: unknown
 ): value is (...args: number[]) => unknown => typeof value === 'function';
 
+/** The latest module digest and compilation, shared by concurrent loads and rematches. */
+let compiled:
+  undefined | { digest: string; module: Promise<WebAssembly.Module> };
+
+/** Compiles a stable snapshot of the supplied byte range once per simulation version. */
+const compileSim = async (bytes: BufferSource) => {
+  const source = ArrayBuffer.isView(bytes)
+    ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength).slice()
+    : new Uint8Array(bytes.slice(0));
+  const digest = Array.from(
+    new Uint8Array(await crypto.subtle.digest('SHA-256', source))
+  ).join(',');
+  if (compiled?.digest === digest) return compiled.module;
+  const module = WebAssembly.compile(source);
+  const entry = { digest, module };
+  compiled = entry;
+  try {
+    return await module;
+  } catch (cause) {
+    if (compiled === entry) compiled = undefined;
+    throw cause;
+  }
+};
+
 /** Instantiates the simulation module from its bytes and returns its API. */
 export const loadSimWasm = async (bytes: BufferSource) => {
   // Typed explicitly: `bun lint`'s type checker loses this overload's return type.
   const instance: WebAssembly.Instance = await WebAssembly.instantiate(
-    await WebAssembly.compile(bytes)
+    await compileSim(bytes)
   );
   const { exports } = instance;
   const { memory } = exports;
@@ -721,7 +745,10 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     const cpuTuning = {
       /** The tables in force, as JSON. */
       read: () => {
-        const length = must('botzin_sim_cpu_tuning_len');
+        const length =
+          exports.botzin_sim_cpu_tuning_session_len === undefined
+            ? must('botzin_sim_cpu_tuning_len')
+            : must('botzin_sim_cpu_tuning_session_len', handle);
 
         return new TextDecoder().decode(
           new Uint8Array(

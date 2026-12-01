@@ -119,6 +119,7 @@ pub fn upsert_committed(row: &LedgerRow<'_>) -> BuiltQuery {
                     MatchAwards::OpponentSetKey,
                     MatchAwards::UpdatedAt,
                 ])
+                .action_and_where(Expr::col(MatchAwards::State).eq("pending"))
                 .to_owned(),
         )
         .build(SqliteQueryBuilder)
@@ -192,7 +193,7 @@ pub fn apply_commit(
     account_id: &str,
     bonus: i64,
     credits: i64,
-    level: i64,
+    match_id: &str,
     ended_at: i64,
 ) -> BuiltQuery {
     let mut stmt = Query::update();
@@ -212,9 +213,11 @@ pub fn apply_commit(
         )
         .value(
             Progress::HighestLevel,
-            Expr::cust_with_values("MAX(highest_level, ?)", [level]),
+            Expr::cust_with_values("MAX(CASE WHEN highest_level BETWEEN 1 AND 3 THEN highest_level ELSE 1 END,
+                  CASE WHEN committed_points + ? >= 2000 THEN 3 WHEN committed_points + ? >= 500 THEN 2 ELSE 1 END)", [bonus, bonus]),
         )
-        .and_where(Expr::col(Accounts::Id).eq(account_id));
+        .and_where(Expr::col(Accounts::Id).eq(account_id))
+        .and_where(Expr::cust_with_values("NOT EXISTS (SELECT 1 FROM match_awards WHERE match_id = ? AND account_id = accounts.id AND state IN ('committed', 'rolled_back'))", [match_id]));
     if bonus != 0 {
         let _ = stmt.value(Progress::ReachedAt, ended_at);
     }

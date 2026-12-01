@@ -92,6 +92,8 @@ type Kept = { code: number; outcome: null | Outcome; report: string };
 
 /** The validator's state, stored under `meta`. */
 type Meta = {
+  /** Absent in matches already in flight at upgrade. */
+  bots?: number;
   channel: number;
   /** Until when the first report waits for the others (ms). */
   collectUntil: number;
@@ -318,6 +320,20 @@ export class MatchValidator {
   private async awards(meta: Meta, disagree: boolean, primary: number) {
     const outcome = meta.verdicts[primary]?.outcome;
     if (!outcome) return null;
+    if (
+      (meta.bots !== undefined && outcome.botsPerClient !== meta.bots) ||
+      outcome.seats.length !== meta.seats.length ||
+      outcome.seats.some(({ account, client, level, team }, index) => {
+        const room = meta.seats[index];
+        return (
+          room?.seat !== client ||
+          room.account !== account ||
+          room.level !== level ||
+          room.team !== team
+        );
+      })
+    )
+      return null;
     const accountIds = outcome.seats.flatMap(({ account }) =>
       account === null ? [] : [account]
     );
@@ -387,25 +403,6 @@ export class MatchValidator {
         entry.outcome.ticks > best.outcome.ticks ? entry : best,
       first
     );
-    const outcome = primary.outcome;
-    // The signed header must carry the accounts and levels the room seated (the directory's seat tickets).
-    /** The seats as `[seat, account, level]`, comparable as text. */
-    const seated = (
-      seats: { account: null | string; level: number; seat: number }[]
-    ) =>
-      JSON.stringify(
-        seats.map(({ account, level, seat }) => [seat, account, level])
-      );
-    if (
-      seated(
-        outcome.seats.map(({ account, client, level }) => ({
-          account,
-          level,
-          seat: client
-        }))
-      ) !== seated(meta.seats)
-    )
-      return { kind: 'rollback', reason: 'seats differ from the room' };
     // ADR 0062 section 1: valid replays of one match that disagree on who dropped void it.
     const departures = await Promise.all(
       valid.map(async ({ index }) => {
@@ -419,7 +416,7 @@ export class MatchValidator {
       departures[valid.indexOf(primary)] ?? ([] as [number, number][]);
     const disagree = valid.some((other, at) =>
       disagrees(
-        { departures: primaryDepartures, outcome },
+        { departures: primaryDepartures, outcome: primary.outcome },
         { departures: departures[at] ?? [], outcome: other.outcome }
       )
     );
@@ -539,6 +536,7 @@ export class MatchValidator {
       !replay ||
       typeof body.matchId !== 'string' ||
       !Array.isArray(body.seats) ||
+      !Number.isSafeInteger(body.bots) ||
       typeof body.channel !== 'number' ||
       typeof body.endedAt !== 'number' ||
       typeof body.expectedReports !== 'number' ||
@@ -552,6 +550,7 @@ export class MatchValidator {
       return answer(400, { error: 'other_match' });
     const now = Date.now();
     const meta: Meta = {
+      bots: body.bots,
       channel: body.channel,
       collectUntil: now + tunable(this.env.COLLECT_MS, DEFAULTS.COLLECT_MS),
       deadline: now + tunable(this.env.TIMEOUT_MS, DEFAULTS.TIMEOUT_MS),

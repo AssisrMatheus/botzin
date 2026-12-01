@@ -68,15 +68,6 @@ pub struct AwardValues<'a> {
     pub credits: i64,
 }
 
-/// An award to commit, with the level the account reaches with it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CommitEntry<'a> {
-    /// Award values.
-    pub award: AwardValues<'a>,
-    /// Level for the new total (`botzin_progression::level_for`); stored as `MAX(highest_level, level)`.
-    pub level: i64,
-}
-
 /// An account's committed totals and ranking keys (`accounts` progression columns).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgressionRow {
@@ -147,7 +138,7 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
                 (sql, vals.0)
             })
             .collect();
-        self.executor().execute_batch(&stmts).await
+        self.executor().execute_batch(&stmts).await.map(|_| ())
     }
 
     /// Loads every ledger row of a match.
@@ -162,21 +153,28 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
 
     /// Commits awards atomically: stores each as committed (replacing pending values) and adds it to the totals.
     ///
-    /// The caller has already skipped accounts whose award is committed or rolled back.
+    /// Each update checks the live ledger row in the same transaction before applying the delta.
     ///
     /// # Errors
     /// Returns [`StoreError`] on database failure.
     pub async fn commit_awards(
         &self,
         match_id: &str,
-        entries: &[CommitEntry<'_>],
+        entries: &[AwardValues<'_>],
         ended_at: i64,
         opponent_key: &str,
         now: i64,
     ) -> Result<(), StoreError> {
         let mut stmts = Vec::with_capacity(entries.len().saturating_mul(2));
-        for entry in entries {
-            let award = entry.award;
+        for award in entries {
+            let (sql, vals) = ledger::apply_commit(
+                award.account_id,
+                award.bonus,
+                award.credits,
+                match_id,
+                ended_at,
+            );
+            stmts.push((sql, vals.0));
             let (sql, vals) = ledger::upsert_committed(&LedgerRow {
                 match_id,
                 account_id: award.account_id,
@@ -187,16 +185,8 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
                 now,
             });
             stmts.push((sql, vals.0));
-            let (sql, vals) = ledger::apply_commit(
-                award.account_id,
-                award.bonus,
-                award.credits,
-                entry.level,
-                ended_at,
-            );
-            stmts.push((sql, vals.0));
         }
-        self.executor().execute_batch(&stmts).await
+        self.executor().execute_batch(&stmts).await.map(|_| ())
     }
 
     /// Marks every pending award of a match rolled back; committed awards stay. Returns the rows changed.

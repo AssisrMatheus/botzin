@@ -1,12 +1,7 @@
 //! One tuning table per difficulty (spec "Difficulties"): every value a difficulty changes in perception, search,
 //! tactics and execution, in one place, lever-tunable in development (the `cpu` lever group) and written back here.
 //!
-//! [`tuning`] returns the table of a difficulty: the defaults below, or a lever override set through
-//! [`set_override`]. The override is per thread (one simulation per WASM instance; one test per thread), is set only
-//! by the debug FFI of a local match ([`crate::ffi`], INV-LEVERS-001: a lever never changes what a networked match
-//! reads), and is part of no match state, so a match with the defaults is unaffected by it.
-
-use std::cell::Cell;
+//! Local runs own their optional tables in tick storage. Networked ticks always use the defaults.
 
 use botzin_game_schema::state::{CpuDifficulty, CpuGoal};
 use serde::{Deserialize, Serialize};
@@ -283,20 +278,18 @@ pub const DEFAULTS: [Tuning; 3] = [
 ];
 
 thread_local! {
-    /// The lever override of this thread's simulation, when one is set.
-    static OVERRIDE: Cell<Option<[Tuning; 3]>> = const { Cell::new(None) };
     /// The JSON the lever group last read ([`write_json`]).
     static JSON: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Writes the tables in force as JSON ([`Tables`]) into this thread's buffer; returns its length.
 #[must_use]
-pub fn write_json() -> usize {
+pub fn write_json(values: &[Tuning; 3]) -> usize {
     JSON.with(|buffer| {
         let mut bytes = buffer.borrow_mut();
 
         bytes.clear();
-        if serde_json::to_writer(&mut *bytes, &Tables::current()).is_err() {
+        if serde_json::to_writer(&mut *bytes, &Tables::from_values(*values)).is_err() {
             bytes.clear();
         }
         bytes.len()
@@ -309,36 +302,21 @@ pub fn json_ptr() -> *const u8 {
     JSON.with(|buffer| buffer.borrow().as_ptr())
 }
 
-/// The index of `difficulty` in [`DEFAULTS`].
-const fn index(difficulty: CpuDifficulty) -> usize {
+/// Selects the difficulty's table from this run's tables.
+pub(crate) const fn select(tables: &[Tuning; 3], difficulty: CpuDifficulty) -> &Tuning {
+    let [novice, advanced, pro] = tables;
     match difficulty {
-        CpuDifficulty::Novice => 0,
-        CpuDifficulty::Advanced => 1,
-        CpuDifficulty::Pro => 2,
+        CpuDifficulty::Novice => novice,
+        CpuDifficulty::Advanced => advanced,
+        CpuDifficulty::Pro => pro,
     }
 }
 
-/// The tuning of `difficulty`: the lever override when one is set, else the default.
+/// The default tuning of `difficulty`.
 // spec: docs/specs/game/cpu-players.md#difficulties
 #[must_use]
 pub fn tuning(difficulty: CpuDifficulty) -> Tuning {
-    let tables = OVERRIDE.with(Cell::get).unwrap_or(DEFAULTS);
-
-    tables
-        .get(index(difficulty))
-        .copied()
-        .unwrap_or(DEFAULTS[0])
-}
-
-/// The three tables in force on this thread, in difficulty order.
-#[must_use]
-pub fn tables() -> [Tuning; 3] {
-    OVERRIDE.with(Cell::get).unwrap_or(DEFAULTS)
-}
-
-/// Sets (or, with `None`, clears) this thread's lever override. Only the debug FFI of a local match calls it.
-pub fn set_override(tables: Option<[Tuning; 3]>) {
-    OVERRIDE.with(|cell| cell.set(tables));
+    *select(&DEFAULTS, difficulty)
 }
 
 /// The tables as the `cpu` lever group reads them: `{ "novice": {...}, "advanced": {...}, "pro": {...} }`.
@@ -354,10 +332,10 @@ pub struct Tables {
 }
 
 impl Tables {
-    /// The tables in force on this thread.
+    /// Names the three tables supplied by the session.
     #[must_use]
-    pub fn current() -> Self {
-        let [novice, advanced, pro] = tables();
+    pub fn from_values(values: [Tuning; 3]) -> Self {
+        let [novice, advanced, pro] = values;
 
         Self {
             novice,
@@ -443,18 +421,17 @@ pub fn check(table: &Tuning) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Parses the `cpu` lever group's JSON ([`Tables`]), checks it and sets it as this thread's override.
+/// Parses the `cpu` lever group's JSON ([`Tables`]), and checks each table.
 ///
 /// # Errors
 ///
 /// [`Refusal`] when the bytes are not the tables or a value is out of range; nothing is set then.
-pub fn set_from_json(bytes: &[u8]) -> Result<(), Refusal> {
+pub fn parse(bytes: &[u8]) -> Result<[Tuning; 3], Refusal> {
     let tables: Tables = serde_json::from_slice(bytes).map_err(|_| Refusal::Malformed)?;
     let array = tables.into_array();
 
     for table in &array {
         check(table)?;
     }
-    set_override(Some(array));
-    Ok(())
+    Ok(array)
 }

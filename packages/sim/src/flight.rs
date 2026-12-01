@@ -383,6 +383,7 @@ impl ProjectileStep for BallisticFlight {
             now,
             area: Some(mission_bounds(&map.mission_area)),
             wind: wind_vector(&state.wind),
+            zones: ctx.world.zone_boxes(),
             map,
         };
         let mut removed = ctx.take_removed();
@@ -545,6 +546,8 @@ fn spawn_fragments(
 /// What every projectile of one tick shares.
 #[derive(Clone, Copy)]
 struct TickContext<'a> {
+    /// Preloaded physical-zone bounds.
+    zones: &'a [WorldBox],
     /// The tick's simulation time.
     now: SimMs,
     /// The `MissionArea` the counter clamp reads.
@@ -616,7 +619,7 @@ fn flight_environment(
     // `bin:0x4b1f10`). `HYPOTHESIS` (T-239): evaluated at `current.position` on every tick (the original starts at
     // `1.0` in `ShapeBase::ShapeBase` `bin:0x4c2053` and updates at the end of tick 1 in `simulate`).
     let gravity_scale = if ballistic {
-        crate::hazard::physical_zone_gravity_mod(shared.map, position)
+        crate::hazard::gravity_in_zones(shared.map, shared.zones, position)
     } else {
         GRAVITY_SCALE
     };

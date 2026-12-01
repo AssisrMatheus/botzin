@@ -492,7 +492,8 @@ if (previous) {
     fail('invalid previous stable assets pin');
   /**
    * The dated folders of one kind in the previous release.
-   * @param kind
+   * @param {string} kind - Subdirectory kind (`client` or `assets`).
+   * @returns {string[]} Dated folder names present in the previous release.
    */
   const presentIn = (/** @type {string} */ kind) =>
     readdirSync(join(previous, kind), { withFileTypes: true })

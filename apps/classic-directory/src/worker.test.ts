@@ -63,8 +63,9 @@ const createStore = () => {
       /** Reads the pending delivery time. */
       getAlarm: () => Promise.resolve(scheduled),
       /** Reads clones of every value under a prefix, in key order. */
-      list: <V>({ limit, prefix }: { limit?: number; prefix: string }) =>
-        Promise.resolve(
+      list: <V>({ limit, prefix }: { limit?: number; prefix: string }) => {
+        reads.push(prefix + '*');
+        return Promise.resolve(
           new Map(
             [...copy]
               .filter(([key]) => key.startsWith(prefix))
@@ -72,7 +73,8 @@ const createStore = () => {
               .slice(0, limit)
               .map(([key, value]) => [key, structuredClone(value) as V])
           )
-        ),
+        );
+      },
       /** Writes a clone of one value. */
       put: (key, value) => {
         copy.set(key, structuredClone(value));
@@ -198,6 +200,16 @@ test('a new player reads the last twenty global messages after the shard restart
   const history = await restarted.call({ op: 'globalMessages' });
   expect(history.status).toBe(200);
   expect(history.value).toMatchObject(lines.slice(1));
+});
+
+test('a lobby chat poll reads only its own channel', async () => {
+  const shard = createShard();
+  await shard.call({ op: 'globalMessages' });
+  shard.store.reads.length = 0;
+  expect((await shard.call({ channel: 2, op: 'channelMessages' })).status).toBe(
+    200
+  );
+  expect(shard.store.reads).toEqual(['chat/1']);
 });
 
 describe('room heartbeat expiry', () => {

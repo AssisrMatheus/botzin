@@ -42,7 +42,7 @@ WebP or AVIF for images; Ogg for sounds; JSON for data. An original format is al
 
 `asset-pack atlas` writes the UI's icon atlases (`general`, `weapons`) and the HUD's glyph atlas (`glyphs`, T-424,
 ADR 0042) to `client/ui/atlas/<name>.webp` and `<name>.json` under
-the pack output, deterministic and git-ignored. They are the `ui/atlases` bundle of a release: the bundle step lists
+the pack output, deterministic and git-ignored. The atlas determinism test builds into two independent output directories and compares the nonempty image and manifest bytes, so an existing output cannot mask a failed rebuild. They are the `ui/atlases` bundle of a release: the bundle step lists
 each image and its manifest with the role `atlas` and requires the bundle (`tooling/asset-pack/src/bundles.rs`,
 T-413), so `asset-pack atlas` runs before it. The client reads them from this bundle in development and in every
 build, through the app's assets base (`apps/game/src/shell/match-hud/ui-bundle.ts`, T-424, T-427; the shell reads this

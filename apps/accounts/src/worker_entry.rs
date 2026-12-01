@@ -62,7 +62,7 @@ fn start() {
 /// Returns [`worker::Error`] only when constructing a [`Response`] fails.
 // spec: docs/specs/networking/accounts.md#routes
 #[event(fetch)]
-pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> worker::Result<Response> {
+pub async fn fetch(req: Request, env: Env, _ctx: Context) -> worker::Result<Response> {
     let url = req.url()?;
     let path = url.path().to_owned();
     let query = url.query().unwrap_or_default().to_owned();
@@ -123,7 +123,10 @@ pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> worker::Result<
     let body = if matches!(method.as_str(), "GET" | "HEAD") {
         Vec::new()
     } else {
-        req.bytes().await.unwrap_or_default()
+        match bounded_body(&req, &path).await? {
+            Some(bytes) => bytes,
+            None => return Response::error("Request too large", 413),
+        }
     };
 
     let http_req = HttpRequest {
@@ -157,7 +160,7 @@ pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> worker::Result<
         pepper,
         WorkerClock,
         WorkerEntropy,
-        WorkerTurnstile::from_secret(turnstile_secret),
+        WorkerTurnstile::from_secret(turnstile_secret, environment.as_deref()),
         select_email_adapter_from_env(&env),
         site_url,
     )
@@ -192,4 +195,39 @@ fn json_worker_response<T: serde::Serialize>(status: u16, value: &T) -> worker::
     Ok(Response::from_bytes(bytes)?
         .with_status(status)
         .with_headers(headers))
+}
+
+/// Reads the request stream in bounded chunks, checking the cumulative size before copying.
+async fn bounded_body(req: &Request, path: &str) -> worker::Result<Option<Vec<u8>>> {
+    let limit = crate::service::body_limit(path);
+    if req
+        .headers()
+        .get("Content-Length")?
+        .and_then(|v| v.parse::<u64>().ok())
+        .is_some_and(|n| n > limit as u64)
+    {
+        return Ok(None);
+    }
+
+    let mut bytes = Vec::new();
+    if let Some(stream) = req.inner().body() {
+        let reader: worker::web_sys::ReadableStreamDefaultReader =
+            stream.get_reader().dyn_into().map_err(JsValue::from)?;
+        loop {
+            let chunk = worker::wasm_bindgen_futures::JsFuture::from(reader.read()).await?;
+            if Reflect::get(&chunk, &"done".into())?.is_truthy() {
+                break;
+            }
+            let data: Uint8Array = Reflect::get(&chunk, &"value".into())?.dyn_into()?;
+            let len = data.length() as usize;
+            if len > limit.saturating_sub(bytes.len()) {
+                drop(reader.cancel());
+                return Ok(None);
+            }
+            let start = bytes.len();
+            bytes.resize(start + len, 0);
+            data.copy_to(bytes.split_at_mut(start).1);
+        }
+    }
+    Ok(Some(bytes))
 }

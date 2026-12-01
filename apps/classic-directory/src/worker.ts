@@ -216,10 +216,40 @@ export class ClassicDirectory {
       request,
       (change, scope) =>
         this.state.storage.transaction(async (tx) => {
-          const stored = await tx.list<Room>({ prefix: 'room/' });
-          const chats = await tx.list<Channels[number]>({ prefix: 'chat/' });
-          const mail = await tx.list<Guest>({ prefix: 'guest/' });
-          const ended = await tx.list<FinishedMatch>({ prefix: 'finished/' });
+          const op = scope.op ?? '';
+          const chat =
+            op === 'globalMessages' || op === 'globalSay'
+              ? 4
+              : op === 'channelMessages' || op === 'channelSay'
+                ? [1, 2, 3, 888].indexOf(scope.channel ?? 0)
+                : -1;
+          const contacts = op.startsWith('buddy');
+          const allRooms = ['create', 'join', 'list'].includes(op);
+          const stored = allRooms
+            ? await tx.list<Room>({ prefix: 'room/' })
+            : new Map<string, Room>();
+          if (scope.id && !contacts && chat < 0 && !allRooms) {
+            const key = 'room/' + scope.id;
+            const room = await tx.get<Room>(key);
+            if (room) stored.set(key, room);
+          }
+          const chats = new Map<string, Channels[number]>();
+          if (chat >= 0) {
+            const key = 'chat/' + String(chat);
+            const lines = await tx.get<Channels[number]>(key);
+            if (lines) chats.set(key, lines);
+          }
+          const mail = contacts
+            ? await tx.list<Guest>({ prefix: 'guest/' })
+            : new Map<string, Guest>();
+          const ended =
+            op === 'finish'
+              ? await tx.list<FinishedMatch>({ prefix: 'finished/' })
+              : new Map<string, FinishedMatch>();
+          if (scope.roundKey) {
+            const match = await tx.get<FinishedMatch>(scope.roundKey);
+            if (match) ended.set(scope.roundKey, match);
+          }
           const guests = [...mail.values()];
           const finished = [...ended.values()];
           const rooms = [...stored.values()];

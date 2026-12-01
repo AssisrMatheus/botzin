@@ -27,7 +27,7 @@ pub enum World {
     /// The historical flat recording.
     Flat(FlatWorld),
     /// The original terrain and placed collision shapes.
-    Full(StaticsWorld),
+    Full(Box<StaticsWorld>),
 }
 impl WorldQuery for World {
     /// The recorded world has no movement collision model.
@@ -108,7 +108,7 @@ impl Fixture {
         if world.statics().len() != 34 {
             return Err("expected 34 statics".into());
         }
-        Self::with_world(content, World::Full(world))
+        Self::with_world(content, World::Full(Box::new(world)))
     }
 
     /// Start a match with a supplied immutable world.

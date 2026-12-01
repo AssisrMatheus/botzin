@@ -67,6 +67,8 @@ and a new chase attachment starts with no blimp lift, so the camera sits level b
 
 The match rig is ported behaviour: its rules come from the original (camera follow chosen by the simulation, the
 original's distances) and stay cited as they are now. The other rigs are presentation the port designs.
+The match rig shares its cached control-eye lookup and ancestor-only matrix update with the
+[match frame](../scenes/match.md#the-driver); neither searches or refreshes the entire holder subtree every frame.
 
 ## Levers
 

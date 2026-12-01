@@ -344,3 +344,37 @@ describe('the built simulation', () => {
     ).toThrow();
   });
 });
+
+test('local sessions on one WASM instance own and release their CPU tuning', async () => {
+  const module = await loadSimWasm(await Bun.file(WASM).arrayBuffer());
+  if (module instanceof Error) throw module;
+  /** Starts another local session on this instance. */
+  const open = () => {
+    const session = module.createSession({
+      content: CONTENT,
+      setup: JSON.stringify(hotSeatSetup('world_1', [2, 3])),
+      terrain: flatTerrain()
+    });
+    if (session instanceof Error) throw session;
+    return session;
+  };
+  const first = open();
+  const second = open();
+  try {
+    const defaults = second.cpuTuning.read();
+    const tables = JSON.parse(defaults) as { pro: { aimError: number } };
+    tables.pro.aimError = 0.01;
+    expect(first.cpuTuning.write(JSON.stringify(tables))).toBe(0);
+    expect(JSON.parse(first.cpuTuning.read())).toEqual(tables);
+    expect(second.cpuTuning.read()).toBe(defaults);
+  } finally {
+    first.free();
+  }
+  const third = open();
+  try {
+    expect(third.cpuTuning.read()).toBe(second.cpuTuning.read());
+  } finally {
+    second.free();
+    third.free();
+  }
+});

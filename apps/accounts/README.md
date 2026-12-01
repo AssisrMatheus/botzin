@@ -10,6 +10,7 @@ Optional account service running on Cloudflare Workers (Rust / `workers-rs`) and
   `user_salt || client_key`. Configure in Cloudflare with `wrangler secret put ACCOUNT_PEPPER`.
 - `ENVIRONMENT=development`: enables a fixed development pepper locally when `ACCOUNT_PEPPER` is unset. Never set
   `ENVIRONMENT=development` in production.
+- `TURNSTILE_SECRET_KEY` is required for registration, login and password recovery outside explicit development.
 - `DB`: Cloudflare D1 database binding (`migrations/` applied via `wrangler d1 migrations apply botzin-accounts`).
 - `LOGIN_LIMITER` (optional): Cloudflare Rate Limiting binding for per-IP login throttling.
 

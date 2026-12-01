@@ -7,15 +7,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use botzin_progression::{RankEntry, level_for, page_positions, patent};
+use botzin_progression::{RankEntry, page_positions, patent};
 use serde::{Deserialize, Serialize};
 
 use super::{AccountService, Clock, Entropy, HttpRequest, HttpResponse};
 use crate::crypto::constant_time_eq;
 use crate::email::adapter::EmailAdapter;
-use crate::ledger::{
-    AwardRow, AwardState, AwardValues, CommitEntry, ProgressionRow, opponent_set_key,
-};
+use crate::ledger::{AwardRow, AwardState, AwardValues, ProgressionRow, opponent_set_key};
 use crate::store::{SqlExecutor, StoreError};
 use crate::ticket::{SEAT_TICKET_TTL_SECS, SeatTicket, sign_seat_ticket};
 use crate::turnstile::TurnstileVerifier;
@@ -381,18 +379,13 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
                 Some(AwardState::Committed) => "already_committed",
                 Some(AwardState::RolledBack) => "rolled_back",
                 Some(AwardState::Pending) | None => {
-                    let Some(account) = self.store.progression(&award.account_id).await? else {
+                    if self.store.progression(&award.account_id).await?.is_none() {
                         return Ok(HttpResponse::error(404, "unknown_account"));
-                    };
-                    let points = account.points.saturating_add(award.bonus);
-                    let level = level_for(points, level_u8(account.highest_level));
-                    entries.push(CommitEntry {
-                        award: AwardValues {
-                            account_id: &award.account_id,
-                            bonus: award.bonus,
-                            credits: award.credits,
-                        },
-                        level: i64::from(level),
+                    }
+                    entries.push(AwardValues {
+                        account_id: &award.account_id,
+                        bonus: award.bonus,
+                        credits: award.credits,
                     });
                     "committed"
                 }

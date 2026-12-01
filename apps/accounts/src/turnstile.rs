@@ -1,7 +1,6 @@
 //! Cloudflare Turnstile verification port and `wasm32` `siteverify` implementation (`T-513`).
 //!
-//! Guards `register`, `login`, and `forgot` when `TURNSTILE_SECRET_KEY` is configured; skipped when
-//! unset (local development).
+//! Guards `register`, `login`, and `forgot`. Only explicit development permits an absent secret.
 //! spec: docs/specs/networking/accounts.md#bot-protection
 
 use std::fmt::Write as _;
@@ -106,13 +105,11 @@ pub fn is_valid_siteverify_reply(body: &[u8]) -> bool {
 
 /// Cloudflare Workers `siteverify` verifier backed by `worker::Fetch`.
 // spec: docs/specs/networking/accounts.md#bot-protection
-#[cfg(target_arch = "wasm32")]
 pub struct CloudflareTurnstileVerifier {
     /// Secret key from `TURNSTILE_SECRET_KEY`.
     secret: String,
 }
 
-#[cfg(target_arch = "wasm32")]
 impl CloudflareTurnstileVerifier {
     /// Creates a verifier with the configured `TURNSTILE_SECRET_KEY`.
     #[must_use]
@@ -163,22 +160,25 @@ impl TurnstileVerifier for CloudflareTurnstileVerifier {
 }
 
 /// Runtime-selected Turnstile verifier for the Cloudflare Worker entry point.
-#[cfg(target_arch = "wasm32")]
 pub enum WorkerTurnstile {
     /// Verification skipped because `TURNSTILE_SECRET_KEY` is unset or empty.
     Disabled(DisabledTurnstileVerifier),
+    /// A deployed worker is missing its verification secret.
+    Misconfigured,
     /// Verification active against Cloudflare `siteverify`.
     Cloudflare(CloudflareTurnstileVerifier),
 }
 
-#[cfg(target_arch = "wasm32")]
 impl WorkerTurnstile {
     /// Builds a [`WorkerTurnstile`] from the optional `TURNSTILE_SECRET_KEY` secret.
     #[must_use]
-    pub fn from_secret(secret: Option<String>) -> Self {
-        match secret {
-            Some(s) if !s.is_empty() => Self::Cloudflare(CloudflareTurnstileVerifier::new(s)),
-            _ => Self::Disabled(DisabledTurnstileVerifier),
+    pub fn from_secret(secret: Option<String>, environment: Option<&str>) -> Self {
+        match secret.map(CloudflareTurnstileVerifier::new) {
+            Some(verifier) if !verifier.secret.trim().is_empty() => Self::Cloudflare(verifier),
+            _ if environment == Some(crate::crypto::DEV_ENVIRONMENT) => {
+                Self::Disabled(DisabledTurnstileVerifier)
+            }
+            _ => Self::Misconfigured,
         }
     }
 }
@@ -192,6 +192,11 @@ impl TurnstileVerifier for WorkerTurnstile {
     ) -> BoxFuture<'a, Result<bool, TurnstileError>> {
         match self {
             Self::Disabled(inner) => inner.verify(token, remote_ip),
+            Self::Misconfigured => Box::pin(async {
+                Err(TurnstileError::Transport(
+                    "missing Turnstile secret".to_owned(),
+                ))
+            }),
             Self::Cloudflare(inner) => inner.verify(token, remote_ip),
         }
     }
@@ -200,6 +205,21 @@ impl TurnstileVerifier for WorkerTurnstile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only explicit development may skip a missing Turnstile secret.
+    #[test]
+    fn missing_secret_requires_development() {
+        for environment in [None, Some("production")] {
+            assert!(matches!(
+                WorkerTurnstile::from_secret(None, environment),
+                WorkerTurnstile::Misconfigured
+            ));
+        }
+        assert!(matches!(
+            WorkerTurnstile::from_secret(None, Some(crate::crypto::DEV_ENVIRONMENT)),
+            WorkerTurnstile::Disabled(_)
+        ));
+    }
 
     /// Verifies `siteverify` form encoding includes `secret`, `response`, and optional `remoteip`.
     // spec: docs/specs/networking/accounts.md#bot-protection

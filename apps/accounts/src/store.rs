@@ -137,11 +137,11 @@ pub trait SqlExecutor {
         values: &'a [Value],
     ) -> BoxFuture<'a, Result<u64, StoreError>>;
 
-    /// Runs a sequence of write statements atomically (a single D1 `batch` or SQLite transaction).
+    /// Runs a sequence of write statements atomically and returns the final statement’s affected row count.
     fn execute_batch<'a>(
         &'a self,
         statements: &'a [(String, Vec<Value>)],
-    ) -> BoxFuture<'a, Result<(), StoreError>>;
+    ) -> BoxFuture<'a, Result<u64, StoreError>>;
 }
 
 /// One row from the `accounts` table.
@@ -288,16 +288,11 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
             stmts.push((f_sql, f_vals.0));
         }
 
-        let (v_sql, v_vals) = queries::upsert_email_verification(
-            &input.verification.account_id,
-            &input.verification.token_hash,
-            input.verification.remember,
-            input.verification.expires_at,
-            input.verification.created_at,
-        );
+        let (v_sql, v_vals) =
+            queries::upsert_email_verification(input.verification, input.account.email.as_deref());
         stmts.push((v_sql, v_vals.0));
 
-        self.executor.execute_batch(&stmts).await
+        self.executor.execute_batch(&stmts).await.map(|_| ())
     }
 
     /// Deletes the unverified account `username_canonical` when its link is gone or expired at `now`,
@@ -324,16 +319,10 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
     pub async fn save_email_verification(
         &self,
         row: &EmailVerificationRow,
-    ) -> Result<(), StoreError> {
-        let (sql, vals) = queries::upsert_email_verification(
-            &row.account_id,
-            &row.token_hash,
-            row.remember,
-            row.expires_at,
-            row.created_at,
-        );
-        let _ = self.executor.execute(&sql, &vals.0).await?;
-        Ok(())
+        recipient: &str,
+    ) -> Result<bool, StoreError> {
+        let (sql, vals) = queries::upsert_email_verification(row, Some(recipient));
+        Ok(self.executor.execute(&sql, &vals.0).await? == 1)
     }
 
     /// Spends the unexpired verification link with this `SHA-256(token_bytes)` and returns it, in one
@@ -464,6 +453,15 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
         Ok(())
     }
 
+    /// Revokes only the session authenticated by the supplied secret hash.
+    ///
+    /// # Errors
+    /// Returns the database write error.
+    pub async fn revoke_session(&self, id: &str, hash: &[u8]) -> Result<(), StoreError> {
+        let (sql, vals) = queries::revoke_session(id, hash);
+        self.executor.execute(&sql, &vals.0).await.map(|_| ())
+    }
+
     /// Reads all synced profile fields for an account.
     ///
     /// # Errors
@@ -494,21 +492,22 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
         remove: &[String],
         new_revision: i64,
         now: i64,
-    ) -> Result<(), StoreError> {
+    ) -> Result<bool, StoreError> {
+        let expected = new_revision.saturating_sub(1);
         let mut stmts =
             Vec::with_capacity(set.len().saturating_add(remove.len()).saturating_add(1));
         for name in remove {
-            let (sql, vals) = queries::delete_profile_field(account_id, name);
+            let (sql, vals) = queries::delete_profile_field(account_id, name, expected);
             stmts.push((sql, vals.0));
         }
         for (name, value) in set {
-            let (sql, vals) = queries::upsert_profile_field(account_id, name, value, now);
+            let (sql, vals) = queries::patch_field(account_id, name, value, now, expected);
             stmts.push((sql, vals.0));
         }
         let (rev_sql, rev_vals) = queries::update_account_revision(account_id, new_revision);
         stmts.push((rev_sql, rev_vals.0));
 
-        self.executor.execute_batch(&stmts).await
+        Ok(self.executor.execute_batch(&stmts).await? == 1)
     }
 
     /// Reads the login throttle row for a canonical username.
@@ -528,13 +527,14 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
     ///
     /// # Errors
     /// Returns [`StoreError`] on database failure.
-    pub async fn set_login_throttle(&self, row: &ThrottleRow) -> Result<(), StoreError> {
-        let (sql, vals) = queries::upsert_login_throttle(
-            &row.username_canonical,
-            row.failed_attempts,
-            row.locked_until,
-            row.updated_at,
-        );
+    pub async fn increment_login_throttle(
+        &self,
+        name: &str,
+        now: i64,
+        maximum: i64,
+        duration: i64,
+    ) -> Result<(), StoreError> {
+        let (sql, vals) = queries::upsert_login_throttle(name, now, maximum, duration);
         let _ = self.executor.execute(&sql, &vals.0).await?;
         Ok(())
     }
@@ -584,17 +584,15 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
         &self,
         reset: &PasswordResetRow,
         now: i64,
-    ) -> Result<(), StoreError> {
-        let (r_sql, r_vals) = queries::upsert_password_reset(
-            &reset.account_id,
-            &reset.token_hash,
-            reset.expires_at,
-            reset.created_at,
-        );
-        let (t_sql, t_vals) = queries::upsert_reset_throttle(&reset.account_id, now);
-        self.executor
-            .execute_batch(&[(r_sql, r_vals.0), (t_sql, t_vals.0)])
-            .await
+        recipient: &str,
+    ) -> Result<bool, StoreError> {
+        let (r_sql, r_vals) = queries::upsert_password_reset(reset, recipient);
+        let (t_sql, t_vals) = queries::upsert_reset_throttle(&reset.account_id, now, recipient);
+        Ok(self
+            .executor
+            .execute_batch(&[(t_sql, t_vals.0), (r_sql, r_vals.0)])
+            .await?
+            == 1)
     }
 
     /// Looks up a password-reset row by `SHA-256(token_bytes)`.
@@ -630,28 +628,15 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
     // spec: docs/specs/networking/accounts.md#password-reset
     pub async fn complete_password_reset(
         &self,
-        account_id: &str,
+        reset: &PasswordResetRow,
         password_salt: &[u8; USER_SALT_LEN],
         password_hash: &[u8; PASSWORD_HASH_LEN],
         kdf_version: i64,
         now: i64,
-    ) -> Result<(), StoreError> {
-        let (p_sql, p_vals) =
-            queries::update_account_password(account_id, password_salt, password_hash, kdf_version);
-        let (s_sql, s_vals) = queries::delete_sessions_for_account(account_id);
-        let (r_sql, r_vals) = queries::delete_password_reset(account_id);
-        // A completed reset proves the address, so it verifies the account and spends its link.
-        let (m_sql, m_vals) = queries::mark_email_verified(account_id, now);
-        let (v_sql, v_vals) = queries::delete_email_verification(account_id);
-        self.executor
-            .execute_batch(&[
-                (p_sql, p_vals.0),
-                (s_sql, s_vals.0),
-                (r_sql, r_vals.0),
-                (m_sql, m_vals.0),
-                (v_sql, v_vals.0),
-            ])
-            .await
+    ) -> Result<bool, StoreError> {
+        let (sql, vals) =
+            queries::update_account_password(reset, password_salt, password_hash, kdf_version, now);
+        Ok(self.executor.execute(&sql, &vals.0).await? == 1)
     }
 }
 

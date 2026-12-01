@@ -331,16 +331,19 @@ fn verify_refuses_forged_replayed_and_expired_tokens() {
         .unwrap()
         .unwrap();
     let reset_token = [7u8; RESET_TOKEN_LEN];
-    block_on(svc.store().save_password_reset_and_throttle(
-        &PasswordResetRow {
-            account_id: unverified_reset.id,
-            token_hash: sha256(&reset_token),
-            expires_at: 1_700_001_800,
-            created_at: 1_700_000_000,
-        },
-        1_700_000_000,
-    ))
-    .unwrap();
+    assert!(
+        block_on(svc.store().save_password_reset_and_throttle(
+            &PasswordResetRow {
+                account_id: unverified_reset.id,
+                token_hash: sha256(&reset_token),
+                expires_at: 1_700_001_800,
+                created_at: 1_700_000_000,
+            },
+            1_700_000_000,
+            unverified_reset.email.as_deref().unwrap(),
+        ))
+        .unwrap()
+    );
     assert_eq!(
         verify(&svc, &URL_SAFE_NO_PAD.encode(reset_token)).status,
         410

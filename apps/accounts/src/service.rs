@@ -29,7 +29,7 @@ use crate::session::{
 };
 use crate::store::{
     AccountRow, CreateAccountInput, EmailVerificationRow, PasswordResetRow, SessionRow,
-    SqlAccountStore, SqlExecutor, StoreError, ThrottleRow,
+    SqlAccountStore, SqlExecutor, StoreError,
 };
 use crate::turnstile::TurnstileVerifier;
 
@@ -189,12 +189,21 @@ impl HttpResponse {
     }
 }
 
+/// Registration and profile patches accept synced profile fields. Internal batches use the same larger limit.
+pub(crate) fn body_limit(path: &str) -> usize {
+    if matches!(path, "/api/account/register" | "/api/account/profile")
+        || path.starts_with(progression::INTERNAL_PREFIX)
+    {
+        1024 * 1024
+    } else {
+        64 * 1024
+    }
+}
+
 /// Result of authenticating a request's `botzin_session` cookie.
 struct AuthenticatedSession {
     /// Authenticated account row.
     account: AccountRow,
-    /// Session id.
-    session_id: String,
 }
 
 /// Optional-account HTTP service over a swappable [`SqlExecutor`] (`INV-DATA-002`).
@@ -261,6 +270,9 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
     /// Dispatches one HTTP request under `/api/account/`.
     // spec: docs/specs/networking/accounts.md#routes
     pub async fn handle(&self, req: &HttpRequest) -> HttpResponse {
+        if req.body.len() > body_limit(&req.path) {
+            return HttpResponse::error(413, "request_too_large");
+        }
         // Service-to-service calls carry the secret instead of a browser's origin, so they skip the CSRF check.
         if req.path.starts_with(progression::INTERNAL_PREFIX) {
             return self.handle_internal(req).await;
@@ -511,8 +523,10 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             let Ok((row, token)) = self.new_verification(&account.id, remember, now) else {
                 return HttpResponse::error(500, "entropy_error");
             };
-            if self.store.save_email_verification(&row).await.is_err() {
-                return HttpResponse::error(500, "internal_error");
+            match self.store.save_email_verification(&row, recipient).await {
+                Ok(true) => {}
+                Ok(false) => return HttpResponse::error(403, "email_unverified"),
+                Err(_) => return HttpResponse::error(500, "internal_error"),
             }
             let locale = serde_json::from_slice::<LocaleField>(&req.body).unwrap_or_default();
             self.deliver_verification(account, recipient, &token, &locale.locale, req)
@@ -628,16 +642,30 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
         };
 
         let Some(account) = account.filter(|_| valid) else {
-            self.record_failed_login(&validated_user.canonical, existing_throttle.as_ref(), now)
-                .await;
+            if self
+                .store
+                .increment_login_throttle(
+                    &validated_user.canonical,
+                    now,
+                    MAX_FAILED_LOGINS,
+                    LOGIN_LOCKOUT_SECS,
+                )
+                .await
+                .is_err()
+            {
+                return HttpResponse::error(503, "storage_unavailable");
+            }
             return HttpResponse::error(401, "invalid_credentials");
         };
 
-        if existing_throttle.is_some() {
-            let _ = self
+        if existing_throttle.is_some()
+            && self
                 .store
                 .clear_login_throttle(&validated_user.canonical)
-                .await;
+                .await
+                .is_err()
+        {
+            return HttpResponse::error(503, "storage_unavailable");
         }
 
         if account.email_verified_at.is_none() {
@@ -648,33 +676,6 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
 
         self.issue_login_response(&account, payload.remember, now)
             .await
-    }
-
-    /// Increments the failed-login counter for `username_canonical`, locking for 60 s at 5 failures.
-    async fn record_failed_login(
-        &self,
-        username_canonical: &str,
-        existing: Option<&ThrottleRow>,
-        now: i64,
-    ) {
-        let prev_attempts = existing
-            .filter(|t| t.locked_until <= now && t.failed_attempts < MAX_FAILED_LOGINS)
-            .map_or(0, |t| t.failed_attempts);
-        let next_attempts = prev_attempts.saturating_add(1);
-        let locked_until = if next_attempts >= MAX_FAILED_LOGINS {
-            now.saturating_add(LOGIN_LOCKOUT_SECS)
-        } else {
-            0
-        };
-        let _ = self
-            .store
-            .set_login_throttle(&ThrottleRow {
-                username_canonical: username_canonical.to_owned(),
-                failed_attempts: next_attempts,
-                locked_until,
-                updated_at: now,
-            })
-            .await;
     }
 
     /// Creates a new session and returns the `200 OK` login response with profile fields and cookie.
@@ -723,8 +724,18 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
     /// `POST /api/account/logout`: deletes the active session (if any) and clears the cookie.
     // spec: docs/specs/networking/accounts.md#routes
     async fn handle_logout(&self, req: &HttpRequest) -> HttpResponse {
-        if let Some(auth) = self.authenticate(req).await {
-            let _ = self.store.delete_session(&auth.session_id).await;
+        if let Some(token) = req
+            .cookie
+            .as_deref()
+            .and_then(extract_session_cookie)
+            .and_then(parse_session_token)
+            && self
+                .store
+                .revoke_session(&token.id, &sha256(&token.secret))
+                .await
+                .is_err()
+        {
+            return HttpResponse::error(503, "storage_unavailable");
         }
         HttpResponse {
             status: 204,
@@ -789,7 +800,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
 
         let next_revision = auth.account.profile_revision.saturating_add(1);
         let now = self.clock.now_unix();
-        if self
+        match self
             .store
             .apply_profile_patch(
                 &auth.account.id,
@@ -799,9 +810,10 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
                 now,
             )
             .await
-            .is_err()
         {
-            return HttpResponse::error(500, "internal_error");
+            Ok(true) => {}
+            Ok(false) => return HttpResponse::error(409, "profile_conflict"),
+            Err(_) => return HttpResponse::error(500, "internal_error"),
         }
 
         let revision = u64::try_from(next_revision).unwrap_or(0);
@@ -867,13 +879,14 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             expires_at: now.saturating_add(RESET_TOKEN_EXPIRY_SECS),
             created_at: now,
         };
-        if self
+        match self
             .store
-            .save_password_reset_and_throttle(&reset_row, now)
+            .save_password_reset_and_throttle(&reset_row, now, recipient)
             .await
-            .is_err()
         {
-            return HttpResponse::error(500, "internal_error");
+            Ok(true) => {}
+            Ok(false) => return accepted,
+            Err(_) => return HttpResponse::error(500, "internal_error"),
         }
 
         let Some(site) = self.link_site(req) else {
@@ -939,19 +952,20 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             return HttpResponse::error(500, "entropy_error");
         }
         let password_hash = hash_client_key(&self.pepper, &user_salt, &client_key);
-        if self
+        match self
             .store
             .complete_password_reset(
-                &reset.account_id,
+                &reset,
                 &user_salt,
                 &password_hash,
                 CURRENT_KDF_VERSION,
                 self.clock.now_unix(),
             )
             .await
-            .is_err()
         {
-            return HttpResponse::error(500, "internal_error");
+            Ok(true) => {}
+            Ok(false) => return HttpResponse::error(410, "reset_expired"),
+            Err(_) => return HttpResponse::error(503, "storage_unavailable"),
         }
 
         HttpResponse {
@@ -1004,7 +1018,6 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             .ok()??;
         let now = self.clock.now_unix();
         if row.expires_at <= now {
-            let _ = self.store.delete_password_reset(&row.account_id).await;
             return None;
         }
         Some(row)
@@ -1039,10 +1052,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             .find_account_by_id(&session.account_id)
             .await
             .ok()??;
-        Some(AuthenticatedSession {
-            account,
-            session_id: session.id,
-        })
+        Some(AuthenticatedSession { account })
     }
 }
 
@@ -1725,6 +1735,21 @@ mod tests {
             PatchProfileResponse { revision: 2 }
         );
 
+        // A patch prepared against the same revision cannot change even one field.
+        let account = block_on(svc.store().find_account_by_canonical("bot_two"))
+            .unwrap()
+            .unwrap();
+        assert!(
+            !block_on(svc.store().apply_profile_patch(
+                &account.id,
+                &BTreeMap::from([("avatar".to_owned(), "stale".to_owned())]),
+                &["settings.audio".to_owned()],
+                2,
+                clock.now.get(),
+            ))
+            .unwrap()
+        );
+
         let mut bad_set = BTreeMap::new();
         let _ = bad_set.insert("room".to_owned(), "secret".to_owned());
         let bad_patch = block_on(
@@ -2087,11 +2112,66 @@ mod tests {
             202
         );
 
+        email.sent.borrow_mut().clear();
+        assert_eq!(post_forgot(&svc, "Mail_1", "en", None).status, 202);
+        let old_link = extract_reset_token(&email.sent.borrow()[0]).unwrap();
+        assert_eq!(post_reset_check(&svc, &old_link).status, 200);
+
         // Clearing e-mail with null -> 204, subsequent forgot sends no e-mail.
         assert_eq!(put_email(&svc, Some(cookie), None).status, 204);
+        assert_eq!(post_reset_check(&svc, &old_link).status, 410);
         email.sent.borrow_mut().clear();
         assert_eq!(post_forgot(&svc, "Mail_1", "en", None).status, 202);
         assert!(email.sent.borrow().is_empty());
+    }
+
+    /// Larger profile-bearing requests are bounded separately from ordinary login bodies.
+    #[test]
+    fn request_body_limit_depends_on_route() {
+        let clock = FakeClock::new(0);
+        let svc = make_service(&clock).unwrap();
+        for (path, limit) in [
+            ("/api/account/login", 64 * 1024),
+            ("/api/account/register", 1024 * 1024),
+            ("/api/account/profile", 1024 * 1024),
+            ("/internal/progression/commit", 1024 * 1024),
+        ] {
+            let mut req = make_req("POST", path, None, &[]);
+            req.body.resize(limit, 0);
+            assert_ne!(block_on(svc.handle(&req)).status, 413);
+            req.body.push(0);
+            assert_eq!(block_on(svc.handle(&req)).status, 413);
+        }
+    }
+
+    /// A failed session deletion returns a retryable response and leaves the cookie in place.
+    #[test]
+    fn logout_reports_storage_failure() {
+        let clock = FakeClock::new(0);
+        let svc = make_service(&clock).unwrap();
+        let token = generate_session_token(&[0; ID_RANDOM_LEN], &[1; SESSION_SECRET_LEN]);
+        let _ = block_on(svc.store().executor().execute("DROP TABLE sessions", &[])).unwrap();
+        let cookie = format!("botzin_session={}", token.token);
+        let response =
+            block_on(svc.handle(&make_req("POST", "/api/account/logout", Some(cookie), &[])));
+        assert_eq!(response.status, 503);
+        assert!(set_cookie(&response).is_none());
+    }
+
+    /// Late login failures cannot reopen an active lock or inherit the count of an expired lock.
+    #[test]
+    fn throttle_increments_use_the_live_row() {
+        let clock = FakeClock::new(0);
+        let svc = make_service(&clock).unwrap();
+        let store = svc.store();
+        for now in [10, 10, 10, 11] {
+            block_on(store.increment_login_throttle("user", now, 3, 30)).unwrap();
+        }
+        let locked = block_on(store.get_login_throttle("user")).unwrap().unwrap();
+        assert_eq!((locked.failed_attempts, locked.locked_until), (3, 40));
+        block_on(store.increment_login_throttle("user", 40, 3, 30)).unwrap();
+        let fresh = block_on(store.get_login_throttle("user")).unwrap().unwrap();
+        assert_eq!((fresh.failed_attempts, fresh.locked_until), (1, 0));
     }
 
     /// Verifies full password reset flow: `reset/check`, `reset` drops all sessions, single use,
@@ -2141,8 +2221,42 @@ mod tests {
             }
         );
 
+        let stale = block_on(svc.lookup_valid_reset(&token)).unwrap();
+        let mut replacement = stale.clone();
+        replacement.token_hash = sha256(&[17; RESET_TOKEN_LEN]);
+        assert!(
+            block_on(svc.store().save_password_reset_and_throttle(
+                &replacement,
+                clock.now.get(),
+                "reset@example.com"
+            ))
+            .unwrap()
+        );
+        let spend_stale = || {
+            block_on(svc.store().complete_password_reset(
+                &stale,
+                &[0; USER_SALT_LEN],
+                &[0; 32],
+                CURRENT_KDF_VERSION,
+                clock.now.get(),
+            ))
+            .unwrap()
+        };
+        assert!(!spend_stale());
+        let token = URL_SAFE_NO_PAD.encode([17; RESET_TOKEN_LEN]);
+        assert_eq!(post_reset_check(&svc, &token).status, 200);
         // Complete reset -> 204; reuse -> 410 reset_expired.
         assert_eq!(post_reset(&svc, &token, &new_key).status, 204);
+        assert!(
+            !block_on(svc.store().complete_password_reset(
+                &replacement,
+                &[0; USER_SALT_LEN],
+                &[0; 32],
+                CURRENT_KDF_VERSION,
+                clock.now.get()
+            ))
+            .unwrap()
+        );
         let reuse = post_reset(&svc, &token, &new_key);
         assert_eq!(reuse.status, 410);
         assert_eq!(

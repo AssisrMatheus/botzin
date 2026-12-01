@@ -15,8 +15,10 @@ milestone (T-153) and bug repros. It is a dev override: with no scenario every p
 - The overrides land in the `MatchState`, so the state hash covers them. The held wind outlives the setup and sits in
   `MatchState.scenarioWind`, which is neither serialised nor hashed when absent (`skip_serializing_if`), so a match
   without a scenario has the state and the hash it always had.
-- Both peers of a URL relay match open the same URL (the share URL keeps the query, `room.ts::shareUrl`), so both start
-  from the same scenario; equal scenarios give equal hashes.
+- Both peers of a sandbox URL relay match open the same URL (the share URL keeps the query, `room.ts::shareUrl`),
+  so both start from the same scenario; equal scenarios give equal hashes. Normal rollback startup rejects any
+  scenario override in Rust, and the [ranked validator](../specs/networking/match-validator.md#re-simulation)
+  rejects it independently. Local debug scenarios remain available.
 - The TypeScript side only parses and validates (`apps/game/src/scenes/match/sim/scenario.ts`, a refusal names the value) and hands
   the document to the sim. The sim refuses what needs the content (unknown client, position off the map or without
   ground, damage at or above the bot's maximum, ammo above the weapon's maximum).

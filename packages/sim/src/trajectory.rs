@@ -324,7 +324,7 @@ fn fly(
 
         if let Some(map) = map {
             environment.gravity_scale =
-                crate::hazard::physical_zone_gravity_mod(map, flying.position);
+                crate::hazard::gravity_in_zones(map, world.zone_boxes(), flying.position);
         }
         flying = ballistic_tick(flying, environment);
         on_step(&flying);

@@ -1102,3 +1102,36 @@ fn setup_names_reach_the_snapshot() {
         0
     );
 }
+
+/// Normal networked matches refuse dev scenario overrides before constructing the run.
+#[test]
+fn network_scenarios_require_sandbox() {
+    let terrain = flat_terrain();
+    let with_scenario = SETUP.replacen('{', r#"{"scenario":{},"#, 1);
+    assert_eq!(
+        Session::create_net(CONTENT.as_bytes(), &terrain, with_scenario.as_bytes(), 0).error(),
+        5
+    );
+    assert_eq!(
+        Session::create(CONTENT.as_bytes(), &terrain, with_scenario.as_bytes()).error(),
+        0
+    );
+    let sandbox = with_scenario.replacen('{', r#"{"type":"sandbox","#, 1);
+    assert_eq!(
+        Session::create_net(CONTENT.as_bytes(), &terrain, sandbox.as_bytes(), 0).error(),
+        0
+    );
+}
+
+/// A local player's handover can promote a fresh session to an observer. Only the source exports solo frames.
+#[test]
+fn solo_history_can_hand_over_to_an_observer() {
+    let mut source = session();
+    let mut observer = session();
+    assert_eq!(source.spectator_export_resume(), 0);
+    assert_eq!(observer.spectator_resume(source.outgoing_bytes()), 0);
+    assert_eq!(observer.spectator_export_frames(0, 0), 12);
+    assert_eq!(source.spectator_export_frames(0, 0), 0);
+    let mut peer = Session::create_net(CONTENT.as_bytes(), &flat_terrain(), SETUP.as_bytes(), 0);
+    assert_eq!(peer.spectator_export_frames(0, 0), 12);
+}

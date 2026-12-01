@@ -33,7 +33,8 @@ uses it like the page. The account service therefore stays on the game's origin;
 proxies the routes to `wrangler dev` on port 8789.
 
 Five failed logins for one username make it wait 60 seconds. A wrong username and a wrong password give the same
-error.
+error. Failed attempts increment the live throttle row atomically; a late failure cannot reset an active lock.
+An expired lock starts a new count. A failure to write or clear the throttle answers 503 `storage_unavailable`.
 
 ## Routes
 
@@ -46,22 +47,27 @@ All bodies are JSON. Paths are under `/api/account/`.
 | `POST register` | see [E-mail verification](#e-mail-verification)  | 202 `{ "username" }`, no cookie; 409 taken                                                                     |
 | `POST login`    | `{ "username", "key", "remember", "locale"? }`   | 200 `{ "username", "fields", "revision" }` and the cookie; 401; 403 `email_unverified`; 429 `{ "retryAfter" }` |
 | `POST verify`   | `{ "token" }`                                    | 200 `{ "username", "fields", "revision" }` and the cookie; 410 `verify_expired`                                |
-| `POST logout`   |                                                  | 204, session deleted, cookie cleared                                                                           |
+| `POST logout`   |                                                  | 204, session revoked, cookie cleared; 503 `storage_unavailable`, cookie unchanged                              |
 | `GET profile`   |                                                  | 200 `{ "fields", "revision" }` or 401                                                                          |
-| `PATCH profile` | `{ "set": { field: value }, "remove": [field] }` | 200 `{ "revision" }` or 401                                                                                    |
+| `PATCH profile` | `{ "set": { field: value }, "remove": [field] }` | 200 `{ "revision" }`, 401 or 409 `profile_conflict`                                                            |
 
-`fields` maps a profile field name to its stored string. Errors carry `{ "error": "<code>" }`.
+`fields` maps a profile field name to its stored string. Service errors carry `{ "error": "<code>" }`.
+Bodies are capped at 64 KiB, except `register`, `profile` and `/internal/progression/*` (1 MiB). The worker
+checks both the declared length and the streamed byte count before copying a chunk; excess returns 413. The service
+also checks its received body, returning `request_too_large`.
 
 ## Bot protection
 
-Cloudflare Turnstile guards `register`, `login` and `forgot` (never `verify`, whose token is the proof) when the worker has the secret `TURNSTILE_SECRET_KEY`.
+Cloudflare Turnstile guards `register`, `login` and `forgot` (never `verify`, whose token is the proof) using the worker secret `TURNSTILE_SECRET_KEY`.
 The page reads the public site key from `PUBLIC_BOTZIN_TURNSTILE_SITE_KEY` and Cloudflare's script URL from
 `PUBLIC_BOTZIN_TURNSTILE_SCRIPT` at build time. The widget is in Managed
 mode and renders with `appearance: "interaction-only"`, so players see it only when Cloudflare asks for an
 interaction. The request body carries the token as `turnstile`. The worker verifies it with `siteverify`, passing the
 `CF-Connecting-IP` address and the action `botzin-account`. A missing or refused token answers 403
 `{ "error": "turnstile_failed" }`. Each token is used once, and the page resets the widget after every attempt.
-Without the secret (local development), the worker does not check, and a page without the site key loads no widget.
+Only explicit `ENVIRONMENT=development` permits a missing or blank secret to disable verification. Elsewhere a
+missing secret or a verification transport failure answers 403 `turnstile_failed`; a page without the site key
+loads no widget, but cannot bypass the deployed worker.
 
 ## E-mail verification
 
@@ -82,6 +88,7 @@ domain. The worker stores it lowercase and never returns it. Several accounts ma
   An unknown, spent or expired token answers 410 `{ "error": "verify_expired" }`.
 - **Token.** 32 random bytes in base64url, stored as SHA-256 in `email_verifications` beside the registration's
   `remember`. A new link replaces the account's earlier one. A token lasts 24 hours and works once.
+  Replacement links are stored only while the intended address is still current and the account is unverified.
 - **Link.** `<site>/<en|br>/#verify=<token>`, with `<site>` as for the reset link. The page calls `verify`, then does
   what a login does (replaces the local profile with the account's and reloads). A refused token opens the login
   screen with the expired-link message.
@@ -96,18 +103,22 @@ domain. The worker stores it lowercase and never returns it. Several accounts ma
 ## Password reset
 
 A reset link goes to the account's e-mail address. A logged-in player sets or clears the address with `PUT email`
-`{ "email": string | null }`; that change is not verified.
+`{ "email": string | null }`; that change is not verified. Changing or clearing the address invalidates outstanding reset and verification tokens
+in the same SQL write (migration `0005_credential_revocation.sql`).
 
 | Route              | Body                                     | Answer                                                                                                                                   |
 | ------------------ | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST forgot`      | `{ "username", "locale", "turnstile"? }` | 202 `{}` whether or not the account exists or has an e-mail; 503 `{ "error": "email_unavailable" }` when no e-mail adapter is configured |
 | `POST reset/check` | `{ "token" }`                            | 200 `{ "username" }`; 410 `{ "error": "reset_expired" }`                                                                                 |
-| `POST reset`       | `{ "token", "key" }`                     | 204: new salt and hash, every session of the account deleted, token spent; 410                                                           |
+| `POST reset`       | `{ "token", "key" }`                     | 204: new salt and hash, every session of the account deleted, token spent; 410 `reset_expired`; 503 `storage_unavailable`                |
 | `PUT email`        | `{ "email" }`                            | 204, or 401                                                                                                                              |
 
 - **Token.** 32 random bytes in base64url, stored as SHA-256 in `password_resets`. A new request replaces the
   account's earlier token. A token lasts 30 minutes and works once. An account receives at most one e-mail every 5
-  minutes, and the worker answers 202 either way.
+  minutes, and the worker answers 202 either way. Issuance checks the current recipient in SQL before saving the link.
+- **Consumption.** The credential write checks the exact live token hash and expiry; the same SQL operation
+  revokes every session and removes all reset and verification tokens. Only one concurrent reset can succeed; an
+  expired, already consumed or superseded token cannot change credentials.
 - **Link.** `<site>/<en|br>/#reset=<token>`. `<site>` is the var `ACCOUNT_SITE_URL`. When it is unset, the request's
   origin serves only if it is loopback (local development); otherwise `forgot` and `register` answer 503
   `email_unavailable`, because a forged `Host` with a matching `Origin` passes the same-origin check and would put
@@ -156,8 +167,12 @@ at most 64 KiB; a profile holds at most 64 fields and 512 KiB.
   the page.
 - **Boot** with a live session pulls the account's fields before anything reads the profile. If the service does not
   answer in time, the game starts with the local copy.
-- **Changes** while logged in are sent as PATCH, field by field, last write wins.
-- **Log out** ends the session; the local copy stays as a guest profile.
+- **Changes** while logged in are sent as PATCH, field by field. The server checks the authenticated account
+  snapshot's `profile_revision` in the atomic batch for every field write and removal, then increments that revision.
+  If another patch advanced it first, the entire stale patch changes nothing and returns 409 `profile_conflict`.
+  No client-supplied revision is required by this route.
+- **Log out** revokes the session matching the cookie id and secret hash. A failed revocation returns 503 and
+  leaves the cookie in place for retry; only success clears it. The local copy stays as a guest profile.
 
 ## Progression
 
@@ -172,11 +187,14 @@ are never read for gating or ranking.
 **Lifecycle.** The directory writes a match's awards **pending** at the verdict; a `MatchValidator` re-simulates and
 **commits** them with its own values, or **rolls them back**. A pending award is idempotent per (match, account). A
 commit applies once: it replaces the pending values, adds them to the totals, recomputes the level with
-`level_for(points, highest_level)` and moves `points_reached_at` only when the points change; a repeat gets
-`already_committed`. A committed award is never changed or reverted; a rollback only drops pending rows; a commit
-after a rollback gets `rolled_back` and applies nothing. A pending row the commit leaves out is rolled back. Commits
-for one account are assumed serial (one account plays one match at a time); the totals change by relative SQL
-updates, so points and credits stay exact even if two commits overlap.
+the same thresholds as `level_for(points, highest_level)` and moves `points_reached_at` only when the points
+change; a repeat gets `already_committed`. A committed award is never changed or reverted; a rollback only drops pending rows; a commit
+after a rollback gets `rolled_back` and applies nothing. A pending row the commit leaves out is rolled back. The transaction guards
+the relative totals update against the live ledger row and only replaces a pending ledger row (or inserts a missing
+one). Neither duplicate commits nor a commit racing a rollback can apply a settled
+award twice. SQL computes `highest_level` from the live post-award points (thresholds 500 and 2 000; never demote
+a valid stored level), so overlapping commits of different matches do not lose a promotion. The route classifies
+outcomes from its initial read; concurrent duplicate calls may both answer `committed`, but the delta applies once.
 
 **Internal routes** (`POST`, JSON, camelCase, under `/internal/progression/`, never under `/api/account/` so the
 directory's `/api/account/*` forwarding cannot reach them). Each needs the header `X-Botzin-Service-Secret`, equal to

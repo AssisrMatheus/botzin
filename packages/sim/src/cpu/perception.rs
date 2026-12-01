@@ -244,6 +244,8 @@ pub struct Blackboard<'a> {
     pub world: &'a dyn WorldQuery,
     /// The seat's memory at the start of the decision.
     pub cpu: CpuState,
+    /// The seat's tuning during this decision.
+    pub tuning: super::tuning::Tuning,
     /// The tick being decided for.
     pub tick: u32,
     /// The seat's team.
@@ -284,6 +286,7 @@ impl<'a> Blackboard<'a> {
             state,
             world,
             cpu,
+            tuning: super::tuning::tuning(cpu.difficulty),
             tick,
             team: client(state, cpu.client_id).map_or(0, |owner| owner.team),
             own: None,
@@ -701,8 +704,12 @@ pub fn is_hazard(
     if ground.is_some_and(|z| z < from[2] - FALL_DROP) {
         return true;
     }
-    map.kill_volumes.iter().any(|volume| {
-        let found = crate::hazard::kill_volume_box(volume);
+    map.kill_volumes.iter().enumerate().any(|(index, volume)| {
+        let found = world
+            .kill_boxes()
+            .get(index)
+            .copied()
+            .unwrap_or_else(|| crate::hazard::kill_volume_box(volume));
         let over = x >= found.min[0] && x <= found.max[0] && y >= found.min[1] && y <= found.max[1];
 
         over && ground.is_some_and(|z| z <= found.max[2] + 1.0)

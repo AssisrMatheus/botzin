@@ -66,6 +66,8 @@ export type FinishPlan =
       kind: 'first';
       matchId: string;
       replay: Uint8Array;
+      /** Storage key of this round for its follow-up write. */
+      roundKey: string;
       /** The reporting seat. */
       seat: number;
       seats: RankedSeat[];
@@ -158,6 +160,8 @@ export type RegisteredKey = { commit: string; key: string };
 
 /** What a ranked first report starts in the validator. */
 export type ValidatorStart = {
+  /** Bots per client at launch. */
+  bots: number;
   /** The room's channel: ADR 0062 `room`. */
   channel: number;
   endedAt: number;
@@ -460,6 +464,7 @@ const firstPlan = (
   kind: 'first',
   matchId: report.matchId,
   replay: report.replay,
+  roundKey: finishedKey(match),
   seat,
   seats
 });
@@ -604,6 +609,7 @@ export const settleFinish = async (
   if (awards.length === 0) return [];
   try {
     await services.startValidator({
+      bots: plan.bots,
       channel: plan.channel,
       endedAt: plan.endedAt,
       expectedReports: plan.seats.length,

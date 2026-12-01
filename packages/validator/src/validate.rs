@@ -45,6 +45,9 @@ use crate::verdict::{DocKind, Reason, Verdict};
 struct SetupFacts {
     /// The match seed.
     seed: [u32; 2],
+    /// Optional sandbox scenario override.
+    #[serde(default)]
+    scenario: Option<serde_json::Value>,
     /// The clients.
     clients: Vec<SetupClient>,
     /// The session type; a ranked replay never comes from a sandbox match (`botzin_sim::ffi::SessionType`).
@@ -113,6 +116,9 @@ fn setup_checks(replay: &Replay) -> Result<(), Reason> {
 
     if setup.session_type != botzin_sim::ffi::SessionType::Normal {
         return Err(Reason::HeaderMismatch("sandbox setup"));
+    }
+    if setup.scenario.is_some() {
+        return Err(Reason::HeaderMismatch("scenario override"));
     }
     if setup.seed != replay.seed {
         return Err(Reason::HeaderMismatch("seed"));
@@ -1492,6 +1498,7 @@ mod release_tests {
             build: "same".into(),
         };
         for (value, reason) in [
+            (r#""normal","scenario":{}"#, "scenario override"),
             (r#""sandbox""#, "sandbox setup"),
             (r#""ranked""#, "setup is not a match setup"),
             ("null", "setup is not a match setup"),

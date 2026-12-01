@@ -34,18 +34,29 @@ pub struct Config {
 
 /// Accepts connections on `listener` until the task is dropped.
 pub async fn serve(listener: TcpListener, config: Config) {
+    serve_limited(listener, config, 512).await;
+}
+
+/// Accepts connections until shutdown, dropping excess sockets before allocating a task.
+async fn serve_limited(listener: TcpListener, config: Config, limit: usize) {
     let hub = Arc::new(Hub::new());
     let config = Arc::new(config);
 
+    let capacity = Arc::new(tokio::sync::Semaphore::new(limit));
     loop {
         let Ok((stream, _)) = listener.accept().await else {
             continue;
         };
+        let Ok(permit) = Arc::clone(&capacity).try_acquire_owned() else {
+            continue;
+        };
+        let deadline = tokio::time::Instant::now() + JOIN_TIMEOUT;
         let hub = Arc::clone(&hub);
         let config = Arc::clone(&config);
 
         drop(tokio::spawn(async move {
-            let _ = connection(stream, &hub, &config).await;
+            let _ = connection(stream, &hub, &config, deadline).await;
+            drop(permit);
         }));
     }
 }
@@ -87,16 +98,25 @@ impl Callback for OriginGuard<'_> {
 }
 
 /// Runs one connection to its end.
-async fn connection(stream: TcpStream, hub: &Hub, config: &Config) -> Result<(), ()> {
+async fn connection(
+    stream: TcpStream,
+    hub: &Hub,
+    config: &Config,
+    deadline: tokio::time::Instant,
+) -> Result<(), ()> {
     let limits = WebSocketConfig::default()
         .max_message_size(Some(MAX_MESSAGE_BYTES))
         .max_frame_size(Some(MAX_MESSAGE_BYTES));
-    let mut socket = accept_hdr_async_with_config(stream, OriginGuard(config), Some(limits))
-        .await
-        .map_err(|_| ())?;
+    let mut socket = tokio::time::timeout_at(
+        deadline,
+        accept_hdr_async_with_config(stream, OriginGuard(config), Some(limits)),
+    )
+    .await
+    .map_err(|_| ())?
+    .map_err(|_| ())?;
 
     // The first message must be a join, soon after the handshake.
-    let first = tokio::time::timeout(JOIN_TIMEOUT, socket.next())
+    let first = tokio::time::timeout_at(deadline, socket.next())
         .await
         .map_err(|_| ())?;
     let Some(Ok(Message::Binary(first))) = first else {
@@ -115,9 +135,9 @@ async fn connection(stream: TcpStream, hub: &Hub, config: &Config) -> Result<(),
         tokio::select! {
             () = kick.notified() => break,
             outbound = queue.recv() => {
-                let Some(bytes) = outbound else { break };
+                let Some(frame) = outbound else { break };
 
-                if socket.send(Message::Binary(bytes.into())).await.is_err() {
+                if !write_until_kicked(&kick, socket.send(Message::Binary(frame.bytes.into()))).await {
                     break;
                 }
             }
@@ -141,16 +161,87 @@ async fn connection(stream: TcpStream, hub: &Hub, config: &Config) -> Result<(),
     Ok(())
 }
 
+/// Interrupts a blocked write when reliable delivery has already failed.
+async fn write_until_kicked<E>(
+    kick: &tokio::sync::Notify,
+    write: impl Future<Output = Result<(), E>>,
+) -> bool {
+    tokio::select! {
+        biased;
+        () = kick.notified() => false,
+        result = write => result.is_ok(),
+    }
+}
+
 /// Tells a client why it is refused, then closes.
 async fn refuse(
     socket: &mut tokio_tungstenite::WebSocketStream<TcpStream>,
     code: ErrorCode,
 ) -> Result<(), ()> {
     if let Some(bytes) = encode_server(&ServerMessage::Error(code)) {
-        let _ = socket.send(Message::Binary(bytes.into())).await;
+        let _ =
+            tokio::time::timeout(JOIN_TIMEOUT, socket.send(Message::Binary(bytes.into()))).await;
     }
 
-    let _ = socket.close(None).await;
+    let _ = tokio::time::timeout(JOIN_TIMEOUT, socket.close(None)).await;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A pending write is canceled as soon as reliable backpressure requests disconnect.
+    #[tokio::test]
+    async fn kick_interrupts_blocked_write() {
+        let kick = tokio::sync::Notify::new();
+        let write = write_until_kicked(&kick, std::future::pending::<Result<(), ()>>());
+        let signal = async {
+            tokio::task::yield_now().await;
+            kick.notify_one();
+        };
+        let (sent, ()) = tokio::time::timeout(Duration::from_secs(1), async {
+            tokio::join!(write, signal)
+        })
+        .await
+        .unwrap();
+        assert!(!sent);
+    }
+
+    /// The first unjoined connection occupies capacity until it closes.
+    #[tokio::test]
+    async fn excess_tcp_connections_are_dropped() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let task = tokio::spawn(serve_limited(listener, Config::default(), 1));
+        let _first = TcpStream::connect(addr).await.unwrap();
+        let second = TcpStream::connect(addr).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(1), second.readable())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(second.try_read(&mut [0; 1]).unwrap(), 0);
+        task.abort();
+    }
+
+    /// A peer that sends no upgrade request times out at the admission deadline.
+    #[tokio::test]
+    async fn idle_tcp_handshake_expires() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let _client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (stream, _) = listener.accept().await.unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(10);
+        assert!(
+            tokio::time::timeout(
+                Duration::from_secs(1),
+                connection(stream, &Hub::new(), &Config::default(), deadline)
+            )
+            .await
+            .unwrap()
+            .is_err()
+        );
+    }
 }

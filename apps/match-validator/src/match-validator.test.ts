@@ -308,11 +308,12 @@ const createAccounts = () => {
 
 /** The staged documents served from `work/t-528/signed/validation`, or 503 while `down`. */
 const createAssets = () => {
-  const state = { down: false };
+  const state = { down: false, reject: false };
   return {
     binding: {
       /** Serves a staged file, 404 when absent. */
       async fetch(request: Request) {
+        if (state.reject) throw new TypeError('asset fetch interrupted');
         if (state.down) return new Response(null, { status: 503 });
         const file = Bun.file(
           join(FIXTURES, 'validation', new URL(request.url).pathname)
@@ -365,6 +366,7 @@ const post = async (
 /** The first report, from white (seat 1). */
 const start = (validator: MatchValidator, replay = SIGNED) =>
   post(validator, 'start', {
+    bots: 1,
     channel: 2,
     endedAt: Math.floor(T0 / 1000),
     expectedReports: 2,
@@ -545,6 +547,21 @@ describe('MatchValidator', () => {
     expect(Date.now()).toBe(T0 + 60_000);
   });
 
+  test('a rejected asset fetch retries and commits when assets recover', async () => {
+    const validator = createValidator(store, accounts, assets, {
+      COLLECT_MS: '1'
+    });
+    await start(validator);
+    assets.state.reject = true;
+    setSystemTime(new Date(T0 + 1));
+    await drain(store, validator);
+    expect(accounts.routes()).toEqual([]);
+    assets.state.reject = false;
+    setSystemTime(new Date(store.alarm ?? T0));
+    await drain(store, validator);
+    expect(accounts.routes()).toEqual(['decay-index', 'commit']);
+  });
+
   test('a void from the directory rolls back at once', async () => {
     const validator = createValidator(store, accounts, assets);
     await start(validator);
@@ -636,24 +653,35 @@ describe('MatchValidator', () => {
     expect(store.data.size).toBe(0);
   });
 
-  test("seats that are not the room's seat tickets roll back", async () => {
-    const validator = createValidator(store, accounts, assets, {
-      COLLECT_MS: '1'
-    });
-    await post(validator, 'start', {
-      channel: 2,
-      endedAt: 0,
-      expectedReports: 2,
-      keys: KEYS,
-      matchId: MATCH,
-      replay: SIGNED,
-      seat: 1,
-      seats: [SEATS[0], { ...SEATS[1], level: 3 }]
-    });
-    setSystemTime(new Date(T0 + 1));
-    await drain(store, validator);
-    expect(accounts.routes()).toEqual(['rollback']);
-  });
+  test.each(['level', 'team', 'bots'])(
+    'a launched room %s mismatch rolls back',
+    async (field) => {
+      const validator = createValidator(store, accounts, assets, {
+        COLLECT_MS: '1'
+      });
+      await post(validator, 'start', {
+        bots: field === 'bots' ? 2 : 1,
+        channel: 2,
+        endedAt: 0,
+        expectedReports: 2,
+        keys: KEYS,
+        matchId: MATCH,
+        replay: SIGNED,
+        seat: 1,
+        seats: [
+          SEATS[0],
+          {
+            ...SEATS[1],
+            level: field === 'level' ? 3 : 2,
+            team: field === 'team' ? 1 : 2
+          }
+        ]
+      });
+      setSystemTime(new Date(T0 + 1));
+      await drain(store, validator);
+      expect(accounts.routes()).toEqual(['rollback']);
+    }
+  );
 
   test('replays that disagree on who dropped void the match; an invalid other replay does not', async () => {
     for (const [name, second, expected] of [
@@ -705,6 +733,7 @@ describe('MatchValidator', () => {
     for (const keys of [undefined, ['xy'], [KEYS[0]]])
       expect(
         await post(validator, 'start', {
+          bots: 1,
           channel: 2,
           endedAt: 0,
           expectedReports: 2,
@@ -718,6 +747,7 @@ describe('MatchValidator', () => {
     // The real match under keys no seat registered: a match one seat could have signed alone.
     expect(
       await post(validator, 'start', {
+        bots: 1,
         channel: 2,
         endedAt: 0,
         expectedReports: 2,
