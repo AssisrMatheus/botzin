@@ -6,7 +6,11 @@ import type { PageParams } from './_page-params.ts';
 import { m } from '../../__generated__/paraglide/messages.js';
 import { guestChosen } from '../account/account-session.ts';
 import { startAccount } from '../account/start-account.ts';
-import { lookupLaunch, savedRoom } from '../classic-network/client.ts';
+import {
+  forgetSavedRoom,
+  lookupLaunch,
+  savedRoom
+} from '../classic-network/client.ts';
 import {
   acquirePlayerProfile,
   hasRoundSeat
@@ -18,6 +22,7 @@ import {
   DEFAULT_SIM
 } from '../engine/versions/build-versions.ts';
 import { isVersion } from '../engine/versions/dated-version.ts';
+import { resolveRoomPin } from '../engine/versions/room-pin.ts';
 import { MenuContainer } from '../shell/classic-menu/MenuContainer.tsx';
 import { loadMenu, type MenuData } from '../shell/classic-menu/model.ts';
 import { Game } from '../shell/Game.tsx';
@@ -172,27 +177,48 @@ function MatchEntry(props: {
         account?.stop();
         account = await startAccount(profileId);
         if (!mounted()) return;
-        const admission = savedRoom();
+        let admission = savedRoom();
+        let pinNotice: string | undefined;
         const pinned = admission?.client;
         const url = new URL(window.location.href);
         const path = url.pathname;
         if (
           typeof pinned === 'string' &&
           pinned !== 'dev' &&
-          isVersion(pinned) &&
-          (url.searchParams.has('version')
-            ? url.searchParams.get('version') !== pinned
-            : path.startsWith('/client/') && path.split('/')[2] !== pinned)
+          isVersion(pinned)
         ) {
-          if (url.searchParams.has('version'))
-            url.searchParams.set('version', pinned);
-          else
-            url.pathname = path.replace(
-              /^\/client\/[^/]+/u,
-              '/client/' + pinned
-            );
-          replaceLocation(url.href);
-          return;
+          // spec: docs/specs/release/versions.md#opening-the-game-during-a-match
+          // WHY: the edge answers an unpublished client with a 404, and a 404 page runs no code to clear the
+          // admission, so the pin is followed only once the list confirms the client is published.
+          const hasVersion = url.searchParams.has('version');
+          const { fetchPublishedClients } = await import('../engine/engine.ts');
+          const pin = await resolveRoomPin(
+            {
+              current: hasVersion
+                ? (url.searchParams.get('version') ?? undefined)
+                : path.startsWith('/client/')
+                  ? path.split('/')[2]
+                  : undefined,
+              pinned
+            },
+            fetchPublishedClients
+          );
+          if (!mounted()) return;
+          if (pin.kind === 'follow') {
+            if (hasVersion) url.searchParams.set('version', pinned);
+            else
+              url.pathname = path.replace(
+                /^\/client\/[^/]+/u,
+                '/client/' + pinned
+              );
+            replaceLocation(url.href);
+            return;
+          }
+          if (pin.kind === 'forget') {
+            forgetSavedRoom();
+            admission = null;
+            pinNotice = pin.reason;
+          } else if (pin.kind === 'unavailable') pinNotice = pin.reason;
         }
         loadDevicePreferences();
         loadPlayerGraphics();
@@ -223,7 +249,10 @@ function MatchEntry(props: {
         });
         if (check instanceof Error) throw check;
         const notice =
-          admission && check.kind === 'invite' ? undefined : bootNotice(check);
+          pinNotice ??
+          (admission && check.kind === 'invite'
+            ? undefined
+            : bootNotice(check));
         const data = await loadMenu(document.documentElement.lang);
         // spec: docs/specs/game/classic-menu.md#owner-exceptions
         // The login screen opens first for a guest who did not come through a room link or back from a match.

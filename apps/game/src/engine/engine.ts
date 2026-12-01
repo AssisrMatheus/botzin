@@ -30,7 +30,11 @@ import {
   createSceneManager,
   type TransitionOutcome
 } from './scenes/scene-manager.ts';
-import { bootVersions, clientUrl } from './versions/boot.ts';
+import {
+  bootVersions,
+  clientUrl,
+  readPublishedClients
+} from './versions/boot.ts';
 import {
   ASSETS_BASE,
   BUILD_RELEASE,
@@ -90,6 +94,13 @@ export const runBootCheck = async (page: {
     storage: localStorage
   });
 };
+
+/** The published client versions from `<client base>/releases.json`, or undefined when the list cannot be read. */
+// spec: docs/specs/release/versions.md#opening-the-game-during-a-match
+export const fetchPublishedClients = () =>
+  readPublishedClients(() =>
+    readJson(`${CLIENT_BASE.replace(/\/+$/u, '')}/releases.json`)
+  );
 
 const log = createLogger().scope('engine');
 

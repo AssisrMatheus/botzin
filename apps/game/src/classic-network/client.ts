@@ -72,6 +72,17 @@ export type RoomSnapshot = Omit<
   })[];
 };
 type AdmissionStorage = Pick<Storage, 'getItem' | 'removeItem' | 'setItem'>;
+/** Forgets the saved seat without telling the directory: used when the client it pins is no longer published. */
+// spec: docs/specs/release/versions.md#opening-the-game-during-a-match
+export function forgetSavedRoom(
+  storage: AdmissionStorage = profileRoomStorage(),
+  key = typeof window === 'undefined'
+    ? 'botzin.classic.membership.v1'
+    : membershipKey(window)
+) {
+  storage.removeItem(key);
+}
+
 /** Reads a saved seat, including pre-profile admissions. A damaged entry cannot trap the next document at startup. */
 export function savedRoom(
   storage: AdmissionStorage = profileRoomStorage(),

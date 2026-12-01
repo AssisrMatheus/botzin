@@ -325,6 +325,11 @@ match requires (INV-RELEASE-002):
    If the list of published clients cannot be read, the record is kept and the page says the list could not be
    read: the client may still be published.
 
+A saved room admission pins a client the same way (`room-pin.ts`), and the page follows that pin only when the
+published list confirms the client: if it is no longer published, the page forgets the admission, boots on the
+current client and says why; if the list cannot be read, it keeps the admission, does not redirect and says so, since
+an unpublished client's page is a 404 that cannot clear anything.
+
 The same reload happens when a room, invite or replay names a client other than the page's. Outside those flows, opening an older game page selects the stable channel automatically. Browser navigation from a dated locale bookmark enters the public locale URL with its original pin so the browser can first check its saved room and match.
 
 ## When versions do not fit
@@ -354,9 +359,11 @@ released room, and a released page never loads a `dev` sim.
 - `apps/game/src/engine/versions/` the client side: the dated version form, its parsing and comparison and the sim's client list (`dated-version.ts`), the release files
   (`release-files.ts`), the fit of a sim and a client (`compatibility.ts`), the ABI this build reads and writes
   (`abi.ts`), the versions compiled into the build (`build-versions.ts`), the active-match record (`active-match.ts`),
-  the boot decision (`boot.ts`), sim-file integrity (`integrity.ts`) and the check that staging runs on the
+  the boot decision (`boot.ts`), the saved room's client pin (`room-pin.ts`), sim-file integrity (`integrity.ts`) and the check that staging runs on the
   derived content (`release-content.ts`)
 - `apps/game/src/engine/engine.ts` the boot check before the first scene
+- `apps/game/src/pages/_GameIsland.tsx` the saved room's client pin check before the redirect
+- `apps/game/src/classic-network/client.ts` `forgetSavedRoom`
 - `apps/game/src/pages/client.json.ts` the build's `client.json`
 - `tooling/asset-pack/src/push.rs` the push of a released assets version into the apps' `public/assets/` (T-427)
 - `apps/game/astro.config.mjs` the build's base and variables, reading `--mode <m>` and `--mode=<m>`
