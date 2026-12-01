@@ -40,7 +40,7 @@ use botzin_game_schema::common::Vec3;
 use thiserror::Error;
 
 use crate::collide::store;
-use crate::world::{CollisionFace, CollisionPoly, WorldHit};
+use crate::world::{CollisionFace, WorldHit};
 
 /// `NumCoordBins`: the coordinate bins are a 16 by 16 grid (`interior.h`).
 const BIN_COUNT: usize = 16;
@@ -78,15 +78,21 @@ pub enum InteriorError {
     /// A convex hull's poly-list string is truncated or indexes outside the hull's tables.
     #[error("poly-list string of hull {0} is malformed")]
     HullString(usize),
-    /// A derived document is not a version-1 `BZIC` document, or it is truncated or has trailing bytes.
+    /// A derived document is not a version-1 or version-2 `BZIC` document, or it is truncated or has trailing bytes.
     #[error("derived interior document is malformed")]
     Derived,
+    /// A baked document's decoded polygons do not fit its hulls (T-530).
+    #[error("baked interior polygons are inconsistent")]
+    Baked,
 }
 
 /// The first four bytes of a derived interior document ([`InteriorCollision::encode`]).
 const DERIVED_MAGIC: [u8; 4] = *b"BZIC";
 /// The derived document's version.
 const DERIVED_VERSION: u32 = 1;
+/// The baked document's version ([`InteriorCollision::encode_baked`], T-530): version 1's tables, then every hull's
+/// decoded polygons.
+const BAKED_VERSION: u32 = 2;
 
 /// A forward cursor over a derived document.
 struct Input<'a> {
@@ -108,11 +114,6 @@ impl Input<'_> {
         Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
     }
 
-    /// A little-endian `u16`.
-    fn u16(&mut self) -> Option<u16> {
-        Some(u16::from_le_bytes(self.take(2)?.try_into().ok()?))
-    }
-
     /// A little-endian `f32`.
     fn f32(&mut self) -> Option<f32> {
         Some(f32::from_le_bytes(self.take(4)?.try_into().ok()?))
@@ -123,21 +124,47 @@ impl Input<'_> {
         Some([self.f32()?, self.f32()?, self.f32()?])
     }
 
-    /// A `u32` count and that many elements read with `read`. The count is checked against the bytes left (an
-    /// element is at least one byte) before anything is reserved.
-    fn list<T>(&mut self, mut read: impl FnMut(&mut Self) -> Option<T>) -> Option<Vec<T>> {
+    /// A `u32` count and that many fixed-size records of `N` bytes, each read with `read`: the table is sliced out in
+    /// one piece instead of field by field (T-530).
+    fn records<const N: usize, T>(&mut self, read: impl Fn(&[u8; N]) -> T) -> Option<Vec<T>> {
+        let count = usize::try_from(self.u32()?).ok()?;
+        let (records, rest) = self.take(count.checked_mul(N)?)?.as_chunks::<N>();
+
+        rest.is_empty().then(|| records.iter().map(read).collect())
+    }
+
+    /// A `u32` count and that many bytes.
+    fn bytes(&mut self) -> Option<Vec<u8>> {
         let count = usize::try_from(self.u32()?).ok()?;
 
-        if count > self.rest.len() {
-            return None;
-        }
-        let mut items = Vec::with_capacity(count);
-
-        for _ in 0..count {
-            items.push(read(self)?);
-        }
-        Some(items)
+        Some(self.take(count)?.to_vec())
     }
+}
+
+/// The little-endian `f32` at byte `at` of `record`, 0 past its end.
+fn f32_at<const N: usize>(record: &[u8; N], at: usize) -> f32 {
+    f32::from_le_bytes(word_at(record, at))
+}
+
+/// The little-endian `u32` at byte `at` of `record`, 0 past its end.
+fn u32_at<const N: usize>(record: &[u8; N], at: usize) -> u32 {
+    u32::from_le_bytes(word_at(record, at))
+}
+
+/// The little-endian `u16` at byte `at` of `record`, 0 past its end.
+fn u16_at<const N: usize>(record: &[u8; N], at: usize) -> u16 {
+    record
+        .get(at..at + 2)
+        .and_then(|bytes| bytes.try_into().ok())
+        .map_or(0, u16::from_le_bytes)
+}
+
+/// The four bytes at byte `at` of `record`, zero past its end.
+fn word_at<const N: usize>(record: &[u8; N], at: usize) -> [u8; 4] {
+    record
+        .get(at..at + 4)
+        .and_then(|bytes| bytes.try_into().ok())
+        .unwrap_or_default()
 }
 
 /// One polygon of a convex hull, in the interior's own space, with the plane it is emitted with.
@@ -163,8 +190,46 @@ pub struct Hull {
     pub poly_list_string_start: u32,
 }
 
+/// One polygon of [`HullPolys`]: where its corners end in [`HullPolys::corners`] and its plane.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FlatPoly {
+    /// One past its last corner.
+    end: usize,
+    /// Its `mPolyListPlanes` entry: the plane index with the flip bit, which `oriented_plane` turns into the plane it
+    /// is emitted with ([`ObjectPoly::plane`]).
+    plane: u16,
+}
+
+/// Every hull's polygons ([`InteriorCollision::hull_polys`] for every hull), flat and by index: the corners polygon
+/// after polygon as indices into `mPoints`, the polygons hull after hull, and where each hull's polygons end. Decoded
+/// once when the tables are checked, so placing the interior moves each point and plane into the world once and
+/// gathers the corners (T-530: placing deadcolony's interiors decoded every hull string again per placement, moved
+/// every corner of every polygon and allocated two vectors per polygon).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct HullPolys {
+    /// The corners of every polygon, as indices into `mPoints`.
+    corners: Vec<u32>,
+    /// Every polygon.
+    polys: Vec<FlatPoly>,
+    /// One past each hull's last polygon.
+    hulls: Vec<usize>,
+}
+
+/// Whether the ranges ending at `ends` follow each other inside `0..=last` and the last ends at `last` (a baked
+/// document's hull and polygon ranges, T-530).
+fn ascending(mut ends: impl Iterator<Item = usize>, last: usize) -> bool {
+    let mut previous = 0;
+
+    ends.all(|end| {
+        let fits = end >= previous && end <= last;
+
+        previous = end;
+        fits
+    }) && previous == last
+}
+
 /// The tables of one interior's detail level 0 that collision reads (T-228), copied from the parsed DIF.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct InteriorCollision {
     /// `Interior::mBoundingBox`: minimum then maximum corner.
     pub(crate) bounds: [Vec3; 2],
@@ -186,6 +251,24 @@ pub struct InteriorCollision {
     pub(crate) coord_bins: Vec<CoordBin>,
     /// `mCoordBinIndices`.
     pub(crate) coord_bin_indices: Vec<u16>,
+    /// Every hull's polygons, decoded by `Self::validated` (empty before; they follow from the tables, so equality
+    /// ignores them).
+    pub(crate) decoded: HullPolys,
+}
+
+impl PartialEq for InteriorCollision {
+    /// The interiors collide alike: the tables the queries read and every hull's polygons are equal. The poly lists
+    /// are not compared: they only decode the polygons, and a baked document leaves them out (T-530).
+    fn eq(&self, other: &Self) -> bool {
+        self.bounds == other.bounds
+            && self.planes == other.planes
+            && self.points == other.points
+            && self.bsp_nodes == other.bsp_nodes
+            && self.hulls == other.hulls
+            && self.coord_bins == other.coord_bins
+            && self.coord_bin_indices == other.coord_bin_indices
+            && self.decoded == other.decoded
+    }
 }
 
 /// The hit `castRay_r` fills in: the segment's end point in the solid leaf and the plane normal.
@@ -371,6 +454,7 @@ impl InteriorCollision {
             poly_list_strings: interior.poly_list_strings.clone(),
             coord_bins: interior.coord_bins.clone(),
             coord_bin_indices: interior.coord_bin_indices.clone(),
+            decoded: HullPolys::default(),
         }
         .validated()
     }
@@ -380,7 +464,18 @@ impl InteriorCollision {
     /// # Errors
     ///
     /// [`InteriorError::Table`] or [`InteriorError::HullString`] for the first table that is inconsistent.
-    pub(crate) fn validated(self) -> Result<Self, InteriorError> {
+    pub(crate) fn validated(mut self) -> Result<Self, InteriorError> {
+        self.check_tables()?;
+        self.decoded = self.decode_hulls()?;
+        Ok(self)
+    }
+
+    /// The table checks of `Self::validated`: the coordinate bins and the BSP tree's indices.
+    ///
+    /// # Errors
+    ///
+    /// [`InteriorError::Table`] for the first table that is inconsistent.
+    fn check_tables(&self) -> Result<(), InteriorError> {
         if self.coord_bins.len() != BIN_COUNT * BIN_COUNT {
             return Err(InteriorError::Table("coordinate bins"));
         }
@@ -409,10 +504,22 @@ impl InteriorCollision {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Decodes every hull's poly-list string ([`Self::hull_polys`]), hull after hull.
+    ///
+    /// # Errors
+    ///
+    /// [`InteriorError::HullString`] for the first hull whose string or index lists do not hold what it reads.
+    fn decode_hulls(&self) -> Result<HullPolys, InteriorError> {
+        let mut decoded = HullPolys::default();
+
         for index in 0..self.hulls.len() {
-            let _ = self.hull_polys(index)?;
+            self.decode_hull(index, &mut decoded)?;
+            decoded.hulls.push(decoded.polys.len());
         }
-        Ok(self)
+        Ok(decoded)
     }
 
     /// `Interior::getPlane(index)` (the flip bit cleared) with the sign the poly list uses: negated when flipped.
@@ -438,6 +545,60 @@ impl InteriorCollision {
     ///
     /// [`InteriorError::HullString`] when the hull, its string or its index lists do not hold what it reads.
     pub fn hull_polys(&self, index: usize) -> Result<Vec<ObjectPoly>, InteriorError> {
+        let mut fresh = HullPolys::default();
+        let (polys, corners, mut start) = if self.decoded.hulls.len() == self.hulls.len() {
+            // Decoded already (a checked or baked interior): the hull's range of them.
+            let held = &self.decoded;
+            let end = *held
+                .hulls
+                .get(index)
+                .ok_or(InteriorError::HullString(index))?;
+            let first = index
+                .checked_sub(1)
+                .and_then(|before| held.hulls.get(before))
+                .copied()
+                .unwrap_or(0);
+            let start = first
+                .checked_sub(1)
+                .and_then(|before| held.polys.get(before))
+                .map_or(0, |poly| poly.end);
+
+            (
+                held.polys.get(first..end).unwrap_or_default(),
+                held.corners.as_slice(),
+                start,
+            )
+        } else {
+            self.decode_hull(index, &mut fresh)?;
+            (fresh.polys.as_slice(), fresh.corners.as_slice(), 0)
+        };
+
+        Ok(polys
+            .iter()
+            .map(|poly| {
+                let points = corners
+                    .get(start..poly.end)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|corner| self.points.get(usize::try_from(*corner).ok()?).copied())
+                    .collect();
+
+                start = poly.end;
+                ObjectPoly {
+                    points,
+                    plane: self.oriented_plane(poly.plane).unwrap_or_default(),
+                }
+            })
+            .collect())
+    }
+
+    /// Appends hull `index`'s polygons ([`Self::hull_polys`]) to `out`: their corners to `out.corners`, the polygons to
+    /// `out.polys`, both by index once the index is checked. On an error `out` holds part of the hull.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::hull_polys`].
+    fn decode_hull(&self, index: usize, out: &mut HullPolys) -> Result<(), InteriorError> {
         let bad = || InteriorError::HullString(index);
         let hull = self.hulls.get(index).ok_or_else(bad)?;
         let start = usize::try_from(hull.poly_list_string_start).map_err(|_| bad())?;
@@ -453,7 +614,7 @@ impl InteriorCollision {
 
         if plane_count == 0 {
             // `if (numPlanes == 0) return;`: a hull without collision surfaces.
-            return Ok(Vec::new());
+            return Ok(());
         }
         let mut interest = 0_usize;
 
@@ -468,29 +629,31 @@ impl InteriorCollision {
         let surface_count = byte()?;
         let plane_start = usize::try_from(hull.poly_list_plane_start).map_err(|_| bad())?;
         let point_start = usize::try_from(hull.poly_list_point_start).map_err(|_| bad())?;
-        let mut polys = Vec::with_capacity(surface_count);
 
+        out.polys.reserve(surface_count);
         for _ in 0..surface_count {
             let corners = byte()?;
             let mask = byte()?;
             let plane_slot = byte()?;
-            let mut points = Vec::with_capacity(corners);
+            let interested = interest & mask != 0;
 
             for _ in 0..corners {
                 let slot = (byte()? << 8) | byte()?;
 
-                if interest & mask == 0 {
+                if !interested {
                     continue;
                 }
                 let point_index = *self
                     .poly_list_points
                     .get(point_start + slot)
                     .ok_or_else(bad)?;
-                let point_index = usize::try_from(point_index).map_err(|_| bad())?;
 
-                points.push(*self.points.get(point_index).ok_or_else(bad)?);
+                if usize::try_from(point_index).map_or(true, |at| at >= self.points.len()) {
+                    return Err(bad());
+                }
+                out.corners.push(point_index);
             }
-            if interest & mask == 0 {
+            if !interested {
                 // A superfluous polygon: the list is not interested, skip its corners.
                 continue;
             }
@@ -499,12 +662,15 @@ impl InteriorCollision {
                 .get(plane_start + plane_slot)
                 .ok_or_else(bad)?;
 
-            polys.push(ObjectPoly {
-                points,
-                plane: self.oriented_plane(plane_index).ok_or_else(bad)?,
+            if self.oriented_plane(plane_index).is_none() {
+                return Err(bad());
+            }
+            out.polys.push(FlatPoly {
+                end: out.corners.len(),
+                plane: plane_index,
             });
         }
-        Ok(polys)
+        Ok(())
     }
 
     /// The hulls `Interior::getIntersectingHulls` finds for the object-space box `min..max`, in its order.
@@ -518,9 +684,51 @@ impl InteriorCollision {
 
     /// The tables as the compact document the validator holds (INV-NET-010): `BZIC`, a version word, then every
     /// table as little-endian counts and values. It holds only what collision reads; nothing of the original DIF's
-    /// geometry for drawing, lightmaps or materials is in it.
+    /// geometry for drawing, lightmaps or materials is in it. An interior read from a baked document has no poly lists
+    /// to write: bake it again ([`Self::encode_baked`]).
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
+        self.encode_version(DERIVED_VERSION)
+    }
+
+    /// The document of [`Self::encode`] with every hull's polygons decoded after the tables instead of the poly lists
+    /// they decode from (version 2), so reading it skips decoding the hulls' poly-list strings, the costliest part of
+    /// reading an interior (T-530: deadcolony's four interiors). `sim-derive stage` bakes the validator's shapes this way from the derived documents; the polygons
+    /// are the ones this sim decodes from the tables ([`Self::hull_polys`]), so the interior reads back equal.
+    #[must_use]
+    pub fn encode_baked(&self) -> Vec<u8> {
+        let mut out = self.encode_version(BAKED_VERSION);
+        let decoded = if self.decoded.hulls.len() == self.hulls.len() {
+            None
+        } else {
+            self.decode_hulls().ok()
+        };
+        let decoded = decoded.as_ref().unwrap_or(&self.decoded);
+        let count = |out: &mut Vec<u8>, len: usize| {
+            out.extend_from_slice(&u32::try_from(len).unwrap_or(u32::MAX).to_le_bytes());
+        };
+        let word = |out: &mut Vec<u8>, value: usize| {
+            out.extend_from_slice(&u32::try_from(value).unwrap_or(u32::MAX).to_le_bytes());
+        };
+
+        count(&mut out, decoded.corners.len());
+        for corner in &decoded.corners {
+            out.extend_from_slice(&corner.to_le_bytes());
+        }
+        count(&mut out, decoded.polys.len());
+        for poly in &decoded.polys {
+            word(&mut out, poly.end);
+            out.extend_from_slice(&poly.plane.to_le_bytes());
+        }
+        count(&mut out, decoded.hulls.len());
+        for end in &decoded.hulls {
+            word(&mut out, *end);
+        }
+        out
+    }
+
+    /// The tables under `version`'s header.
+    fn encode_version(&self, version: u32) -> Vec<u8> {
         let mut out = Vec::new();
         let count = |out: &mut Vec<u8>, len: usize| {
             out.extend_from_slice(&u32::try_from(len).unwrap_or(u32::MAX).to_le_bytes());
@@ -532,7 +740,7 @@ impl InteriorCollision {
         };
 
         out.extend_from_slice(&DERIVED_MAGIC);
-        out.extend_from_slice(&DERIVED_VERSION.to_le_bytes());
+        out.extend_from_slice(&version.to_le_bytes());
         floats(&mut out, &self.bounds[0]);
         floats(&mut out, &self.bounds[1]);
         count(&mut out, self.planes.len());
@@ -560,16 +768,28 @@ impl InteriorCollision {
                 out.extend_from_slice(&word.to_le_bytes());
             }
         }
-        count(&mut out, self.poly_list_planes.len());
-        for word in &self.poly_list_planes {
+        // A baked document leaves the poly lists out: they only decode the hulls' polygons, which it carries.
+        let baked = version == BAKED_VERSION;
+        let (planes, points, strings): (&[u16], &[u32], &[u8]) = if baked {
+            (&[], &[], &[])
+        } else {
+            (
+                &self.poly_list_planes,
+                &self.poly_list_points,
+                &self.poly_list_strings,
+            )
+        };
+
+        count(&mut out, planes.len());
+        for word in planes {
             out.extend_from_slice(&word.to_le_bytes());
         }
-        count(&mut out, self.poly_list_points.len());
-        for word in &self.poly_list_points {
+        count(&mut out, points.len());
+        for word in points {
             out.extend_from_slice(&word.to_le_bytes());
         }
-        count(&mut out, self.poly_list_strings.len());
-        out.extend_from_slice(&self.poly_list_strings);
+        count(&mut out, strings.len());
+        out.extend_from_slice(strings);
         count(&mut out, self.coord_bins.len());
         for bin in &self.coord_bins {
             out.extend_from_slice(&bin.bin_start.to_le_bytes());
@@ -588,65 +808,93 @@ impl InteriorCollision {
         bytes.starts_with(&DERIVED_MAGIC)
     }
 
-    /// Reads a document [`Self::encode`] wrote and checks its tables like [`Self::from_resource`] does.
+    /// Reads a document [`Self::encode`] or [`Self::encode_baked`] wrote and checks its tables like
+    /// [`Self::from_resource`] does; a baked document's polygons are taken as decoded once their ranges fit the hulls.
     ///
     /// # Errors
     ///
-    /// [`InteriorError::Derived`] when the bytes are not a version-1 document or end early or carry extra bytes, and
-    /// the table errors of `Self::validated` otherwise.
+    /// [`InteriorError::Derived`] when the bytes are not a version-1 or version-2 document or end early or carry extra
+    /// bytes, [`InteriorError::Baked`] when baked polygons do not fit, and the table errors of `Self::validated`
+    /// otherwise.
     pub fn decode(bytes: &[u8]) -> Result<Self, InteriorError> {
         let mut input = Input { rest: bytes };
         let bad = || InteriorError::Derived;
 
-        if input.take(4).ok_or_else(bad)? != DERIVED_MAGIC
-            || input.u32().ok_or_else(bad)? != DERIVED_VERSION
-        {
+        if input.take(4).ok_or_else(bad)? != DERIVED_MAGIC {
             return Err(InteriorError::Derived);
         }
+        let baked = match input.u32().ok_or_else(bad)? {
+            DERIVED_VERSION => false,
+            BAKED_VERSION => true,
+            _ => return Err(InteriorError::Derived),
+        };
         let low = input.vec3().ok_or_else(bad)?;
         let high = input.vec3().ok_or_else(bad)?;
         let planes = input
-            .list(|i| Some([i.f32()?, i.f32()?, i.f32()?, i.f32()?]))
+            .records(|r: &[u8; 16]| [f32_at(r, 0), f32_at(r, 4), f32_at(r, 8), f32_at(r, 12)])
             .ok_or_else(bad)?;
-        let points = input.list(Input::vec3).ok_or_else(bad)?;
+        let points = input
+            .records(|r: &[u8; 12]| [f32_at(r, 0), f32_at(r, 4), f32_at(r, 8)])
+            .ok_or_else(bad)?;
         let bsp_nodes = input
-            .list(|i| {
-                Some(BspNode {
-                    plane_index: i.u16()?,
-                    front_index: i.u16()?,
-                    back_index: i.u16()?,
-                })
+            .records(|r: &[u8; 6]| BspNode {
+                plane_index: u16_at(r, 0),
+                front_index: u16_at(r, 2),
+                back_index: u16_at(r, 4),
             })
             .ok_or_else(bad)?;
         let hulls = input
-            .list(|i| {
-                Some(Hull {
-                    bounds: [i.f32()?, i.f32()?, i.f32()?, i.f32()?, i.f32()?, i.f32()?],
-                    poly_list_plane_start: i.u32()?,
-                    poly_list_point_start: i.u32()?,
-                    poly_list_string_start: i.u32()?,
-                })
+            .records(|r: &[u8; 36]| Hull {
+                bounds: [
+                    f32_at(r, 0),
+                    f32_at(r, 4),
+                    f32_at(r, 8),
+                    f32_at(r, 12),
+                    f32_at(r, 16),
+                    f32_at(r, 20),
+                ],
+                poly_list_plane_start: u32_at(r, 24),
+                poly_list_point_start: u32_at(r, 28),
+                poly_list_string_start: u32_at(r, 32),
             })
             .ok_or_else(bad)?;
-        let poly_list_planes = input.list(Input::u16).ok_or_else(bad)?;
-        let poly_list_points = input.list(Input::u32).ok_or_else(bad)?;
-        let poly_list_strings = input
-            .list(|i| i.take(1)?.first().copied())
-            .ok_or_else(bad)?;
+        let poly_list_planes = input.records(|r: &[u8; 2]| u16_at(r, 0)).ok_or_else(bad)?;
+        let poly_list_points = input.records(|r: &[u8; 4]| u32_at(r, 0)).ok_or_else(bad)?;
+        let poly_list_strings = input.bytes().ok_or_else(bad)?;
         let coord_bins = input
-            .list(|i| {
-                Some(CoordBin {
-                    bin_start: i.u32()?,
-                    bin_count: i.u32()?,
-                })
+            .records(|r: &[u8; 8]| CoordBin {
+                bin_start: u32_at(r, 0),
+                bin_count: u32_at(r, 4),
             })
             .ok_or_else(bad)?;
-        let coord_bin_indices = input.list(Input::u16).ok_or_else(bad)?;
+        let coord_bin_indices = input.records(|r: &[u8; 2]| u16_at(r, 0)).ok_or_else(bad)?;
+        let decoded = if baked {
+            // An end past `usize` reads as `usize::MAX` and fails the range checks.
+            let end = |word: u32| usize::try_from(word).unwrap_or(usize::MAX);
+            let corners = input.records(|r: &[u8; 4]| u32_at(r, 0)).ok_or_else(bad)?;
+            let polys = input
+                .records(|r: &[u8; 6]| FlatPoly {
+                    end: end(u32_at(r, 0)),
+                    plane: u16_at(r, 4),
+                })
+                .ok_or_else(bad)?;
+            let hulls = input
+                .records(|r: &[u8; 4]| end(u32_at(r, 0)))
+                .ok_or_else(bad)?;
+
+            Some(HullPolys {
+                corners,
+                polys,
+                hulls,
+            })
+        } else {
+            None
+        };
 
         if !input.rest.is_empty() {
             return Err(InteriorError::Derived);
         }
-        Self {
+        let collision = Self {
             bounds: [low, high],
             planes,
             points,
@@ -657,8 +905,46 @@ impl InteriorCollision {
             poly_list_strings,
             coord_bins,
             coord_bin_indices,
+            decoded: HullPolys::default(),
+        };
+
+        match decoded {
+            None => collision.validated(),
+            Some(decoded) => collision.baked(decoded),
         }
-        .validated()
+    }
+
+    /// Takes `decoded` as the hulls' polygons after the table checks of `Self::validated`, once its ranges and indices
+    /// fit: one end per hull, polygons and corners in order, nothing past the end, every corner a point and every
+    /// plane a plane. The polygons are what `sim-derive stage`
+    /// decoded from these tables with this sim (the document is the staged one whose hash the manifest holds).
+    ///
+    /// # Errors
+    ///
+    /// The table errors of `Self::validated`, or [`InteriorError::Baked`].
+    fn baked(mut self, decoded: HullPolys) -> Result<Self, InteriorError> {
+        self.check_tables()?;
+        let points = self.points.len();
+
+        if decoded.hulls.len() != self.hulls.len()
+            || !ascending(decoded.hulls.iter().copied(), decoded.polys.len())
+            || !ascending(
+                decoded.polys.iter().map(|poly| poly.end),
+                decoded.corners.len(),
+            )
+            || decoded
+                .corners
+                .iter()
+                .any(|corner| usize::try_from(*corner).map_or(true, |at| at >= points))
+            || decoded
+                .polys
+                .iter()
+                .any(|poly| self.oriented_plane(poly.plane).is_none())
+        {
+            return Err(InteriorError::Baked);
+        }
+        self.decoded = decoded;
+        Ok(self)
     }
 
     /// The number of convex hulls.
@@ -887,11 +1173,22 @@ pub struct InteriorObject {
     scale: Vec3,
     /// `mWorldBox`: minimum then maximum corner.
     world_box: [Vec3; 2],
-    /// Every hull's polygons in world space, hull after hull.
-    polys: Vec<CollisionPoly>,
-    /// For each hull, the range of [`Self::polys`] it emits.
-    hull_ranges: Vec<(usize, usize)>,
+    /// The interior's points (`mPoints`) in world space; a polygon's corners index them (the collision's decoded hull
+    /// polygons).
+    points: Vec<Vec3>,
+    /// The planes the polygons are emitted with, in world space: unit normal and offset, two per `mPlanes` entry (as
+    /// stored, then flipped), so a polygon's poly-list plane entry finds its own ([`plane_slot`]).
+    planes: Vec<(Vec3, f32)>,
 }
+
+/// Where the world plane of the poly-list plane entry `entry` (a plane index with the flip bit) is in
+/// [`InteriorObject::planes`].
+fn plane_slot(entry: u16) -> usize {
+    usize::from(entry & !PLANE_FLIPPED) * 2 + usize::from(entry & PLANE_FLIPPED != 0)
+}
+
+/// The most corners a hull polygon has: the poly-list string counts them in one byte.
+const MAX_POLY_CORNERS: usize = 255;
 
 impl InteriorObject {
     /// Places `collision` at `position` with the mission's axis-angle `rotation` (degrees) and `scale`, the way a
@@ -923,26 +1220,45 @@ impl InteriorObject {
             world_to_object,
             scale,
             world_box: bounds,
-            polys: Vec::new(),
-            hull_ranges: Vec::new(),
+            points: Vec::new(),
+            planes: Vec::new(),
         };
 
-        for hull in 0..object.collision.hull_count() {
-            let first = object.polys.len();
+        // The tables were checked, so every hull is decoded already; a collision built another way decodes them here.
+        if object.collision.decoded.hulls.len() != object.collision.hull_count() {
+            let mut decoded = (*object.collision).clone();
 
-            for poly in object.collision.hull_polys(hull).ok()? {
-                let vertices: Vec<Vec3> = poly.points.iter().map(|p| object.to_world(*p)).collect();
-                let (normal, d) = transform_plane(&object.object_to_world, scale, &poly.plane);
-
-                object.polys.push(CollisionPoly {
-                    vertices,
-                    normal,
-                    d,
-                    is_static: true,
-                });
-            }
-            object.hull_ranges.push((first, object.polys.len()));
+            decoded.decoded = decoded.decode_hulls().ok()?;
+            object.collision = Arc::new(decoded);
         }
+        // Each point and each plane a polygon is emitted with is moved into the world once; a polygon's corners are
+        // those points (gathered when a query visits it). The values are those of moving every corner and plane of
+        // every polygon, which they are (T-530: deadcolony's eight placements held about 600 000 corners).
+        let collision = &object.collision;
+        let mut planes = vec![([0.0; 3], 0.0); collision.planes.len() * 2];
+        let mut moved = vec![false; planes.len()];
+
+        object.points = collision
+            .points
+            .iter()
+            .map(|point| object.to_world(*point))
+            .collect();
+        for poly in &collision.decoded.polys {
+            let slot = plane_slot(poly.plane);
+            let Some(done) = moved.get_mut(slot) else {
+                continue;
+            };
+
+            if core::mem::replace(done, true) {
+                continue;
+            }
+            if let (Some(plane), Some(oriented)) =
+                (planes.get_mut(slot), collision.oriented_plane(poly.plane))
+            {
+                *plane = transform_plane(&object.object_to_world, scale, &oriented);
+            }
+        }
+        object.planes = planes;
         Some(object)
     }
 
@@ -1029,13 +1345,51 @@ impl InteriorObject {
         if !overlapped(&query, &self.collision.bounds()) {
             return;
         }
+        let decoded = &self.collision.decoded;
+        // A polygon's corners, gathered from the world points while it is visited (no allocation).
+        let mut corners = [[0.0_f32; 3]; MAX_POLY_CORNERS];
+
         self.collision.intersecting_hulls(&query, &mut |hull| {
-            let Some(&(first, end)) = self.hull_ranges.get(hull) else {
+            let Some(&end) = decoded.hulls.get(hull) else {
                 return;
             };
+            let first = hull
+                .checked_sub(1)
+                .and_then(|before| decoded.hulls.get(before))
+                .copied()
+                .unwrap_or(0);
+            let mut start = first
+                .checked_sub(1)
+                .and_then(|before| decoded.polys.get(before))
+                .map_or(0, |poly| poly.end);
 
-            for poly in self.polys.get(first..end).unwrap_or_default() {
-                visit(poly.face());
+            for poly in decoded.polys.get(first..end).unwrap_or_default() {
+                let mut count = 0;
+
+                for (slot, corner) in corners
+                    .iter_mut()
+                    .zip(decoded.corners.get(start..poly.end).unwrap_or_default())
+                {
+                    *slot = usize::try_from(*corner)
+                        .ok()
+                        .and_then(|at| self.points.get(at))
+                        .copied()
+                        .unwrap_or_default();
+                    count += 1;
+                }
+                let (normal, d) = self
+                    .planes
+                    .get(plane_slot(poly.plane))
+                    .copied()
+                    .unwrap_or_default();
+
+                visit(CollisionFace {
+                    vertices: corners.get(..count).unwrap_or_default(),
+                    normal,
+                    d,
+                    is_static: true,
+                });
+                start = poly.end;
             }
         });
     }
@@ -1049,6 +1403,63 @@ impl InteriorObject {
 
         self.cast_ray([x, y, high[2] + 1.0], [x, y, low[2] - 1.0])
             .map(|hit| hit.point[2])
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+impl InteriorObject {
+    /// Every hull's faces as `visit_faces` emits them for a box around the whole object, as bits.
+    pub(crate) fn face_bits(&self) -> Vec<(Vec<[u32; 3]>, [u32; 3], u32)> {
+        let [low, high] = self.world_box;
+        let mut faces = Vec::new();
+
+        self.visit_faces(low, high, &mut |face| {
+            faces.push((
+                face.vertices
+                    .iter()
+                    .map(|point| point.map(f32::to_bits))
+                    .collect(),
+                face.normal.map(f32::to_bits),
+                face.d.to_bits(),
+            ));
+        });
+        faces
+    }
+
+    /// [`Self::face_bits`] the way placement computed the faces before T-530: every corner of every polygon of the
+    /// hulls `visit_faces` reaches moved into the world one by one, and every polygon's plane moved.
+    pub(crate) fn face_bits_per_corner(&self) -> Vec<(Vec<[u32; 3]>, [u32; 3], u32)> {
+        let [low, high] = self.world_box;
+        let mut faces = Vec::new();
+        let [min, max] = transform_box(&self.world_to_object, low, high);
+        let query = [
+            [
+                min[0] / self.scale[0],
+                min[1] / self.scale[1],
+                min[2] / self.scale[2],
+            ],
+            [
+                max[0] / self.scale[0],
+                max[1] / self.scale[1],
+                max[2] / self.scale[2],
+            ],
+        ];
+
+        self.collision.intersecting_hulls(&query, &mut |hull| {
+            for poly in self.collision.hull_polys(hull).unwrap_or_default() {
+                let (normal, d) = transform_plane(&self.object_to_world, self.scale, &poly.plane);
+
+                faces.push((
+                    poly.points
+                        .iter()
+                        .map(|point| self.to_world(*point).map(f32::to_bits))
+                        .collect(),
+                    normal.map(f32::to_bits),
+                    d.to_bits(),
+                ));
+            }
+        });
+        faces
     }
 }
 

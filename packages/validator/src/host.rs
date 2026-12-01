@@ -14,8 +14,9 @@
 use botzin_game_schema::input::ClientInput;
 use wasmtime::{Engine as Runtime, Instance, Memory, Module, Store, TypedFunc};
 
+use crate::content_image;
 use crate::docs::{Documents, sha256_hex};
-use crate::engine::{Engine, INPUT_BYTES, encode_inputs};
+use crate::engine::{CONTENT_UNREADABLE, Engine, INPUT_BYTES, encode_inputs};
 use crate::verdict::Outcome;
 
 /// The code reported when the module traps or an export is missing.
@@ -191,7 +192,16 @@ impl Engine for WasmEngine {
 
     /// Hands the documents to the module and creates the session.
     fn create(&mut self, docs: &Documents<'_>, setup: &[u8]) -> Result<(), u32> {
-        let content = self.put(docs.content)?;
+        // The shipped sim reads the pack as JSON: a content image (T-530) is handed over as the JSON of its pack, which
+        // parses to the same pack.
+        let json = if content_image::is_image(docs.content) {
+            let pack = content_image::decode(docs.content).map_err(|_| CONTENT_UNREADABLE)?;
+
+            Some(serde_json::to_vec(&pack).map_err(|_| CONTENT_UNREADABLE)?)
+        } else {
+            None
+        };
+        let content = self.put(json.as_deref().unwrap_or(docs.content))?;
         let terrain = self.put(docs.terrain)?;
         let setup = self.put(setup)?;
         let shapes = self.put(docs.shapes)?;

@@ -255,6 +255,7 @@ fn static_world(
     terrain: Option<TerrainWorld>,
     map: &botzin_game_schema::content::MapDef,
     shapes: &[u8],
+    drawn: bool,
 ) -> Result<(StaticsWorld, Vec<f32>), u32> {
     if shapes.is_empty() {
         let world = terrain.map_or_else(
@@ -271,6 +272,9 @@ fn static_world(
         warn("statics rejected", &error.to_string());
         STATICS
     })?;
+    if !drawn {
+        return Ok((world, Vec::new()));
+    }
     let replicas = crate::replicator::flatten(&crate::replicator::client_replicas(
         map,
         world.terrain(),
@@ -364,6 +368,19 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         CONTENT_JSON
     })?;
 
+    build_from_pack(pack, terrain, setup, shapes, true)
+}
+
+/// [`build`] from a content pack already parsed (T-530: the validator decodes it from a binary image of the pack):
+/// checks it and builds the match. Without `drawn` the shapes every client's replicators create are left out: only
+/// the shell draws them ([`Session::replicas`]), the simulation never reads them.
+fn build_from_pack(
+    pack: ContentPack,
+    terrain: &[u8],
+    setup: &[u8],
+    shapes: &[u8],
+    drawn: bool,
+) -> Result<Run, u32> {
     if let Err(errors) = validate_content(&pack) {
         warn(
             "content failed validation",
@@ -380,7 +397,7 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         SETUP_RULE
     })?;
     let terrain_world = build_terrain(terrain, map)?;
-    let (world, replicas) = static_world(terrain_world, map, shapes)?;
+    let (world, replicas) = static_world(terrain_world, map, shapes, drawn)?;
     let config = MatchConfig {
         map_id: document.map_id,
         settings: document.settings,
@@ -1005,6 +1022,19 @@ impl Session {
     #[must_use]
     pub fn create_with_shapes(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Self {
         Self::from_run(build(content, terrain, setup, shapes))
+    }
+
+    /// The session a re-simulation runs (T-530): [`Session::create_with_shapes`]'s checks and match from a content pack
+    /// already parsed, without the replicated shapes only the shell draws ([`Session::replicas`] is empty; the
+    /// simulation never reads them).
+    #[must_use]
+    pub fn create_replay(
+        content: ContentPack,
+        terrain: &[u8],
+        setup: &[u8],
+        shapes: &[u8],
+    ) -> Self {
+        Self::from_run(build_from_pack(content, terrain, setup, shapes, false))
     }
 
     /// Wraps a startup result in the handle returned across the ABI.

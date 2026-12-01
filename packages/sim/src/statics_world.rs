@@ -22,7 +22,7 @@ use botzin_dif::{DifError, InteriorResource};
 use botzin_dts_collision::{CollisionShape, ShapeError, StaticObject};
 use botzin_game_schema::common::Vec3;
 use botzin_game_schema::content::MapDef;
-use rmpv::Value;
+use rmpv::ValueRef;
 use thiserror::Error;
 
 use crate::interior_world::{InteriorCollision, InteriorError, InteriorObject};
@@ -139,16 +139,17 @@ impl ShapeLibrary {
     /// [`StaticsError::Blob`] when it is not that map, [`StaticsError::Shape`] when a file does not parse.
     pub fn from_blob(blob: &[u8]) -> Result<Self, StaticsError> {
         let mut cursor = blob;
-        let value = rmpv::decode::read_value(&mut cursor).map_err(|_| StaticsError::Blob)?;
-        let Value::Map(entries) = value else {
+        // Borrowed: the files are read in place, never copied out of the blob (T-530: deadcolony's 1.7 MB).
+        let value = rmpv::decode::read_value_ref(&mut cursor).map_err(|_| StaticsError::Blob)?;
+        let ValueRef::Map(entries) = value else {
             return Err(StaticsError::Blob);
         };
-        let mut files = Vec::new();
+        let mut files = Vec::with_capacity(entries.len());
 
         for (key, data) in &entries {
             match (key, data) {
-                (Value::String(name), Value::Binary(bytes)) => {
-                    files.push((name.as_str().ok_or(StaticsError::Blob)?, bytes.as_slice()));
+                (ValueRef::String(name), ValueRef::Binary(bytes)) => {
+                    files.push((name.as_str().ok_or(StaticsError::Blob)?, *bytes));
                 }
                 _ => return Err(StaticsError::Blob),
             }

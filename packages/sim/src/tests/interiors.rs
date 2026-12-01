@@ -12,7 +12,7 @@ use botzin_game_schema::content::InteriorInstance;
 
 use super::statics::{slab_content, terrain};
 use crate::interior_world::{
-    Hull, InteriorCollision, InteriorError, InteriorObject, transform_plane,
+    Hull, HullPolys, InteriorCollision, InteriorError, InteriorObject, transform_plane,
 };
 use crate::statics_world::{ShapeLibrary, StaticsError, StaticsWorld};
 use crate::world::WorldQuery;
@@ -94,6 +94,7 @@ fn brush(flipped_top: bool) -> InteriorCollision {
             256
         ],
         coord_bin_indices: vec![0],
+        decoded: HullPolys::default(),
     }
     .validated()
     .unwrap()
@@ -438,4 +439,116 @@ fn the_derived_document_round_trips() {
     let library = ShapeLibrary::parse([("buildings/brush.dif", bytes.as_slice())]).unwrap();
 
     assert_eq!(**library.interior("buildings/brush.dif").unwrap(), original);
+}
+
+/// T-530: the baked document (version 2: the tables, then every hull's polygons decoded) reads back to the same tables
+/// and the same decoded polygons as the version-1 document, so a placed interior emits the same faces; its polygon
+/// ranges must fit the hulls, else it is refused.
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_baked_document_reads_back_the_decoded_polygons() {
+    let original = brush(true);
+    let baked = original.encode_baked();
+    let read = InteriorCollision::decode(&baked).unwrap();
+
+    assert!(InteriorCollision::is_derived(&baked));
+    assert_ne!(baked, original.encode());
+    assert_eq!(read, original);
+    assert_eq!(read.decoded, original.decoded);
+    assert_eq!(read.encode_baked(), baked);
+    assert!(
+        read.poly_list_strings.is_empty(),
+        "the poly lists are left out"
+    );
+    for hull in 0..original.hull_count() {
+        assert_eq!(read.hull_polys(hull), original.hull_polys(hull));
+    }
+    let faces = |collision: InteriorCollision| {
+        let object = InteriorObject::new(
+            Arc::new(collision),
+            [1.0, 2.0, 3.0],
+            [0.0, 0.0, 1.0, 30.0],
+            [2.0, 1.0, 0.5],
+        )
+        .unwrap();
+        let mut seen = Vec::new();
+
+        object.visit_faces([-50.0; 3], [50.0; 3], &mut |face| {
+            seen.push((face.vertices.to_vec(), face.normal, face.d, face.is_static));
+        });
+        seen
+    };
+
+    assert_ne!(faces(original.clone()), Vec::new());
+    assert_eq!(faces(read), faces(original.clone()));
+    // The last hull's end word is the document's last four bytes: past the polygons, then short of them.
+    let mut past = baked.clone();
+    let at = past.len() - 4;
+
+    past[at..].copy_from_slice(&9_u32.to_le_bytes());
+    assert_eq!(
+        InteriorCollision::decode(&past).unwrap_err(),
+        InteriorError::Baked
+    );
+    past[at..].copy_from_slice(&0_u32.to_le_bytes());
+    assert_eq!(
+        InteriorCollision::decode(&past).unwrap_err(),
+        InteriorError::Baked
+    );
+    assert_eq!(
+        InteriorCollision::decode(&baked[..baked.len() - 1]).unwrap_err(),
+        InteriorError::Derived
+    );
+}
+
+/// T-530: on the released maps' interiors (`work/sim/dev/<map>/shapes.blob`, skipped when `work/` does not hold them),
+/// placed where each map's content places them, the faces are bit for bit the ones of moving every corner and plane of
+/// every polygon, from the derived document and from its baked form alike.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn released_interiors_place_the_faces_of_every_corner() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../work/sim/dev");
+    let Ok(maps) = std::fs::read_dir(root) else {
+        return;
+    };
+    let mut checked = 0;
+
+    for map in maps.flatten() {
+        let dir = map.path();
+        let (Ok(content), Ok(blob)) = (
+            std::fs::read(dir.join("content.json")),
+            std::fs::read(dir.join("shapes.blob")),
+        ) else {
+            continue;
+        };
+        let pack: botzin_game_schema::content::ContentPack =
+            serde_json::from_slice(&content).unwrap();
+        let id = map.file_name().to_string_lossy().into_owned();
+        let library = ShapeLibrary::from_blob(&blob).unwrap();
+
+        for placed in &pack.maps[&id].interiors {
+            let derived = library.interior(&placed.interior).unwrap();
+            let baked = InteriorCollision::decode(&derived.encode_baked()).unwrap();
+
+            for collision in [(**derived).clone(), baked] {
+                let object = InteriorObject::new(
+                    Arc::new(collision),
+                    placed.position,
+                    placed.rotation,
+                    placed.scale,
+                )
+                .unwrap();
+                let faces = object.face_bits();
+
+                assert_ne!(faces, Vec::new(), "{id} {}", placed.interior);
+                assert!(
+                    faces == object.face_bits_per_corner(),
+                    "{id} {}: faces differ",
+                    placed.interior
+                );
+                checked += faces.len();
+            }
+        }
+    }
+    assert!(checked > 0, "no released interior under {root}");
 }
