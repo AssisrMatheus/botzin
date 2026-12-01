@@ -54,7 +54,7 @@ export const horizonFarShare = (distance: number, start: number, end: number) =>
  * The layer's shared uniforms. `colour` holds the sky's own fog colour object (`sky.ts` hands it in, so the inspector's
  * fog colour reaches it), `tint` the sky-to-fog tint of a lever-moved sun (1 at the mission's, `clouds.ts`), `bans`
  * `( lower, upper, alphaLower, alphaUpper )` and `box` `( half, sphereHeight )`; `strength` and `falloff` the `fog`
- * levers. With no sky built `bans` is all 0, so the weight is 0 everywhere and the layer draws nothing.
+ * levers; `unfogged` whether the sky draws the layer itself. With no sky built `bans` is all 0, so the weight is 0 everywhere and the layer draws nothing.
  */
 export const HORIZON_LAYER = {
   bans: uniform(new Vector4(0, 0, 0, 0)),
@@ -64,7 +64,12 @@ export const HORIZON_LAYER = {
   /** `( fogDistance, visibleDistance )` of the original's linear fog; out of reach until the Modern fog writes it. */
   ramp: uniform(new Vector3(1e9, 1e9 + 1, 0)),
   strength: uniform(1).onFrameUpdate(() => fogLookParams.horizonStrength),
-  tint: uniform(new Vector3(1, 1, 1))
+  tint: uniform(new Vector3(1, 1, 1)),
+  /**
+   * 1 while no Modern fog node draws the layer (Volumetrics `classic`): the Modern sky then draws it itself
+   * (`modern-sky.ts`); 0 while the Modern fog draws it over the sky (`features/fog.ts` writes it on a level change).
+   */
+  unfogged: uniform(1)
 };
 
 /** Last values written into {@link HORIZON_LAYER.bans} (NaN: none yet), so a frame writes only on a change. */

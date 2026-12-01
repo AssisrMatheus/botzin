@@ -8,7 +8,7 @@
 //
 //   bun run e2e/modern.ts [--scenes sink:world_1,sink:swamp,sink:world_4,sink:metalworld_2,feature:caster]
 //     [--size 2560x1440] [--settings classic|low|medium|high|ultra|<json>] [--levers <json>] [--perf-frames 300]
-//     [--poses bot,sky] [--no-triggers] [--compare-classic] [--variants FILE] [--out DIR] [--port N] [--timeout 900] [--swiftshader]
+//     [--poses bot,sky] [--camera 'x,y,z;tx,ty,tz;fov|...'] [--no-triggers] [--compare-classic] [--variants FILE] [--out DIR] [--port N] [--timeout 900] [--swiftshader]
 //     [--mixes '<name>=<json>|<name>=<json>'] [--mix-settle 64] [--pairs [settings]] [--pair-levels classic,low,high]
 //     [--guard-search]
 //
@@ -93,6 +93,8 @@ const perfFrames = Number(arg('perf-frames') ?? 300);
 const compareClassic = process.argv.includes('--compare-classic');
 /** `--poses a,b`: only these poses (a narrow smoke); every pose by default. */
 const onlyPoses = arg('poses')?.split(',');
+/** `--camera 'x,y,z;tx,ty,tz;fov|...'` (Torque world): an extra `camera<i>.png` frame from each free camera. */
+const cameraText = arg('camera');
 /** `--variants FILE`: settings and lever variants measured in the same boot (T-457). */
 const variantsFile = arg('variants');
 /** `--no-triggers`: skip the explosion and strike frames. */
@@ -858,6 +860,25 @@ const runScene = async (
         sky = shot.image;
         skyPose = poses[pose];
       }
+    }
+
+    for (const [index, text] of (cameraText?.split('|') ?? []).entries()) {
+      // `--camera`: one more frame per free camera through the match seam, for a view no named pose gives.
+      const refused = await browser.evaluate<null | string>(
+        `window.botzin.match.camera(${JSON.stringify(text)})`
+      );
+
+      if (refused !== null && refused !== undefined)
+        throw new Error(`--camera ${text}: ${refused}`);
+      await settleLighting(browser, SETTLE_FRAMES);
+      frames.push({
+        ...(await shoot(
+          browser,
+          join(dir, `camera${String(index)}.png`),
+          seam
+        )),
+        name: `camera${String(index)}`
+      });
     }
 
     if (scene.kind === 'sink' && triggers) {

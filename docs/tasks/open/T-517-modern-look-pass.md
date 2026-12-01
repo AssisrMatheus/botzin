@@ -870,3 +870,18 @@ sky.medium.png` shows it between the clouds) but hidden behind the dense slab; P
   `bun test src/render-kit` 884 pass, 1 skip, 0 fail.
 - **Left:** (1) metalworld_2's tiny zenith flecks at Medium. (2) Medium's faint step contours on cloud sides. (3) Low's
   flatter clouds at grazing angles (would need a second tap for a vertical extent: a GPU cost at Low).
+
+### Part L (2026-12-01, orchestrator): the dark band below the horizon with the Classic fog
+
+- Owner report: world_4 from a raised camera shows a dark red band between the lava's far edge and the sky. Settings:
+  Volumetrics and GI `classic`, Clouds, Liquids, Shadows and AO `ultra` (`work/look-pass/band/user-settings.json`).
+- Cause: with no Modern fog node, nothing drew the horizon layer over the Modern sky, so its ground half showed below
+  the bans' lower limit: (128, 40, 0) where Classic shows the clear colour (166, 86, 0). On a `classicSkyBox` map the
+  same place showed the uncompensated clear colour.
+- Fix: `HORIZON_LAYER.unfogged` (written by `features/fog.ts`); the Modern sky draws the layer itself while it is 1
+  (not in the anchor's probe render); the backdrop shows whenever the Modern output is mounted, in the compensated
+  clear colour (`sky.ts`). `modern.ts --camera` shoots free cameras.
+- Result: world_4 band (166, 85, 0) (`sheet5.jpg`, before above, after below); the other eight maps show no band
+  (`sheet6.jpg`); full `ultra` unchanged by construction (share 0); Classic 10/10 rows (`classic.log`).
+- Left: at View distance above 1 the liquid plane's far edge shows against the fog colour (the plane is not hazed
+  whole at its edge), a softer orange step on world_4.

@@ -321,6 +321,20 @@ pass p50 moved by -0.03 to +0.01 ms on the seven sinks.
 Sky band hue against the clean Classic frame (`work/look-pass/i/after-hues.txt`, `before-cross.txt`): see the T-517
 attempt log, Part I.
 
+### The backdrop under the Modern output (T-517)
+
+The Modern output (grade and curve) is mounted by any setting above `classic`, while the Modern fog needs Volumetrics
+above `classic`. With Volumetrics `classic` and another setting above it, nothing marked the backdrop, so the frame
+below the sky box showed the uncompensated clear colour: on world_4 a dark red band, (128, 40, 0), between the far
+plane's edge of the lava and the sky box, seen from a raised camera (`work/look-pass/band`). The sky therefore shows the
+backdrop whenever the Modern output is mounted, and its colour is the mission's fog colour through the output's inverse,
+as the liquid surfaces and the horizon layer take it. Under the Classic output the backdrop stays hidden.
+
+A map with the Modern sky (no `classicSkyBox`: deadcolony, world_2, world_3, world_4) draws that sky over the backdrop,
+and its ground half was the band there. With no Modern fog node drawn (`HORIZON_LAYER.unfogged`, written by
+`features/fog.ts`), the Modern sky draws the horizon layer in its own colour node, so the frame at and below the lower
+ban is the mission's fog colour as Classic displays it; the Classic bans still draw above it.
+
 ### Levers (the `fog` group, `sky-look.ts`)
 
 | Lever                               | Default | Drives                                                                        |

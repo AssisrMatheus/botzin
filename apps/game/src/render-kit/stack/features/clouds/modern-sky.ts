@@ -35,6 +35,11 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
+import {
+  applyHorizonLayer,
+  HORIZON_LAYER,
+  horizonWeight
+} from '../../horizon-layer.ts';
 import { activeLook } from '../../modern-look.ts';
 import { markModernFog } from '../../world-fog-layers-node.ts';
 import {
@@ -246,13 +251,25 @@ export const createModernSky = ({
   const zenithHue = uniform(1).onFrameUpdate(() => activeLook.zenithHue);
   const zenithShade = uniform(1).onFrameUpdate(() => activeLook.zenithShade);
 
+  // T-517: with the Classic fog under a Modern sky (Volumetrics `classic`, Clouds above it) no fog node draws the
+  // horizon layer, and the library's ground half showed below the fog bans' lower limit as a dark band between the far
+  // plane's edge and the horizon (world_4: (128, 40, 0), `work/look-pass/band`). The sky then draws the layer itself:
+  // the mission's fog colour at and below the lower ban, where the original shows its clear colour.
+  // spec: docs/modern-rendering/fog.md#the-backdrop-under-the-modern-output-t-517
+  const direction = normalize(positionWorld.sub(cameraPosition));
+  /** 0 while the anchor's probe draws: the measure reads the atmosphere's own horizon, never the layer's colour. */
+  const layerShare = uniform(1);
+
   skyMaterial.colorNode = vec4(
-    libraryColour.rgb.mul(
-      mix(
-        vec3(1, 1, 1),
-        mix(zenithGain, vec3(1, 1, 1), zenithHue).mul(zenithShade),
-        smoothstep(ZENITH_BAND[0], ZENITH_BAND[1], up)
-      )
+    applyHorizonLayer(
+      libraryColour.rgb.mul(
+        mix(
+          vec3(1, 1, 1),
+          mix(zenithGain, vec3(1, 1, 1), zenithHue).mul(zenithShade),
+          smoothstep(ZENITH_BAND[0], ZENITH_BAND[1], up)
+        )
+      ),
+      horizonWeight(direction).mul(HORIZON_LAYER.unfogged).mul(layerShare)
     ),
     libraryColour.a
   );
@@ -308,7 +325,9 @@ export const createModernSky = ({
       camera.lookAt(Math.sin(radians), groundHeight + up, Math.cos(radians));
       camera.updateMatrixWorld();
       renderer.setRenderTarget(target);
+      layerShare.value = 0;
       renderer.render(scene, camera);
+      layerShare.value = 1;
       renderer.setRenderTarget(null);
 
       const pixels = (await renderer.readRenderTargetPixelsAsync(

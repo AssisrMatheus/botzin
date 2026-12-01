@@ -2,6 +2,7 @@ import type { Material, Object3D, Scene } from 'three/webgpu';
 
 import type { FeatureInstance, GraphicsFeature } from './feature.ts';
 
+import { HORIZON_LAYER } from '../horizon-layer.ts';
 import {
   type FogSunLight,
   type FogVolumeLookup,
@@ -118,6 +119,7 @@ export const fogFeature = {
       if (scene?.fogNode === installed) scene.fogNode = node;
       installed.dispose();
       modernNode = null;
+      HORIZON_LAYER.unfogged.value = 1;
       follow(scene, false);
       restoreMarked();
       model.setClassicHaze(true);
@@ -204,6 +206,7 @@ export const fogFeature = {
         );
         volumeRead = read;
         scene.fogNode = modernNode;
+        HORIZON_LAYER.unfogged.value = 0;
         previous?.dispose();
         model.setClassicHaze(false);
         applyMarked(scene);

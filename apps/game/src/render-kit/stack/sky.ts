@@ -534,7 +534,12 @@ export const createSky = ({
   const backdropGeometry = new SphereGeometry(half, 32, 16);
   const backdropMaterial = new MeshBasicNodeMaterial();
 
-  backdropMaterial.colorNode = vec4(color, 1);
+  // T-517: the clear colour as Classic displays it, through the inverse of the Modern output (0 compensation under the
+  // Classic output), as the liquid surfaces and the horizon layer take it.
+  backdropMaterial.colorNode = vec4(
+    classicSurfaceThroughOutput(color as unknown as Node<'vec3'>, float(1)),
+    1
+  );
   backdropMaterial.depthTest = false;
   backdropMaterial.depthWrite = false;
   backdropMaterial.fog = false;
@@ -549,6 +554,8 @@ export const createSky = ({
   backdrop.renderOrder = BACKDROP_RENDER_ORDER;
   backdrop.frustumCulled = false;
 
+  /** True while this sky showed the backdrop for the Modern output alone (no Modern fog marked it). */
+  let backdropForced = false;
   const group = new Group();
 
   group.name = 'sky';
@@ -580,6 +587,21 @@ export const createSky = ({
 
     // The horizon layer's profile: the bans this camera height draws (written on a change only).
     setHorizonBans(state, half, sphereHeight);
+
+    // T-517: under the Modern output with the Classic fog (Volumetrics `classic`, another setting above it) nothing
+    // marks the backdrop, and the uncompensated clear colour showed as a dark band between the far plane's edge and the
+    // sky box (world_4: (128, 40, 0) against the lava's haze, `work/look-pass/band`). The backdrop covers it there too.
+    // spec: docs/modern-rendering/fog.md#the-backdrop-under-the-modern-output-t-517
+    const output = LIQUID_COMPENSATION.value === 1;
+
+    if (output && !backdropMaterial.visible) {
+      backdropMaterial.visible = true;
+      backdropForced = true;
+    } else if (!output && backdropForced) {
+      // The Modern fog owns the flag while it marks the material (`features/fog.ts` sets `fog`).
+      if (!backdropMaterial.fog) backdropMaterial.visible = false;
+      backdropForced = false;
+    }
 
     syncBoxColour();
     encodedBlend.value = skyBansParams.encodedBlend ? 1 : 0;
