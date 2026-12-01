@@ -1,5 +1,21 @@
 # @botzin/game
 
+## 2026.12.1-16.20.26
+
+### Minor Changes
+
+- 2b02b9a: Bots now stand with their feet on the ground. On slopes the body settles onto the terrain and each leg bends so both soles rest on it, on every bot, near and far. A new "Foot IK" option turns the leg bending off.
+- 43a9768: Modern skies keep the original's horizon colour band and painted sky at every level, and shaded ground is lit by
+  boosted indirect light on world_4, iceland and swamp.
+
+### Patch Changes
+
+- Publish main commit `2ab48e630d95c2af62a6c996acf555f15f9240ab`.
+- Updated dependencies [2b02b9a](https://github.com/AssisrMatheus/botzin/commit/2b02b9a034bcc34d7c95f637e3d7b68984168af2)
+  - @botzin/ui@2026.12.1-16.20.26
+  - @botzin/terrain-view@2026.12.1-16.20.26
+  - @botzin/design-system@2026.12.1-16.20.26
+
 ## 2026.12.1-13.9.23
 
 ### Patch Changes

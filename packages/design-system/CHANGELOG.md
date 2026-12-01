@@ -1,5 +1,11 @@
 # @botzin/design-system
 
+## 2026.12.1-16.20.26
+
+### Patch Changes
+
+- Publish main commit `2ab48e630d95c2af62a6c996acf555f15f9240ab`.
+
 ## 2026.11.30-17.59.34
 
 ### Patch Changes
