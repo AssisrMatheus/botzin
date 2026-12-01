@@ -299,6 +299,11 @@ export class EntityObject {
 const LIST_CAPACITY = 64;
 /** The longest step the ground drop eases by, seconds: a longer gap between draws is a stall (T-534). */
 const MAX_DROP_STEP_S = 0.1;
+/**
+ * The step a body settles by when no presentation time passed since the last `place` (a paused or manual clock, a seam
+ * draw): long enough for the ease and the rate limit to finish at once, so a still frame always shows the settled body.
+ */
+const DROP_SETTLE_S = 60;
 
 // spec: docs/specs/game/scenes/match.md#the-driver
 /** The entity driver of one match. */
@@ -485,11 +490,12 @@ export const createMatchDriver = <Bot extends DriverBot>(
   /** The seconds the entity step advances by, written by the caller each frame (a plain field, as `?? 0` on a cell read boxes). */
   const stepTime = { seconds: 0 };
   /**
-   * The ground drop's clock (T-534): cell 0 the time of the last `place` in milliseconds, cell 1 the real seconds since
-   * the one before, clamped to `MAX_DROP_STEP_S`. Real time, not the sim's step: a body placed or re-framed while the
-   * simulation clock stands still (paused, a manual clock, a seam draw) still settles. Cells, not `let`s (T-340).
+   * The ground drop's clock (T-534): cell 0 the presentation seconds `step` advanced since the last `place`, cell 1 the
+   * step that `place` eases by. Presentation time, never the wall clock: a wall clock made two draws of one simulation
+   * state differ (the presets suite's Classic readback, 202 levels apart), and the same state must draw the same body.
+   * With no time advanced (a paused or manual clock, a seam draw) the body settles at once. Cells, not `let`s (T-340).
    */
-  const dropClock = new Float64Array([Number.NaN, 0]);
+  const dropClock = new Float64Array([0, 0]);
   /** The ground drop's per-bot input, refilled in place for each bot each frame (T-534). */
   const dropInput: GroundDropInput = {
     alive: false,
@@ -992,15 +998,11 @@ export const createMatchDriver = <Bot extends DriverBot>(
 
     placeEpoch += 1;
 
-    const now = performance.now();
+    const advanced = dropClock[0] ?? 0;
 
-    dropClock[1] = Number.isNaN(dropClock[0] ?? Number.NaN)
-      ? 0
-      : Math.min(
-          MAX_DROP_STEP_S,
-          Math.max(0, (now - (dropClock[0] ?? now)) / 1000)
-        );
-    dropClock[0] = now;
+    dropClock[1] =
+      advanced > 0 ? Math.min(MAX_DROP_STEP_S, advanced) : DROP_SETTLE_S;
+    dropClock[0] = 0;
     // WHY two stores, not `interpolate ? alpha : 1`: a branch that merges a double with a constant is a tagged phi in Maglev code.
     poseScratch.alpha = snapshot.alpha;
     if (!presentation.interpolate) {
@@ -1365,6 +1367,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
     },
     /** Advances every entity's animator and mixer by `stepTime.seconds`. */
     step: () => {
+      dropClock[0] = (dropClock[0] ?? 0) + stepTime.seconds;
       entities.forEach(stepEntity);
     },
     stepTime,

@@ -3,7 +3,10 @@
 // while the match's body is cut into the scene's modules. A child that adds or renames a seam member changes this list
 // in the same commit and says why.
 
-/** The keys of `window.botzin.match`, sorted. */
+/**
+ * The keys of `window.botzin.match`, sorted. T-531 added `footGround`, `simGround`, `groundDrop` and `groundDropTimed`
+ * (the foot-ground harness reads them); `mapGeometry` was in the seam before and is recorded here with them.
+ */
 export const MATCH_SEAM_KEYS: readonly string[] = [
   'advance',
   'ambientRead',
@@ -14,12 +17,16 @@ export const MATCH_SEAM_KEYS: readonly string[] = [
   'effects',
   'focus',
   'foliage',
+  'footGround',
   'frames',
+  'groundDrop',
+  'groundDropTimed',
   'inspect',
   'interiors',
   'kitFrames',
   'lightning',
   'loadLut',
+  'mapGeometry',
   'materialAudit',
   'maxItems',
   'memoryCensus',
@@ -40,6 +47,7 @@ export const MATCH_SEAM_KEYS: readonly string[] = [
   'screenOf',
   'shadowAtlas',
   'shadowLevers',
+  'simGround',
   'snapshot',
   'statics',
   'strike',

@@ -113,7 +113,7 @@ The rule (`render-kit/animation/ground-drop.ts`, pure, no allocation per call):
   contact closely enough for a presentation rule).
 - **Target.** `clearance - least(z_i - ground_i)` over the posed sole samples, clamped to `[-maxDrop, maxLift]`
   (`dropTarget`); 0 with no ground.
-- **Motion.** By real frame time (INV-PLATFORM-007; the seconds between the driver's `place` calls, clamped to 0.1 s, so a body still settles while the sim clock is paused or manual): a weight eases to 1 while grounded and to 0 otherwise
+- **Motion.** By presentation time (INV-PLATFORM-007; the seconds the driver's `step` advanced since its last `place`, clamped to 0.1 s; with none advanced, as under a paused or manual clock or a seam draw, the body settles at once, so one simulation state always draws one body and never depends on the wall clock): a weight eases to 1 while grounded and to 0 otherwise
   (`1 - exp(-dt / easeMs)`), the target follows at most `rate` m/s and holds in the air; the offset is weight times
   target (`stepGroundDrop`). In the air, in water, dead, parked or destroyed it eases to 0.
 - **Levers.** The `groundDrop` group (`ground-drop-params.ts`, INV-LEVERS-001/002): `mode` `off` | `drop` | `ik`

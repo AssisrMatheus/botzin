@@ -32,15 +32,19 @@ then a two-bone foot solve on every bot, with a lever and a player setting (owne
 ## Not done, not checked
 
 - A bot can be drawn up to 0.5 m below its hit box on steep ground (0.86 m for BotG202). Hits use the simulated box.
-- `world_1-steep-2` and `world_4-steep-3` are reach-limited: one foot stays off the ground (0.18 m at the first).
+- `world_1-steep-2` is past the leg's reach: its left foot stays 0.18 m off the ground. The harness's `reach-limited`
+  label is conservative: it also names `world_4-steep-3` and `swamp-gentle-2`, where both soles do reach (0.010 m).
 - "Grounded" is inferred (alive, not in water, ground within 0.12 m): the snapshot carries no contact flag, so the
   first frames after a jump or a step off a ledge still count as grounded.
 - Running on a slope has a weight trace only, no frames; the IK releases a foot in the second half of its stance.
+- The offset eases by presentation time and settles at once on a still clock (the presets suite caught a wall-clock
+  ease drawing one state two ways). Under the harnesses' manual clock the ease itself is only unit-tested.
 - `e2e/run.ts --mode allocation` gave no verdict (INVALID twice: its scenario fired no shots); a narrow profile stands in.
 - The lever's absence from a production build was judged from its guard, not from built output.
 - Bot02, Bot04 and Bot10 show a constant 1-2 cm heel offset from their rigs' heel sample.
 - Failing on `main` before this work: Classic rows 1 and 10, one lint error in `ranked-match.ts`, one design-system
-  colour test. The trimmed copies of the original under `work/` crash at startup since 2026-11-21.
+  colour test, and 26 checks of the default e2e suite (page start timeouts, bot control, audio, the trajectory aid, the
+  `Meter` console warning); the branch fails 24 of the same and none of its own (`work/t-531/suites/`). The trimmed copies of the original under `work/` crash at startup since 2026-11-21.
 
 ## Next
 
