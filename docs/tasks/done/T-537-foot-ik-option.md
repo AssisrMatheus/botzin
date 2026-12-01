@@ -56,3 +56,14 @@ enable/disable"); the lever stays for development.
   (`readSavedPlayerSettings` is no longer undefined); the measured gaps were unchanged.
 - Specs: `animation.md` "Foot IK setting", `classic-menu.md` "Options access", `quality-tiers.md` "Player
   preferences", `scene-levers.md` rules (setting plus lever override).
+
+### Validation (2026-12-01, anthropic/claude-opus-5-5 re-architect) - PASS
+
+- **Oracle.** `work/t-531/option/on.log`: `SETTING footIk=on`, mode `ik`, `PASS foot-ground-both` 0.010;
+  `option/off.log`: `SETTING footIk=off`, mode `drop`, `PASS foot-ground` 0.010, `foot-ground-both` 0.124 (drop's gap).
+- **INV-LEVERS-002.** `groundDrop` is bound only in `bindMatchLevers`, called from `scene.ts:1613` when
+  `context.debug?.levers` exists (the existing debug binder, `debug/levers.ts`); production keeps only the pure schema
+  and `groundDropParams`. `setFootIkSetting` is in every build and `followFootIkSetting` reads stored settings. Built
+  output not inspected (suites running); judged from the guard, as every other match group.
+- **Frames.** `option/classic-options-foot-ik.png` (Video, Animation group, Foot IK checked) and `option/lobby-drawer-foot-ik.png` (Storybook FootIkOff story, switch off) viewed.
+- **Verdict.** PASS.

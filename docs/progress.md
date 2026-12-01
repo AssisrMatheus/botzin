@@ -28,6 +28,8 @@ T-500 adds original music, button sounds and volume previews to the Classic menu
 
 T-499 delivered Classic matches for up to ten players. Eight browsers passed room and match takeover, offline recovery and departure while reloading. [Classic teams](handoff/2026-11-24-classic-teams.md).
 
+T-531 put bots' feet on the ground: a presentation-only ground drop, foot IK on every bot and a Foot IK setting, validated on 27 spots of five maps. [Bot feet handoff](handoff/2026-12-01-bot-feet-on-the-ground.md).
+
 T-498 delivered the offline PWA and public two-player rooms. WebRTC and encrypted-relay matches passed tab takeover, disconnection and refresh on the staging server. [Hosted play](handoff/2026-11-24-hosted-play.md).
 
 T-491 tracks the original out-of-match interface, optional OpenMASE launch, and two-player browser acceptance. T-492 through T-497 cover the implementation and evidence.

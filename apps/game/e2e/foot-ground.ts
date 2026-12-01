@@ -460,11 +460,28 @@ const rosterBots = (wanted: string): RosterBot[] => {
 
   const names = wanted.split(',').map((name) => name.trim().toLowerCase());
 
-  return rows.filter(
+  const listed = rows.filter(
     (row) =>
       names.includes(row.id.toLowerCase()) ||
       names.includes(row.dir.toLowerCase())
   );
+  // A `...Shape` class the registration table does not list (Bot07Shape, the port's owner-requested G1 choice, the
+  // same page's "Bot07" paragraph) is measured as a G1 bot under its own name.
+  const extra = wanted
+    .split(',')
+    .map((name) => name.trim())
+    .filter(
+      (name) =>
+        name.endsWith('Shape') &&
+        !rows.some((row) => row.id.toLowerCase() === name.toLowerCase())
+    )
+    .map((name) => ({
+      dir: name.toLowerCase().replace('shape', ''),
+      g2: false,
+      id: name
+    }));
+
+  return [...listed, ...extra];
 };
 
 /** T-536: the spots `--bots` measures unless `--only` or `--map` says otherwise: a flat, a gentle and a steep one of two maps. */
@@ -538,6 +555,10 @@ const reachLimit = (row: {
       span
     };
   };
+  // Validation (T-535): a drop that reports no leg (mode `off` or `drop`, or a rig without one) has zero lengths, and
+  // zero lengths would excuse every sloped spot. Only a measured leg can make a spot reach-limited.
+  if (leg(0).reach <= 0 || leg(1).reach <= 0) return none;
+
   const up = groundL >= groundR ? leg(0) : leg(1);
   const down = groundL >= groundR ? leg(1) : leg(0);
   const absorb =

@@ -54,3 +54,14 @@ four maps, measures how far the drawn feet are from the drawn ground, and captur
 - **Not mine:** `docs/research/bot-animation.md` shows as modified in the worktree; I did not edit it.
 - **Checks:** `cargo test -p botzin-frame-compare` 19 passed; `pnpm --filter @botzin/frame-compare lint` clean; eslint
   on the three TS files clean; `pnpm --filter @botzin/game typecheck` clean.
+
+### Validation (2026-12-01, anthropic/claude-opus-5-5 re-architect) - PASS
+
+- **Citations.** `doc-links check`: `PASS doc-links check: 9424 citations in 2029 files, 593 Covers entries, 0 broken`.
+- **Oracle.** `work/t-531/oracle.log` (before any fix): `FAIL foot-ground 27/27 ... 12 over the 0.05 m limit ... max 0.189`,
+  the expected pre-fix measurement. Independence read in `apps/game/src/debug/foot-ground.ts`: soles are skinned
+  `Bip01 L/R Foot` vertices (`getVertexPosition` after `skeleton.update`), ground is a three.js `Raycaster` onto the
+  visible terrain LOD, interiors and statics; nothing from the drop driver. Limit 0.05 m unchanged in every later commit.
+- **Frames.** `sheets/final-*.png` (5 maps) viewed; port-findings numbers match the `off` column.
+- **Diff.** None against invariants. `frame-compare sheet` is Rust under `tooling/`, index updated.
+- **Verdict.** PASS.

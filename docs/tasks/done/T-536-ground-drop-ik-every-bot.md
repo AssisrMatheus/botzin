@@ -50,3 +50,15 @@ The ground drop and the foot IK work on every playable bot, whose sizes, boxes a
 - **Frames.** Sheets `work/t-531/sheets/roster-<dir>.png` (frame-compare `sheet`), all ten viewed: no inverted knee, no
   sunk or floating sole, no body dropped so far that the legs fold oddly.
 - Spec: `animation.md` Foot IK "How a rig is recognised", "Deepest offset".
+
+### Validation (2026-12-01, anthropic/claude-opus-5-5 re-architect) - PASS
+
+- **Oracle.** `work/t-531/roster/oracle.log`: `PASS foot-ground-roster 10/10`; each bot `PASS foot-ground 6/6`, `-sunk`,
+  `-both 6/6`, adapter nvidia/ampere on every page.
+- **Frames.** `sheets/roster-botg2_02.png`, `roster-bot04.png`, `roster-bot06.png`, `roster-bot11.png`: soles on the
+  ground flat to steep, no inverted knee.
+- **Diff.** Leg chains found by bone names `Bip01 L/R Thigh/Calf/Foot`, sole samples from bind data, deepest offset from the
+  datablock `boundingBox` and `maxTilt`; no per-bot constant or name list; a foot without a chain takes the drop.
+- **Non-blocking.** Bot02/04/10 heel sample 0.019-0.033 m over the ground with the toe at 0.010 on every spot (sole band of
+  0.02 m in bind); Bot11 right-sole pitch reads -15 deg (sample order). Not visible in the frames.
+- **Verdict.** PASS.

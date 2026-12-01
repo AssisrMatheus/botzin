@@ -219,3 +219,25 @@ References (owner asked for a web search, 2026-12-01):
   running (40 ticks), 8 bots 0.113 and 0.160 ms per frame (attempt 2: 0.15 and 0.22), at the browser's 0.1 ms timer.
 - **Not ticked:** "beyond a distance" (the `ikRange` skip has no check output this attempt: the far reading prints gaps,
   not the solve state); "allocates nothing per frame" (28.5 B per frame remain, named above).
+
+### Validation (2026-12-01, anthropic/claude-opus-5-5 re-architect) - PASS
+
+- **Oracle.** `after-ik/oracle-a3.log` (nvidia/ampere): `PASS foot-ground-both 27/27 ... worst 0.012`, 2 reach-limited
+  (world_4-steep-3 both soles 0.010; world_1-steep-2 L 0.183). The reach classification uses the drawn-ground difference
+  measured by the harness and leg lengths from the drop's `ik` cells 12-17; I checked those lengths against the rig read
+  independently (`after-ik/a3/legs.log`: Bot01 thigh 0.337, calf-foot 0.030; cells 0.3369/0.0296), so world_1-steep-2's
+  excuse is geometric (0.133 m ground difference against 0.058 m the folded leg takes up). Never a spot id.
+- **Distance cut-off (was unticked).** My run `--both-feet --only swamp-steep-1 --lever groundDrop.ikRange=0`
+  (`work/t-531/validation/ikrange0.log`): mode `ik`, solve flag 0, `BOTH L 0.124 R 0.010`, identical to mode `drop`
+  (`option/off.log` 0.124): past `ikRange` the solve is off and the drop holds.
+- **Allocation.** `alloc-narrow-a3-ik.log` 28.5 B/frame per bot (4229.6 before); accepted under AGENTS.md (minimal,
+  re-profile after the milestone). The full `--mode allocation` gate never produced a verdict (INVALID twice, scenario
+  saw no shots): owed at the batch suites, not a blocker here. Scratch and rig maps live inside `createGroundDropDriver`
+  (one per match, dropped with it).
+- **Frames.** Full size `after-ik/swamp-steep-1.png`, `deadcolony-steep-1.png` (both soles on the slope, knees forward),
+  `world_1-steep-2.png` (left foot visibly ~0.18 m over the ground: the reach-limited spot).
+- **Non-blocking.** Running on a slope has only the weight trace (`run-trace-a3.log`), no gap check; the planted foot is
+  released in the second half of the stance (`plantHigh` 0.04). The reach classification would excuse a spot if the
+  driver reported zero leg lengths (`validation/mut-off.log`: swamp-gentle-1 "reach-limited" with mode `off`); harden it to
+  read the bones from the skeleton and treat missing lengths as not limited.
+- **Verdict.** PASS.

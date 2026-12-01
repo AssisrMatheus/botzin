@@ -47,3 +47,14 @@ frames, any slope alignment).
 - Oracle: the three outputs exist; every frame viewed; each code claim carries an address. PASS by this worker's check.
 - Open: drawn terrain vs collision terrain is not read from memory (`HYPOTHESIS` in the findings); the `root` pose's lowest
   vertex is T-532's measurement.
+
+### Validation (2026-12-01, anthropic/claude-opus-5-5 re-architect) - PASS
+
+- **Citations.** REA 6.10.1 / Ghidra 12.2 on `work/bin/botzin.patch.exe` (sha256 18a1eb2e...e46b). `0x4a5be0`: `+0x6d0 == 0`
+  branch builds the matrix through `PTR_FUN_009019c0` from `(0, 0, yaw)`, calls `0x4a17d0`; false resets `+0x92c..+0x938`
+  to 0, 0, 1.0, 0; true calls `0x4a4480` with `PlayerData+0x418 * const`; ends in `thunk_FUN_005fbbf0`. `0x4a17d0`: reads
+  `PlayerData+0x43d + action*0x1c` when `+0x8ac` set. Both match `docs/research/bot-animation.md` "Where the body is drawn".
+- **Oracle.** `original-findings.md`, 30 `original/*.png`, `original/positions.json` exist; the original column of every
+  `sheets/final-*.png` viewed.
+- **Diff.** Research note only.
+- **Verdict.** PASS.

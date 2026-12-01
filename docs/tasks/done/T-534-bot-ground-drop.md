@@ -67,3 +67,20 @@ by a presentation-only vertical offset of the drawn body: no IK, no change to th
 - **Not checked by a run, so not ticked.** The ease to 0 in the air, in water and when dead is unit-tested on the rule
   (`stepGroundDrop` with `grounded` false), not end to end. No allocation profile was run: the frame path writes only
   preallocated typed arrays and fields, and allocates only for the one-off footprint read per shape.
+
+### Validation (2026-12-01, anthropic/claude-opus-5-5 re-architect) - PASS
+
+- **Oracle.** `work/t-531/after-drop/oracle.log` and, on the final code, `after-ik/oracle-a3.log`: `PASS foot-ground 27/27` (max
+  0.010), `PASS foot-ground-far 27/27` (max 0.015), `PASS foot-ground-sunk` (-0.002). Mutation run by me:
+  `--both-feet --map swamp --lever groundDrop.mode=off` (`work/t-531/validation/mut-off.log`, nvidia/ampere):
+  `FAIL foot-ground 6/6 ... 4 over ... max 0.142`, `FAIL foot-ground-far`, `FAIL foot-ground-both 5 over`. The oracle bites.
+- **Unticked boxes, now covered by later output.** Air, water, dead and landing: `after-ik/states-a3.log` `PASS
+foot-ground-states 4/4` (eases by real frame time, `easeMs`). Allocation: `after-ik/alloc-narrow-a3-drop.log` 22.4 B/frame
+  per bot, inside AGENTS.md's "minimal amount accepted".
+- **Frames.** `sheets/final-*.png` drop column; `after-ik/a3/matched-ik/deadcolony-interior-bda.png` (lit after the probe fix).
+- **Diff.** Presentation only: `git diff origin/main...HEAD -- packages/sim` empty; offset on the body pivot, holder
+  (camera, nameplate, drones) on the sim position; light probe reads the holder. No per-bot constant (box from the datablock).
+- **Non-blocking.** Grounded is inferred (alive, dry, collision ground within `contact` 0.12 m): the first frames after a
+  jump or a step off a ledge still count as grounded; `states` judges air only from 320 ms after lift-off. The body is
+  drawn up to `maxDrop` 0.5 m (BotG202 0.86 m) below the box the hit tests use; the owner should know.
+- **Verdict.** PASS.
