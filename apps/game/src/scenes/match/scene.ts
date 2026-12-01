@@ -42,6 +42,7 @@ import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 import { trackUniformGroups } from '../../debug/uniform-groups.ts';
 import { devManifest } from '../../engine/assets/dev-assets.ts';
 import { attachPlayerGraphics } from '../../engine/player-graphics.ts';
+import { groundDropParams } from '../../render-kit/animation/ground-drop-params.ts';
 import { botBlowUps } from '../../render-kit/effects/blow-up.ts';
 import { createDecals } from '../../render-kit/effects/decals.ts';
 import { createFootprints } from '../../render-kit/effects/footprints.ts';
@@ -72,7 +73,7 @@ import {
   readCpuLoadouts,
   withCpuLoadouts
 } from './cpu-seats.ts';
-import { playerHeights } from './data/bot-presentation.ts';
+import { playerDefinitions, playerHeights } from './data/bot-presentation.ts';
 import { droneMountsOf } from './data/drone-mounts.ts';
 import {
   controlledProjectileKeys,
@@ -88,6 +89,7 @@ import {
 } from './effect-triggers.ts';
 import { loadFootprintTextures } from './footprint-textures.ts';
 import { createMatchFrame } from './frame.ts';
+import { createGroundDropDriver } from './ground-drop-driver.ts';
 import { createHud } from './hud.ts';
 import { bindMatchLevers } from './match-params.ts';
 import { createIndexedDbCheckpoints } from './net/checkpoint-store.ts';
@@ -243,6 +245,7 @@ export const matchModules = {
   createFailBoot,
   createFireScript,
   createFootprints,
+  createGroundDropDriver,
   createHud,
   createInputSource,
   createMatchAudio,
@@ -677,6 +680,28 @@ export const composeMatch = async (
     droneMounts: (defId) => droneMountsOf(content, defId),
     effects,
     effectWeapon: EFFECT_WEAPON,
+    // T-534: the bodies rest their nearer sole on the drawn ground (presentation only; the holders keep the sim's place).
+    groundDrop: modules.createGroundDropDriver(
+      {
+        /** The definition's `boundingBox` half extents in x and y (`PlayerData.boundingBox`, `player.cs:757`). */
+        box: (defId) => {
+          const extent = playerDefinitions(content)[defId]?.armor?.boundingBox;
+
+          return extent === undefined
+            ? undefined
+            : [(extent[0] ?? 0) / 2, (extent[1] ?? 0) / 2];
+        },
+        drawnTerrain: matchWorld.terrain?.drawnHeight,
+        rayT,
+        /** The simulation's terrain-only ray. */
+        terrainT: (from, to) => terrainCast.t(from, to),
+        water:
+          mapEnvironment.waters.length === 0
+            ? undefined
+            : modules.createWaterVolume(mapEnvironment.waters).contains
+      },
+      groundDropParams
+    ),
     labels: hud.labels,
     lighting,
     // The item and weapon templates lease from the engine's GPU content cache (T-390).

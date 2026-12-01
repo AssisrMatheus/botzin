@@ -25,6 +25,11 @@ import type { createBotAnimator } from './animation-driver.ts';
 import type { DroneMount } from './data/drone-mounts.ts';
 import type { InFlightPeaks } from './data/in-flight-data.ts';
 import type { DroneTemplate } from './drones.ts';
+import type {
+  BotGroundDrop,
+  GroundDropDriver,
+  GroundDropInput
+} from './ground-drop-driver.ts';
 import type { PlateInput } from './hud/nameplate.ts';
 import type { ShapeBounds } from './world/projected-shadow.ts';
 
@@ -63,6 +68,7 @@ import {
   weaponImageOf
 } from './data/image-animation-table.ts';
 import { BotDrones, createDroneModels } from './drones.ts';
+import { createBotGroundDrop } from './ground-drop-driver.ts';
 import { plateFields, plateFieldsInto } from './hud/nameplate-rules.ts';
 
 /** The field items' light (`emissive-decisions.json`, the three `item-light` rows agree), read once (T-463). */
@@ -75,7 +81,8 @@ const itemLight = sharedItemLight();
 const ITEM_LIGHT_HEIGHT = 0.5;
 
 /** What the driver reads of a bot model's instance: its holder, its write methods and the bones the shadow follows. */
-export type DriverBot = Pick<BotInstance, 'bones' | 'holder' | 'rig' | 'view'>;
+export type DriverBot = Partial<Pick<BotInstance, 'model'>> &
+  Pick<BotInstance, 'bones' | 'holder' | 'rig' | 'view'>;
 
 /** The bot's animator as the driver uses it. */
 export type EntityAnimator = Pick<
@@ -141,6 +148,8 @@ export type MatchDriverDeps<Bot extends DriverBot> = Readonly<{
   effects: undefined | { acquireProjectile(): ProjectileShape | undefined };
   /** The weapon whose projectile the effects draw (`EFFECT_WEAPON`). */
   effectWeapon: string;
+  /** The ground drop of the bots' drawn bodies (T-534); absent draws every body at the simulation's position. */
+  groundDrop?: GroundDropDriver;
   labels: LabelSink;
   lighting: Partial<Pick<SceneLighting, 'localLights'>> &
     Pick<SceneLighting, 'register' | 'unregister'>;
@@ -238,6 +247,8 @@ export class EntityObject {
   drones: BotDrones | undefined = undefined;
   /** Per-instance materials during a scripted player fade. */
   fade: ReturnType<typeof createActorFade> | undefined;
+  /** A bot's ground drop (T-534): its offset state and cached grounds, made with the bot when the match has the drop. */
+  ground: BotGroundDrop | undefined = undefined;
   /** A pooled view's handle in `pool` (a projectile or an item), given back when the entity is dropped. */
   handle: number | undefined;
   /** The entity's holder in the scene. */
@@ -248,6 +259,8 @@ export class EntityObject {
   itemTime: Float64Array | undefined = undefined;
   /** A field item's `ambient` thread (T-145), set once its shape has loaded. */
   mixer: AnimationMixer | undefined = undefined;
+  /** A bot's skinned shape, whose parent (the body pivot) the ground drop moves under the holder (T-534). */
+  model: Object3D | undefined = undefined;
   /** A bot's plate id and the input its fields are written into each frame (T-158: no object per bot per frame). */
   plate:
     undefined | { readonly id: string; readonly input: Mutable<PlateInput> } =
@@ -284,6 +297,8 @@ export class EntityObject {
 }
 
 const LIST_CAPACITY = 64;
+/** The longest step the ground drop eases by, seconds: a longer gap between draws is a stall (T-534). */
+const MAX_DROP_STEP_S = 0.1;
 
 // spec: docs/specs/game/scenes/match.md#the-driver
 /** The entity driver of one match. */
@@ -298,6 +313,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
     droneMounts,
     effects,
     effectWeapon,
+    groundDrop,
     labels,
     lighting,
     loaders,
@@ -468,6 +484,25 @@ export const createMatchDriver = <Bot extends DriverBot>(
   const transformCells = new Float64Array(TRANSFORM_STRIDE);
   /** The seconds the entity step advances by, written by the caller each frame (a plain field, as `?? 0` on a cell read boxes). */
   const stepTime = { seconds: 0 };
+  /**
+   * The ground drop's clock (T-534): cell 0 the time of the last `place` in milliseconds, cell 1 the real seconds since
+   * the one before, clamped to `MAX_DROP_STEP_S`. Real time, not the sim's step: a body placed or re-framed while the
+   * simulation clock stands still (paused, a manual clock, a seam draw) still settles. Cells, not `let`s (T-340).
+   */
+  const dropClock = new Float64Array([Number.NaN, 0]);
+  /** The ground drop's per-bot input, refilled in place for each bot each frame (T-534). */
+  const dropInput: GroundDropInput = {
+    alive: false,
+    defId: '',
+    dt: 0,
+    holder: new Group(),
+    model: new Group(),
+    resting: false,
+    x: 0,
+    y: 0,
+    yaw: 0,
+    z: 0
+  };
 
   /** Doubles a list's store when it is full (a rare growth, never a per-tick allocation). */
   const grow = (store: Int32Array) => {
@@ -696,6 +731,11 @@ export const createMatchDriver = <Bot extends DriverBot>(
       animator: bots.animate(bot, entity.defId),
       shadow
     });
+
+    if (groundDrop !== undefined && bot.model !== undefined) {
+      object.model = bot.model;
+      object.ground = createBotGroundDrop();
+    }
     const mounts =
       droneModels === undefined ? [] : (droneMounts?.(entity.defId) ?? []);
 
@@ -951,6 +991,16 @@ export const createMatchDriver = <Bot extends DriverBot>(
     }
 
     placeEpoch += 1;
+
+    const now = performance.now();
+
+    dropClock[1] = Number.isNaN(dropClock[0] ?? Number.NaN)
+      ? 0
+      : Math.min(
+          MAX_DROP_STEP_S,
+          Math.max(0, (now - (dropClock[0] ?? now)) / 1000)
+        );
+    dropClock[0] = now;
     // WHY two stores, not `interpolate ? alpha : 1`: a branch that merges a double with a constant is a tagged phi in Maglev code.
     poseScratch.alpha = snapshot.alpha;
     if (!presentation.interpolate) {
@@ -1016,6 +1066,25 @@ export const createMatchDriver = <Bot extends DriverBot>(
       syncInputs[SYNC_PITCH] = pose.pitch;
       syncInputs[SYNC_ALPHA] = poseScratch.alpha;
       object.animator?.syncFromCells(entity, syncInputs, weaponModelOf(entity));
+
+      // T-534: the body (not the holder) rests its nearer sole on the drawn ground while the simulation has it grounded.
+      if (
+        groundDrop !== undefined &&
+        object.ground !== undefined &&
+        object.model !== undefined
+      ) {
+        dropInput.alive = entity.life === 'alive';
+        dropInput.defId = entity.defId;
+        dropInput.dt = dropClock[1];
+        dropInput.holder = object.holder;
+        dropInput.model = object.model;
+        dropInput.resting = entity.bodySequence === 0;
+        dropInput.x = pose.position[0];
+        dropInput.y = pose.position[1];
+        dropInput.z = pose.position[2];
+        dropInput.yaw = pose.yaw;
+        groundDrop.update(object.ground, dropInput);
+      }
 
       if (devPose?.bot === entity.id) {
         applyDevPose(object, devPose);

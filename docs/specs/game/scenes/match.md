@@ -59,7 +59,7 @@ them with the lightning to `createMatchEffects` and calls `onTick`, `advance`, `
 `render-kit/effects/`.
 
 The match's lever groups (`camera`, `effects`, `trajectoryAid`, `lightning`, `missionAreaWall`, `skyBans`, `skyClouds`,
-`sunFlare`, `bloom`, `tone`, `grade`, `radar`, `detailFade`; names and keys unchanged) are listed in `scenes/match/match-params.ts`. The
+`sunFlare`, `bloom`, `tone`, `grade`, `radar`, `detailFade`, `groundDrop`; names and keys unchanged) are listed in `scenes/match/match-params.ts`. The
 scene binds them when it activates, before its body activates, through the binder in `context.debug.levers`, and
 registers every unbinder on the scope's disposer ([scene-levers](../engine/scene-levers.md#rules)). With no binder it
 binds nothing.
@@ -415,7 +415,9 @@ stopped, ends it. The net session does it this way:
 
 `scenes/match/driver.ts` (`createMatchDriver`, T-382) owns the match's entity objects: for each bot, projectile and field
 item in the snapshot one holder in the scene, its shadow slot, its projectile shape, its animator and its plate. It
-holds no game rule; everything it writes is read from the snapshot. The GPU-bound parts come in as capabilities (the bot
+holds no game rule; everything it writes is read from the snapshot. The one presentation offset it adds is the
+ground drop of a grounded bot's drawn body (`ground-drop-driver.ts`, T-534;
+[animation](../engine/animation.md#ground-drop)), which nothing the simulation reads sees. The GPU-bound parts come in as capabilities (the bot
 model and its animator, the shadows, the effects' projectile, the lighting, the two shape loaders, the plates and label
 sinks, the scene), so a test drives it with fakes. The body creates one driver after the effects and disposes it with the match.
 The driver places deployed walls by their source shape, applies each bot’s fade to its own mesh materials and mounts each image on its authored player socket. Animated projectile instances use the primary or child projectile’s shape.

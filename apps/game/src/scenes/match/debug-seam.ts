@@ -41,6 +41,7 @@ import type { TickFanout } from './tick-fanout.ts';
 import type { MatchWorld } from './world.ts';
 
 import { DEBUG_BUILD } from '../../debug/debug-build.ts';
+import { readFootGround } from '../../debug/foot-ground.ts';
 import { changedPixels } from '../../debug/frame-diff.ts';
 import { createGraphicsCommands } from '../../debug/graphics-commands.ts';
 import { renderObjectCounts } from '../../debug/uniform-groups.ts';
@@ -665,11 +666,49 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
         item.height,
         item.flipped
       ]),
+    /**
+     * T-532: one bot's lowest drawn foot vertices (left and right, skinned at the drawn pose) with the drawn ground and
+     * the simulation's ground under each, Torque axes (`debug/foot-ground.ts`, `e2e/foot-ground.ts`).
+     */
+    footGround: (id: number) =>
+      readFootGround({
+        holder: holderOf(id),
+        interiors: interiors.group,
+        /** The simulation's ray over terrain and statics. */
+        rayT: (from, to) => simLoop.rayT(from, to),
+        statics: statics.group,
+        terrain: terrain?.mesh,
+        /** The simulation's terrain-only ray. */
+        terrainT: (from, to) => simLoop.terrainCast.t(from, to)
+      }),
     /** Recent frame alphas (real-time mode) and counters of the loop. */
     frames: () => ({
       ...simLoop.driver()?.stats(),
       alphas: simLoop.recentAlphas()
     }),
+    /**
+     * T-534: one bot's ground drop: the drawn body's offset under its holder, its weight and target, and the grounds the
+     * rule read under each sample (soles, then the box), or null for a bot without one.
+     */
+    groundDrop: (id: number) => {
+      const object = driver.entities.get(id);
+      const drop = object?.ground;
+
+      return drop === undefined
+        ? null
+        : {
+            ...drop.state,
+            alive: drop.flags[0] === 1,
+            collision: [...drop.collision],
+            grounds: [...drop.grounds],
+            inWater: drop.flags[1] === 1,
+            pivotY: object?.model?.parent?.position.y ?? null,
+            samples: drop.samples === undefined ? null : [...drop.samples],
+            terrain: [...drop.terrain],
+            touches: drop.flags[2] === 1,
+            xy: [...drop.xy]
+          };
+    },
     inspect,
     /** The mission interiors as the scene built them: file and placement (T-264). */
     interiors: () => interiors.describe(),
@@ -936,6 +975,15 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
       setDetail: projectedShadows.setDetail,
       setEnabled: projectedShadows.setEnabled,
       setStrength: projectedShadows.setStrength
+    },
+    /**
+     * T-532: the simulation's ground under a Torque point (its ray over terrain and statics from 4 m over to 30 m under
+     * `z`), or null for none.
+     */
+    simGround: (x: number, y: number, z: number) => {
+      const t = simLoop.rayT([x, y, z + 4], [x, y, z - 30]);
+
+      return t < 0 ? null : z + 4 - t * 34;
     },
     /**
      * The latest snapshot the renderer drew from, as a copy. The frame reader pools its entity records and rewrites

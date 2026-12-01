@@ -12,6 +12,7 @@ import { installLevers } from '../../debug/levers.ts';
 import { createTestState, testLevers } from '../../debug/test-levers.ts';
 import { createDisposer } from '../../engine/disposer.ts';
 import { cell } from '../../engine/lever-cell.ts';
+import { groundDropParams } from '../../render-kit/animation/ground-drop-params.ts';
 import { detailFadeParams } from '../../render-kit/shapes/detail-fade.ts';
 import { bloomParams } from '../../render-kit/stack/features/bloom-params.ts';
 import { lensParams } from '../../render-kit/stack/features/lens-params.ts';
@@ -136,7 +137,8 @@ describe('the match binds its lever groups with the scene', () => {
       'lens',
       'radar',
       'detailFade',
-      'netSmoothing'
+      'netSmoothing',
+      'groundDrop'
     ]);
 
     for (const path of [
@@ -158,7 +160,9 @@ describe('the match binds its lever groups with the scene', () => {
       'detailFade.enabled',
       'detailFade.seconds',
       'netSmoothing.tauMs',
-      'netSmoothing.snapDistance'
+      'netSmoothing.snapDistance',
+      'groundDrop.mode',
+      'groundDrop.clearance'
     ]) {
       expect(paths).toContain(path);
     }
@@ -172,6 +176,7 @@ describe('the match binds its lever groups with the scene', () => {
       detailFade: detailFadeParams,
       effects: effectsParams,
       grade: gradeParams,
+      groundDrop: groundDropParams,
       lens: lensParams,
       lightning: lightningParams,
       look: modernLookParams,

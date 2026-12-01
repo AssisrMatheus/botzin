@@ -1,5 +1,6 @@
 import {
   HEIGHT_SCALE,
+  loadTerrainWasm,
   SIDE,
   type TerrainData,
   type TerrainLod
@@ -8,6 +9,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   DataArrayTexture,
   MeshStandardNodeMaterial,
+  Raycaster,
   Texture,
   Vector3
 } from 'three/webgpu';
@@ -170,5 +172,87 @@ describe('createTerrainMesh', () => {
     expect(updates[1]).toEqual([24, 912, 90, 4 / 512]);
     driver?.update(new Vector3(-1000, 90, -400), 512);
     expect(updates).toHaveLength(2);
+  });
+
+  // spec: docs/specs/game/engine/animation.md#ground-drop
+  test('drawnHeight equals a ray down onto the drawn level-of-detail triangles, near and far (T-534)', async () => {
+    const api = await loadTerrainWasm(
+      await Bun.file(
+        new URL(import.meta.resolve('@botzin/terrain/botzin_terrain.wasm'))
+      ).arrayBuffer()
+    );
+
+    if (!('ok' in api)) throw api;
+
+    // Rolling hills with a ridge: every chunk level differs from the full grid somewhere.
+    const heights = new Uint16Array(SIDE * SIDE).map((_, index) => {
+      const x = index % SIDE;
+      const y = Math.floor(index / SIDE);
+
+      return Math.round(
+        8000 + 3000 * Math.sin(x / 7) * Math.cos(y / 11) + 40 * ((x * y) % 13)
+      );
+    });
+    // A v3 terrain file (the layout of `terrain-wasm.test.ts` `fixture`): heights, flags, one material, its opacity map.
+    const name = new TextEncoder().encode('a');
+    const file = new Uint8Array([
+      3,
+      ...new Uint8Array(heights.buffer),
+      ...new Uint8Array(SIDE * SIDE).fill(0x81),
+      name.length,
+      ...name,
+      ...new Array<number>(7).fill(0),
+      ...new Uint8Array(SIDE * SIDE).fill(255),
+      ...new Array<number>(8).fill(0)
+    ]);
+    const data = api.loadTerrain(file);
+
+    if (data instanceof Error) throw data;
+    const terrain = await createTerrainMesh({
+      data,
+      /** No image is needed: a blank texture stands in. */
+      loadTexture: () => Promise.resolve(new Texture()),
+      position: [-1024, -512],
+      squareSize: 8,
+      /** The material name as its own URL. */
+      textureUrl: (name) => name
+    });
+    const raycaster = new Raycaster();
+    const down = new Vector3(0, -1, 0);
+    const { mesh } = terrain;
+
+    for (const [ex, ey, ez] of [
+      [-700, 300, -500],
+      [-700, 900, -500]
+    ] as const) {
+      // Scene (x, y up, z south) for an eye over Torque (-700, 500).
+      terrain.lod?.update(new Vector3(ex, ey, ez), 400);
+      mesh.geometry.computeBoundingBox();
+      mesh.geometry.computeBoundingSphere();
+      mesh.updateMatrixWorld(true);
+
+      let compared = 0;
+
+      for (let i = 0; i < 200; i += 1) {
+        // Torque points over the block, away from its outer edge.
+        const x = -1024 + 40 + ((i * 97.31) % 1950);
+        const y = -512 + 40 + ((i * 53.77) % 1950);
+
+        raycaster.set(new Vector3(x, 10_000, -y), down);
+
+        const hit = raycaster.intersectObject(mesh, false)[0];
+        const drawn = terrain.drawnHeight(x, y);
+
+        if (hit === undefined) continue;
+
+        expect(drawn).toBeCloseTo(hit.point.y, 3);
+        compared += 1;
+      }
+
+      expect(compared).toBeGreaterThan(150);
+    }
+
+    expect(terrain.drawnHeight(-2000, 0)).toBeNaN();
+    terrain.dispose();
   });
 });

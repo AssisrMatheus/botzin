@@ -75,6 +75,21 @@ and never fires for Bot01. Recovery and `updateState` reverse threads with a neg
 - **Death.** `Armor::onDisabled` (`player.cs:1343-1377`): `playDeathAnimation` (a no-op for Bot01, above), `Destroyed` after
   1 s, `delete` or `onRemove` after 5 s. Nothing changes the action thread; the sim already keeps advancing it.
 
+## Where the body is drawn (T-533)
+
+Binary `botzin.patch.exe`, Ghidra 12.2 through REA 6.10.1. Measurements: `work/t-531/original-findings.md`.
+
+- **Render transform.** `Player::setRenderPosition` `bin:0x4a5be0` (stock `player.cc:2964-2986`): not mounted (`+0x6d0 == 0`),
+  `MatrixF(EulerF(0, 0, yaw))` (`ds:0x9019c0`) with the interpolated position as column 3, then `setRenderTransform`
+  (`thunk_FUN_005fbbf0`, `mRenderObjToWorld` at `+0x168`). No z offset, no pitch or roll.
+- **Ground conform only while dying.** `inDeathAnim()` `bin:0x4a17d0` reads the action's `death` byte
+  (`PlayerData+0x43d + action * 0x1c`); only then `Death::fallToGround` `bin:0x4a4480` (profiler `"ConformToGround"` `0x7273cc`, stock
+  `player.cc:1844`) tilts the matrix to the ground normal and sinks it by `boxRad * |n.xy| / n.z` (`boxRad = PlayerData+0x418 * 0.5`,
+  stock `boxSize.x * 0.5`; the field is `HYPOTHESIS`). Otherwise `initFall` resets `+0x92c..+0x938` to `(0, 0, 1)`, `0`. Bot01 has no
+  death action ("Impact and death" above), so a Bot01 is always drawn upright at its box-bottom position.
+- **Draw.** `Player::renderImage` `bin:0x4a77b0` (profiler `"PlayerRenderPrimary"` `0x7274dc`; stock `player.cc:3848`):
+  `dglMultMatrix(+0x168)`, `glScalef(+0x11c..+0x124)`, `animate()`, `render()`; no translation between the transform and the shape.
+
 ## What the port carries
 
 - Sim: `packages/sim/src/action.rs` (`play_impact`, `update_time_scale`, `BOT01_GROUND`, `body_view`, `update_thread`),

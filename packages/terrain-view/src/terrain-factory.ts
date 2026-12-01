@@ -38,6 +38,12 @@ export type TerrainLodDriver = {
 export type TerrainMesh = {
   /** Releases the geometry, level-of-detail state and original material, even after a material swap. */
   dispose: () => void;
+  /**
+   * The drawn ground's height at a Torque world `(x, y)` on the triangles the level of detail drew last (T-534): what a
+   * ray down onto the mesh would hit, without a ray cast. `NaN` outside the block or without a level of detail (the
+   * full-resolution mesh is the collision terrain itself). Read-only; allocates nothing.
+   */
+  drawnHeight: (x: number, y: number) => number;
   /** World height of the highest sample, for placing things above the terrain. */
   heightMax: number;
   /** The level-of-detail driver; absent when the data has no WebAssembly level-of-detail state. */
@@ -214,6 +220,109 @@ const lodDriver = (
   return { dispose, update };
 };
 
+/** Chunks per side of a block (`TerrainBlock::ChunkWidth`, `packages/terrain/src/lod.rs` `CHUNKS`). */
+const CHUNKS = 64;
+/** Squares per side of a chunk (`lod.rs` `CHUNK_SQUARES`). */
+const CHUNK_SQUARES = 4;
+
+/**
+ * The drawn height under a point of a level-of-detail mesh. `lod.rs` `TerrainLod::update` emits every chunk in row-major
+ * order (`cy` outer, `cx` inner) and each chunk's triangles inside its own square, so the triangles' chunk keys
+ * (`cy * 64 + cx`, from each centroid) never decrease along the index buffer: a binary search finds the point's chunk and
+ * at most its 32 triangles are tested (`MAX_CHUNK_INDICES` 96). Mesh space: x east, y up, z south, from the block corner.
+ */
+const drawnHeightOf = (mesh: Mesh, squareSize: number) => {
+  const chunkSide = squareSize * CHUNK_SQUARES;
+
+  /** The chunk key of triangle `t` (index buffer offset `t * 3`), from its centroid. */
+  const keyOf = (
+    positions: ArrayLike<number>,
+    indices: ArrayLike<number>,
+    t: number
+  ) => {
+    const a = (indices[t * 3] ?? 0) * 3;
+    const b = (indices[t * 3 + 1] ?? 0) * 3;
+    const c = (indices[t * 3 + 2] ?? 0) * 3;
+    const x =
+      ((positions[a] ?? 0) + (positions[b] ?? 0) + (positions[c] ?? 0)) / 3;
+    const north =
+      -(
+        (positions[a + 2] ?? 0) +
+        (positions[b + 2] ?? 0) +
+        (positions[c + 2] ?? 0)
+      ) / 3;
+
+    return Math.floor(north / chunkSide) * CHUNKS + Math.floor(x / chunkSide);
+  };
+
+  return (x: number, y: number) => {
+    const { geometry } = mesh;
+    const { index } = geometry;
+    const position = geometry.getAttribute('position');
+
+    if (index === null || !(position instanceof BufferAttribute))
+      return Number.NaN;
+
+    const positions = position.array;
+    const indices = index.array;
+    // Torque world to the block's lattice space: x east, `north` y north, both from the block's corner.
+    const lx = x - mesh.position.x;
+    const north = y + mesh.position.z;
+    const cx = Math.floor(lx / chunkSide);
+    const cy = Math.floor(north / chunkSide);
+
+    if (cx < 0 || cy < 0 || cx >= CHUNKS || cy >= CHUNKS) return Number.NaN;
+
+    const key = cy * CHUNKS + cx;
+    const triangles = Math.floor(
+      Math.min(geometry.drawRange.count, indices.length) / 3
+    );
+    let low = 0;
+    let high = triangles;
+
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+
+      if (keyOf(positions, indices, mid) < key) low = mid + 1;
+      else high = mid;
+    }
+
+    for (
+      let t = low;
+      t < triangles && keyOf(positions, indices, t) === key;
+      t += 1
+    ) {
+      const a = (indices[t * 3] ?? 0) * 3;
+      const b = (indices[t * 3 + 1] ?? 0) * 3;
+      const c = (indices[t * 3 + 2] ?? 0) * 3;
+      const ax = positions[a] ?? 0;
+      const ay = -(positions[a + 2] ?? 0);
+      const bx = positions[b] ?? 0;
+      const by = -(positions[b + 2] ?? 0);
+      const qx = positions[c] ?? 0;
+      const qy = -(positions[c + 2] ?? 0);
+      const det = (by - qy) * (ax - qx) + (qx - bx) * (ay - qy);
+
+      if (det === 0) continue;
+
+      const u = ((by - qy) * (lx - qx) + (qx - bx) * (north - qy)) / det;
+      const v = ((qy - ay) * (lx - qx) + (ax - qx) * (north - qy)) / det;
+      const w = 1 - u - v;
+      const edge = -1e-6;
+
+      if (u >= edge && v >= edge && w >= edge) {
+        return (
+          u * (positions[a + 1] ?? 0) +
+          v * (positions[b + 1] ?? 0) +
+          w * (positions[c + 1] ?? 0)
+        );
+      }
+    }
+
+    return Number.NaN;
+  };
+};
+
 /** The sphere around a block of `squareSize` grid spacing and the given height, for ray casts against the moving mesh. */
 const blockSphere = (squareSize: number, heightMax: number) =>
   new Sphere(
@@ -281,8 +390,13 @@ export const createTerrainMesh = async ({
     material.dispose();
   };
 
+  const lodHeight =
+    lod === undefined ? undefined : drawnHeightOf(mesh, squareSize);
+
   return {
     dispose,
+    /** The drawn level-of-detail height under a Torque point, `NaN` without one. */
+    drawnHeight: (x: number, y: number) => lodHeight?.(x, y) ?? Number.NaN,
     heightMax: data.heightMax * HEIGHT_SCALE,
     lod: driver,
     mesh

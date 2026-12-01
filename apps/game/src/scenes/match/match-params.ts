@@ -8,6 +8,10 @@ import type { EngineLevers } from '../../engine/engine.ts';
 
 import { cell } from '../../engine/lever-cell.ts';
 import {
+  groundDropLevers,
+  groundDropParams
+} from '../../render-kit/animation/ground-drop-params.ts';
+import {
   detailFadeLevers,
   detailFadeParams
 } from '../../render-kit/shapes/detail-fade.ts';
@@ -73,7 +77,8 @@ export const MATCH_LEVER_GROUPS: readonly string[] = [
   lensLevers.name,
   radarLevers.name,
   detailFadeLevers.name,
-  netSmoothingLevers.name
+  netSmoothingLevers.name,
+  groundDropLevers.name
 ];
 
 /** T-457: the lens look values; the lens stages read `lensParams` each frame (also bound by the feature scenes). */
@@ -220,5 +225,15 @@ export const bindMatchLevers = (binder: EngineLevers) => [
   binder.bind(netSmoothingLevers, {
     snapDistance: cell(netSmoothingParams, 'snapDistance'),
     tauMs: cell(netSmoothingParams, 'tauMs')
+  }),
+  // T-534: the bots' ground drop; the match driver reads `groundDropParams` each frame.
+  binder.bind(groundDropLevers, {
+    clearance: cell(groundDropParams, 'clearance'),
+    contact: cell(groundDropParams, 'contact'),
+    easeMs: cell(groundDropParams, 'easeMs'),
+    maxDrop: cell(groundDropParams, 'maxDrop'),
+    maxLift: cell(groundDropParams, 'maxLift'),
+    mode: cell(groundDropParams, 'mode'),
+    rate: cell(groundDropParams, 'rate')
   })
 ];
