@@ -122,6 +122,17 @@ export const cameraFollowChecks = async (browser: Browser, url: string) => {
   await browser.run(['set', 'viewport', '1024', '768']);
   await browser.run(['open', `${url}?match&debug&clock=manual`]);
   await waitFor(browser, READY, 'the match to be ready');
+  // Before the first turn the control object is the camera, so mouse look orbits it and turns no bot
+  // (spec: docs/research/waiting-player.md#2-control; the sim gates it since 282776ae). The checks start on the
+  // first active turn, when the camera follows the bot the local player controls.
+  await browser.evaluate(
+    "for (let i = 0; i < 500 && window.botzin.match.snapshot().hud.phase !== 'active'; i++) window.botzin.match.advance(32)"
+  );
+  await waitFor(
+    browser,
+    "window.botzin.match.snapshot().hud.phase === 'active'",
+    'the first active turn'
+  );
   await waitFrames(browser, 2);
   const start = await sample(browser, 3);
 

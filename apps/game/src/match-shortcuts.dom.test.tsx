@@ -56,6 +56,79 @@ test('movement uses position, opening the sheet releases held controls, and a sa
   }
 });
 
+// spec: docs/specs/ui/hud.md#keyboard-shortcuts
+test('Escape released in the open F1 sheet closes it and returns the keys to the match', () => {
+  const view = render(() => (
+    <main>
+      <MatchHud bus={busInMatch()} />
+    </main>
+  ));
+  const controls = createControls();
+  const detach = controls.attach(window);
+  /** Delivers an Escape edge from the focused control inside the sheet, as a browser does under a modal dialog. */
+  const escape = (type: string) => {
+    const inside = view.container.querySelector('dialog[open] button');
+    if (!(inside instanceof HTMLElement))
+      throw new Error('no control in the sheet');
+    inside.focus();
+    inside.dispatchEvent(
+      new KeyboardEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        code: 'Escape',
+        key: 'Escape'
+      })
+    );
+    flush();
+  };
+  try {
+    press('F1', 'F1');
+    press('F1', 'F1', 'keyup');
+    const sheet = view.container.querySelector('dialog[open]');
+    if (!(sheet instanceof HTMLDialogElement)) throw new Error('no sheet');
+    // A browser's modal dialog closes on a close request (`showModal`); the test DOM has no `:modal`, so the sheet
+    // reports it the way TanStack reads it, and the document-level hotkeys yield Escape to it as in Chrome.
+    Object.defineProperty(sheet, 'closedBy', { value: 'closerequest' });
+    escape('keydown');
+    escape('keyup');
+    expect(view.container.querySelector('dialog')).toBeNull();
+    press('w', 'KeyW');
+    expect(controls.sample().axes[1]).toBe(1);
+    press('w', 'KeyW', 'keyup');
+  } finally {
+    detach();
+    view.unmount();
+  }
+});
+
+// spec: docs/specs/ui/hud.md#keyboard-shortcuts
+test('a browser that closes the F1 sheet itself returns the keys to the match', () => {
+  const view = render(() => (
+    <main>
+      <MatchHud bus={busInMatch()} />
+    </main>
+  ));
+  const controls = createControls();
+  const detach = controls.attach(window);
+  try {
+    press('F1', 'F1');
+    press('F1', 'F1', 'keyup');
+    const sheet = view.container.querySelector('dialog[open]');
+    if (!(sheet instanceof HTMLDialogElement)) throw new Error('no sheet');
+    // What `HTMLDialogElement.close()` does (the test DOM has no `close`): drop `open`, then fire `close`.
+    sheet.removeAttribute('open');
+    sheet.dispatchEvent(new Event('close'));
+    flush();
+    expect(view.container.querySelector('dialog')).toBeNull();
+    press('w', 'KeyW');
+    expect(controls.sample().axes[1]).toBe(1);
+    press('w', 'KeyW', 'keyup');
+  } finally {
+    detach();
+    view.unmount();
+  }
+});
+
 test('recording in the sheet rejects a conflicting binding and saves a new chord', () => {
   const view = render(() => (
     <main>

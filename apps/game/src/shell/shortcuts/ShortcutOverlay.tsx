@@ -54,14 +54,21 @@ function ShortcutDialog(props: {
     };
     dialog.addEventListener('keydown', capture, true);
     const manager = getHotkeyManager();
+    // Registered on the dialog: TanStack yields Escape to an open native modal for a document-level hotkey, so a
+    // `document` registration never sees the press and the sheet (and its exclusive scope) stayed open.
     const close = manager.register(
       'Escape',
       () => {
         if (!childHandledEscape) dismiss();
         childHandledEscape = false;
       },
-      { eventType: 'keyup', scope: 'keyboard-dialog' }
+      { eventType: 'keyup', scope: 'keyboard-dialog', target: dialog }
     );
+    /** The browser may close the modal itself (`cancel` is not cancelable without a new user activation); follow it. */
+    const closed = () => {
+      dismiss();
+    };
+    dialog.addEventListener('close', closed);
     const toggle = useHotkey(
       'F1',
       dismiss,
@@ -78,6 +85,7 @@ function ShortcutDialog(props: {
     );
     return () => {
       dialog.removeEventListener('keydown', capture, true);
+      dialog.removeEventListener('close', closed);
       top();
       close.unregister();
       toggle();

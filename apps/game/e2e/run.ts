@@ -355,9 +355,11 @@ const setViewport = async (
     await waitFor(browser, READY, 'the renderer to be ready');
   }
 
+  // Chromium reports an emulated ratio as a float (1.0000000447...), so the ratio compares with a tolerance (as
+  // classic.ts does since a4a653d0); the backing size still has to match exactly.
   await waitFor(
     browser,
-    `(() => { const c = document.querySelector('canvas'); return innerWidth === ${String(width)} && devicePixelRatio === ${String(dpr)} && c.width === Math.round(c.clientWidth * devicePixelRatio) && c.width === ${String(width * dpr)}; })()`,
+    `(() => { const c = document.querySelector('canvas'); return innerWidth === ${String(width)} && Math.abs(devicePixelRatio - ${String(dpr)}) < 1e-3 && c.width === Math.round(c.clientWidth * devicePixelRatio) && c.width === ${String(width * dpr)}; })()`,
     `canvas ${String(width * dpr)}px wide at ${String(dpr)}x`
   );
 };
@@ -476,7 +478,7 @@ const webgpuChecks = async (
       `canvas backing size at DPR ${String(dpr)}`,
       width === Math.round(cssWidth * ratio) &&
         height === Math.round(cssHeight * ratio) &&
-        ratio === dpr,
+        Math.abs(ratio - dpr) < 1e-3,
       `backing ${String(width)}x${String(height)}, css ${String(cssWidth)}x${String(cssHeight)}, dpr ${String(ratio)}`
     );
   }
@@ -653,7 +655,9 @@ const unsupportedCheck = async (url: string): Promise<Check> => {
   const name = 'unsupported browser message';
 
   try {
-    await browser.run(['open', url]);
+    // `/` only sends the visitor to a locale page and its Classic menu (spec: docs/specs/game/shell.md#host, T-405),
+    // which starts no renderer; the renderer page the other page checks open is where the engine refuses.
+    await browser.run(['open', `${url}?debug&clock=manual`]);
     await waitFor(
       browser,
       `document.querySelector('[role=alert]')?.textContent.includes('WebGPU') || document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'`,

@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 
 import type { Browser } from './browser.ts';
 
+import { LOCKED_PRESS } from './pointer-lock.ts';
+
 /** Where the frames go without `--shot`: `work/t-156/` at the repository root, made when missing. */
 const frameDirectory = (shotDir: string | undefined) => {
   const directory =
@@ -81,11 +83,15 @@ const waitFor = async (browser: Browser, expression: string, what: string) => {
 const advance = (n: number) =>
   `(() => { const m = window.botzin.match; for (let i = 0; i < ${String(n)}; i += 1) m.advance(${String(STEP_MS)}); return m.snapshot().hud.phase; })()`;
 
-/** Page code that dispatches a key press or a mouse button, as the player's hands would. */
+/**
+ * Page code that dispatches a key press or a mouse button, as the player's hands would. The trigger is pressed on the
+ * match canvas with the pointer lock held, as in a match: a press elsewhere never fires (c615715d) and the press that
+ * takes the lock is consumed (f4e05eae), and an automated, covered window cannot take a real lock.
+ */
 const press = (kind: 'mousedown' | 'tray') =>
   kind === 'tray'
     ? `(() => { for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { bubbles: true, code: 'Digit1' })); return true; })()`
-    : `(() => { window.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); return true; })()`;
+    : `(() => { ${LOCKED_PRESS} return true; })()`;
 
 /** Page code: one frame is drawn, then the aid and the snapshot are read. */
 const READ = `(async () => {

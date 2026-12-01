@@ -18,6 +18,7 @@ import {
   readMission,
   READY,
   type Start,
+  storeOriginalMix,
   waitFor
 } from './audio.ts';
 
@@ -38,6 +39,7 @@ export const missionAudioChecks = async (
   ];
 
   await browser.run(['set', 'viewport', '1280', '720']);
+  await storeOriginalMix(browser, url);
   await browser.run(['open', `${url}?match&map=${MAP}&debug&clock=manual`]);
   await waitFor(browser, READY, 'the match to be ready');
   await browser.evaluate(INSTALL_SPY);

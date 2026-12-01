@@ -50,6 +50,7 @@ import {
   totalBytes,
   verdictOf
 } from './allocation-profile.ts';
+import { LOCKED_PRESS } from './pointer-lock.ts';
 
 /** One check's verdict. A spoiled window (rule v2 part B) is no check: it prints `INVALID` lines and the summary (T-334). */
 export type AllocationCheck = {
@@ -139,7 +140,7 @@ const start = (shoot: boolean) => `(() => {
   if (${String(shoot)}) {
     const fire = () => {
       for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { bubbles: true, code: 'Digit1' }));
-      window.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      ${LOCKED_PRESS}
       setTimeout(() => window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 })), ${String(FIRE_HOLD_MS)});
     };
     window.__allocFireTimer = setInterval(fire, ${String(FIRE_EVERY_MS)});
@@ -198,7 +199,7 @@ const settleStart = (shoot: boolean) => `(() => {
     }, 25);
     const fire = () => {
       for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { bubbles: true, code: 'Digit1' }));
-      window.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      ${LOCKED_PRESS}
       setTimeout(() => window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 })), ${String(FIRE_HOLD_MS)});
     };
     fire();

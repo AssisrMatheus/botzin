@@ -241,6 +241,22 @@ export const waitFor = async (
 /** Whether two numbers agree to a tolerance of float32 round-off. */
 export const near = (a: number, b: number) => Math.abs(a - b) < 1e-3;
 
+/** The original's channel mix in percent (`base/client/defaults.cs:51-53`): master 100, music 60, effects 100. */
+const ORIGINAL_MIX = { master: 100, music: 60, sim: 100 };
+
+/**
+ * Stores the original's mix as the browser profile's device volumes before the match loads. Fresh profiles start every
+ * volume at 25% (owner, 2026-11-27, 4f884e6a; spec: docs/specs/game/engine/audio.md#player-volumes), and the match
+ * scales each sound by the saved volume over that mix; these checks pin the per-sound gains of the original's own
+ * mix, as `scenes/match/audio.test.ts` does. It writes the device-wide key and every player profile's `device` field.
+ */
+export const storeOriginalMix = async (browser: Browser, url: string) => {
+  await browser.run(['open', new URL('/robots.txt', url).href]);
+  await browser.evaluate(
+    `(() => { const mix = ${JSON.stringify(ORIGINAL_MIX)}; const keys = ['botzin.classic.device.v1']; for (let i = 0; i < localStorage.length; i += 1) { const key = localStorage.key(i); if (key !== null && key.startsWith('botzin.player.v1.') && key.endsWith('.device')) keys.push(key); } for (const key of keys) { let value = {}; try { const old = JSON.parse(localStorage.getItem(key) ?? '{}'); if (old && typeof old === 'object' && !Array.isArray(old)) value = old; } catch {} localStorage.setItem(key, JSON.stringify({ ...value, ...mix })); } return keys.length; })()`
+  );
+};
+
 /** All the audio checks. */
 export const audioChecks = async (browser: Browser, url: string) => {
   const checks: AudioCheck[] = [];
@@ -260,6 +276,7 @@ export const audioChecks = async (browser: Browser, url: string) => {
   ];
 
   await browser.run(['set', 'viewport', '1280', '720']);
+  await storeOriginalMix(browser, url);
   await browser.run(['open', `${url}?match&debug&clock=manual&script=fire`]);
   await waitFor(browser, READY, 'the match to be ready');
   await browser.evaluate(INSTALL_SPY);
