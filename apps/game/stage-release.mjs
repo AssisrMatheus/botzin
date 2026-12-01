@@ -2,7 +2,11 @@
 // out as the CDN serves them (versions.md "Serving", asset-bundles.md "CDN layout"), ready for any static host.
 //
 //   pnpm --filter @botzin/game run stage:release <dated-client> [--previous <root>] [--sim-version <dated>]
-//       [--assets-version <dated>] [--out <dir>] [--base-assets <dir>]
+//       [--assets-version <dated>] [--out <dir>] [--base-assets <dir>] [--retain-clients <dated,dated,...>]
+//
+// Without `--retain-clients` every dated client, sim and assets folder of `--previous` is carried forward. With it (the
+// empty string allowed) only the listed clients that exist there are carried, plus the assets each pins; every sim is
+// always carried, and so is the previous stable client, on which rooms open while this build runs (versions.md, "Static release staging").
 //
 // Inputs (the CI contract, versions.md "Static release staging"): `work/assets`, `work/converted`, `work/sim/dev`, the
 // released assets under `apps/game/public/assets/`, `originals/` and the built WASM of `packages/{sim,terrain,movie}`.
@@ -50,6 +54,10 @@ import {
   WRITABLE_INPUT_LAYOUTS
 } from './src/engine/versions/abi.ts';
 import { staleContentMaps } from './src/engine/versions/release-content.ts';
+import {
+  foldersToCarry,
+  parseRetainClients
+} from './src/engine/versions/release-retention.ts';
 
 const APP = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(APP, '../..');
@@ -94,7 +102,7 @@ const fail = (why) => {
 /**
  * Reads the release stamp, optional artifact versions, previous archive and staging directories.
  * @param {readonly string[]} argv the arguments after the script
- * @returns {{assetsVersion:string, baseAssets:string, out:string, previous:string, simVersion:string, version:string}} validated options
+ * @returns {{assetsVersion:string, baseAssets:string, out:string, previous:string, retainClients:string[]|undefined, simVersion:string, version:string}} validated options
  */
 const parseArguments = (argv) => {
   const options = {
@@ -102,6 +110,8 @@ const parseArguments = (argv) => {
     baseAssets: join(APP, 'public/assets'),
     out: join(ROOT, 'work/cloudflare-site'),
     previous: '',
+    /** @type {string[]|undefined} */
+    retainClients: undefined,
     simVersion: '',
     version: ''
   };
@@ -116,6 +126,13 @@ const parseArguments = (argv) => {
       index += 1;
     } else if (argument === '--previous' && value !== undefined) {
       options.previous = resolve(value);
+      index += 1;
+    } else if (argument === '--retain-clients' && value !== undefined) {
+      try {
+        options.retainClients = parseRetainClients(value);
+      } catch (error) {
+        fail(String(error instanceof Error ? error.message : error));
+      }
       index += 1;
     } else if (argument === '--assets-version' && value !== undefined) {
       options.assetsVersion = value;
@@ -407,6 +424,7 @@ const {
   baseAssets,
   out,
   previous,
+  retainClients,
   simVersion,
   version
 } = parseArguments(process.argv.slice(2));
@@ -472,16 +490,46 @@ if (previous) {
     !existsSync(join(previous, 'assets', priorAssets, 'index.json'))
   )
     fail('invalid previous stable assets pin');
+  /**
+   * The dated folders of one kind in the previous release.
+   * @param kind
+   */
+  const presentIn = (/** @type {string} */ kind) =>
+    readdirSync(join(previous, kind), { withFileTypes: true })
+      .filter((dir) => dir.isDirectory() && DATED.test(dir.name))
+      .map((dir) => dir.name);
+  // The previous stable client is always carried: the directory was asked before this build began, and rooms keep
+  // opening on that client, in tabs that already run it, until the new one is live.
+  const carried =
+    retainClients === undefined
+      ? undefined
+      : [...new Set([...retainClients, stableClient])];
+  // The assets each retained client pins, read from the previous release's own client.json.
+  const pinnedAssets = foldersToCarry(
+    'client',
+    presentIn('client'),
+    carried,
+    []
+  ).map((name) => {
+    const pin = readJson(join(previous, 'client', name, 'client.json')).assets;
+    if (!DATED.test(pin)) fail(`client ${name} pins an invalid assets version`);
+    return pin;
+  });
   for (const kind of ['client', 'sim', 'assets']) {
-    for (const dir of readdirSync(join(previous, kind), {
-      withFileTypes: true
-    })) {
-      if (dir.isDirectory() && DATED.test(dir.name))
-        cpSync(join(previous, kind, dir.name), join(stage, kind, dir.name), {
-          recursive: true
-        });
-    }
+    for (const name of foldersToCarry(
+      kind,
+      presentIn(kind),
+      carried,
+      pinnedAssets
+    ))
+      cpSync(join(previous, kind, name), join(stage, kind, name), {
+        recursive: true
+      });
   }
+  if (retainClients !== undefined)
+    console.log(
+      `RETAIN clients ${retainClients.join(', ') || '(none)'}; carried ${String(existsSync(join(stage, 'client')) ? readdirSync(join(stage, 'client')).length : 0)} older client(s)`
+    );
   if (
     existsSync(join(stage, 'client', version)) ||
     existsSync(join(stage, 'sim', simVersion))
@@ -535,12 +583,23 @@ writeJson(join(assetsFolder, 'index.json'), {
 
 // An explicit assets pin must match the candidate exactly. Otherwise reuse the stable client's pin when possible.
 const compareAssets = requestedAssets || priorAssets;
+// The prior stable's folder is read from `--previous` when pruning left it out of the stage, and copied in if reused.
+const compareSource = compareAssets
+  ? [
+      join(stage, 'assets', compareAssets),
+      join(previous || stage, 'assets', compareAssets)
+    ].find((path) => existsSync(path))
+  : undefined;
 if (
   compareAssets &&
-  existsSync(join(stage, 'assets', compareAssets)) &&
-  sameAssets(assetsFolder, join(stage, 'assets', compareAssets))
+  compareSource !== undefined &&
+  sameAssets(assetsFolder, compareSource)
 ) {
   assetsVersion = compareAssets;
+  if (!existsSync(join(stage, 'assets', compareAssets)))
+    cpSync(compareSource, join(stage, 'assets', compareAssets), {
+      recursive: true
+    });
   rmSync(assetsFolder, { recursive: true });
 } else {
   const target = join(stage, 'assets', assetsVersion);
@@ -579,7 +638,8 @@ release(stage, [
   WASM.sim
 ]);
 if (priorSim) {
-  const earlier = readJson(join(stage, 'sim', priorSim, 'release.json'));
+  // Read from `--previous`, the published original, whatever the stage kept (every sim is kept either way).
+  const earlier = readJson(join(previous, 'sim', priorSim, 'release.json'));
   const manifest = join(stage, 'sim', simVersion, 'release.json');
   const current = readJson(manifest);
   if (
