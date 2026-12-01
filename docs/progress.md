@@ -400,3 +400,8 @@ push` copies a checked release into each app's git-ignored `public/assets/`; eac
   fire-only embers, diffuse terrain, occluded roughness-aware reflections, original liquid surfaces at every level.
   Validator FAIL on hue and liquid means; part G fixed most; no second pass yet. Handoff:
   `handoff/2026-11-29-modern-look-pass.md`.
+- 2026-11-30: **T-523 ranked points built and pushed, not validated** (owner request). Account points per ADR 0062
+  (our table; the original's was server-side and lost), pending then committed or rolled back by a fresh
+  `MatchValidator` Durable Object re-simulating the signed replay, room deleted at the report, ranking and badges from
+  committed points, the room gate enforced by the directory, CPU badges, free-plan stepped validation. First validator
+  FAIL fixed; the second pass was stopped by the owner. Handoff: `handoff/2026-11-30-ranked-points.md`.

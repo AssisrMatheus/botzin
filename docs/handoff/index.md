@@ -94,3 +94,4 @@ Latest: [Room heartbeat expiry](2026-11-27-room-heartbeats.md). Previously: [Pub
 [End-of-match scoreboard](2026-11-27-scoreboard.md) records the original results layout.
 
 [CPU players](2026-11-30-cpu-players.md) records the behaviour-tree engine, the three difficulties, room seats and what was not checked.
+[Ranked points](2026-11-30-ranked-points.md) records account points, the match validator, ranking, badges and the room gate, and what was not validated.
