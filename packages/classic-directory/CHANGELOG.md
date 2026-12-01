@@ -1,5 +1,18 @@
 # @botzin/classic-directory
 
+## 2026.12.1-0.21.2
+
+### Minor Changes
+
+- ba99e9b: At the end of a ranked one-on-one match the room closes and your Bonus and Créditos are saved as pending; a validator replays the match on the server and then confirms or cancels them.
+
+### Patch Changes
+
+- Publish main commit `83cad6dc71770c97007c094c020585a38d53866e`.
+- 00ba3af: Leaving a ranked one-on-one match early no longer cancels it: your opponent's result still counts, with your seat dropped. A report of another match is ignored, and one seat's bad report no longer stops the other seat's from counting.
+- Updated dependencies
+  - @botzin/transport@2026.12.1-0.21.2
+
 ## 2026.11.30-16.55.12
 
 ### Minor Changes

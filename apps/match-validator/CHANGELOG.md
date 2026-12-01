@@ -1,0 +1,19 @@
+# @botzin/match-validator
+
+## 2026.12.1-0.21.2
+
+### Minor Changes
+
+- ba99e9b: At the end of a ranked one-on-one match the room closes and your Bonus and Créditos are saved as pending; a validator replays the match on the server and then confirms or cancels them.
+- 88d4c7a: The ranked match validator now checks a match in short steps that fit the free hosting plan, and picks up where it stopped if the server restarts, so confirming your Bonus and Créditos no longer depends on one long run.
+
+### Patch Changes
+
+- Publish main commit `83cad6dc71770c97007c094c020585a38d53866e`.
+- f8bad4a: A ranked match is confirmed from any seat's valid replay: a tampered or cut replay from one seat no longer cancels the result, and a replay of another match is refused.
+- c5636a9: Ranked matches on every map, Dead Colony included, are now checked in steps that each stay within the free hosting
+  plan's limit, even after the server restarts mid-check, and maps with buildings load faster.
+- Updated dependencies [5e99e2e](https://github.com/AssisrMatheus/botzin/commit/5e99e2eea81fde92c4f74e41c45d3802c17d84f7), [00ba3af](https://github.com/AssisrMatheus/botzin/commit/00ba3af8a7014940bf75438068f82146d182f514), [ba99e9b](https://github.com/AssisrMatheus/botzin/commit/ba99e9bcbadaf2c4fd914a6c1acb477e0683ec57), [88d4c7a](https://github.com/AssisrMatheus/botzin/commit/88d4c7a0cd3ff1b6bff47d64b28b19578f428a21), [c5636a9](https://github.com/AssisrMatheus/botzin/commit/c5636a960f7c0d7f93ae7534b62c2413e90539c0)
+  - @botzin/classic-directory@2026.12.1-0.21.2
+  - @botzin/progression-wasm@2026.12.1-0.21.2
+  - @botzin/validator@2026.12.1-0.21.2

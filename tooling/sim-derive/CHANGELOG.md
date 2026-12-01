@@ -1,5 +1,16 @@
 # @botzin/sim-derive
 
+## 2026.12.1-0.21.2
+
+### Minor Changes
+
+- c5636a9: Ranked matches on every map, Dead Colony included, are now checked in steps that each stay within the free hosting
+  plan's limit, even after the server restarts mid-check, and maps with buildings load faster.
+
+### Patch Changes
+
+- Publish main commit `83cad6dc71770c97007c094c020585a38d53866e`.
+
 ## 2026.11.30-19.22.25
 
 No changes in this release.

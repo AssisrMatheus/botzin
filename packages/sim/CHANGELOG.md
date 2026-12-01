@@ -1,5 +1,18 @@
 # @botzin/sim
 
+## 2026.12.1-0.21.2
+
+### Minor Changes
+
+- 5e99e2e: Ranked replays can carry every player's Ed25519 chunk signatures and a commit-reveal seed. The validator checks both before it re-simulates, and reports each seat's kills, bots alive, drop, win and whether it fired.
+
+### Patch Changes
+
+- Publish main commit `83cad6dc71770c97007c094c020585a38d53866e`.
+- 88d4c7a: The ranked match validator now checks a match in short steps that fit the free hosting plan, and picks up where it stopped if the server restarts, so confirming your Bonus and Créditos no longer depends on one long run.
+- c5636a9: Ranked matches on every map, Dead Colony included, are now checked in steps that each stay within the free hosting
+  plan's limit, even after the server restarts mid-check, and maps with buildings load faster.
+
 ## 2026.11.30-19.22.25
 
 No changes in this release.

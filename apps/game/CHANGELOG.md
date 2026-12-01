@@ -1,5 +1,22 @@
 # @botzin/game
 
+## 2026.12.1-0.21.2
+
+### Patch Changes
+
+- Publish main commit `83cad6dc71770c97007c094c020585a38d53866e`.
+- Updated dependencies
+  - @botzin/classic-menu@2026.12.1-0.21.2
+  - @botzin/i18n@2026.12.1-0.21.2
+  - @botzin/transport@2026.12.1-0.21.2
+  - @botzin/ui@2026.12.1-0.21.2
+  - @botzin/relay-transport@2026.12.1-0.21.2
+  - @botzin/account@2026.11.28-22.17.28
+  - @botzin/movie@2026.11.25-0.16.1
+  - @botzin/snapshot@2026.11.30-16.55.12
+  - @botzin/terrain@2026.11.25-0.16.1
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+
 ## 2026.11.30-19.22.25
 
 ### Patch Changes
