@@ -79,13 +79,16 @@ level 3 after about 107 more, badge 9 after about 190 more.
    released validator WASM as fast as the sim runs, never in real time (owner, 2026-11-30): ticks run back to back
    with no wall-clock pacing. The only reason to split the work is the CPU limit of an invocation: on Workers Free
    (the plan this project runs on, owner) 10 ms per request or alarm, not the 30 s of Workers Paid (amended T-530,
-   2026-11-30). Each step does at most `STEP_TICKS` (1 200) units of work, one unit being one re-simulated tick and the
+   2026-11-30). Each step does at most `STEP_TICKS` (1 000) units of work, one unit being one re-simulated tick and the
    document hashes, the checkpoint signatures and the creation of the match counted in the same unit from their
-   measured cost; a 1 200-unit step is about 4.2 ms in workerd, 6.1 to 6.9 ms with its storage writes. After every step
+   measured cost; a 1 000-unit step is about 4 ms in workerd, about 6 ms with its storage writes, and every step on
+   every released map, a resume after an eviction included, measures under 8 ms (T-530 attempt 2: the content pack
+   and the interiors' decoded hull polygons are precomputed into the staged documents, since a release's maps never
+   change). After every step
    the validator's whole state (phase, cursors, running digests, the sim's `MatchState`: about 3.8 KB) is persisted,
    and the next step starts at once (`setAlarm(now)`), in the same instance or, after an eviction, in a fresh one
-   resumed from that state. A 10-minute match is about 68 steps per replay; the free plan's 100 000 rows written per
-   day (two per step) allow about 350 such matches a day ([match validator](../specs/networking/match-validator.md#requests-per-match)). It
+   resumed from that state. A 10-minute match is about 78 steps per replay; the free plan's 100 000 rows written per
+   day (two per step) allow about 310 such matches a day ([match validator](../specs/networking/match-validator.md#requests-per-match)). It
    validates every replay the seats submitted for the match (a replay of another match is refused), and any one that
    validates may prove it: a seat's own invalid replay never voids what another seat's valid replay proves (amended
    T-528, 2026-11-30). It computes the awards from the final state of the longest valid replay with
