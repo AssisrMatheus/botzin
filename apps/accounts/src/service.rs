@@ -11,22 +11,25 @@ use botzin_account::{
     UpdateEmailRequest, decode_client_key, is_device_only_field, validate_email,
     validate_field_name, validate_field_value, validate_profile_fields, validate_username,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::crypto::{
     CURRENT_KDF_VERSION, USER_SALT_LEN, constant_time_eq, hash_client_key, sha256,
     verify_client_key,
 };
 use crate::email::adapter::EmailAdapter;
-use crate::email::template::{EmailLocale, build_reset_link, render_password_reset_email};
+use crate::email::template::{
+    EmailLocale, build_reset_link, build_verify_link, render_password_reset_email,
+    render_verify_email,
+};
 use crate::session::{
     ID_RANDOM_LEN, SESSION_EXPIRY_SECS, SESSION_REFRESH_INTERVAL_SECS, SESSION_SECRET_LEN,
     encode_base32_id, extract_session_cookie, format_clear_session_cookie, format_session_cookie,
     generate_session_token, parse_session_token,
 };
 use crate::store::{
-    AccountRow, CreateAccountInput, PasswordResetRow, SessionRow, SqlAccountStore, SqlExecutor,
-    StoreError, ThrottleRow,
+    AccountRow, CreateAccountInput, EmailVerificationRow, PasswordResetRow, SessionRow,
+    SqlAccountStore, SqlExecutor, StoreError, ThrottleRow,
 };
 use crate::turnstile::TurnstileVerifier;
 
@@ -53,6 +56,43 @@ pub const RESET_TOKEN_EXPIRY_SECS: i64 = 30 * 60;
 /// Minimum interval in seconds between password-reset e-mails for one account (5 minutes).
 // spec: docs/specs/networking/accounts.md#password-reset
 pub const RESET_THROTTLE_SECS: i64 = 5 * 60;
+
+/// Number of random bytes in an e-mail verification token.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+pub const VERIFY_TOKEN_LEN: usize = 32;
+
+/// Length of an e-mail verification token as base64url text (32 bytes, unpadded).
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+pub const VERIFY_TOKEN_TEXT_LEN: usize = 43;
+
+/// E-mail verification link lifetime in hours (24 hours).
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+pub const VERIFY_TOKEN_EXPIRY_HOURS: u64 = 24;
+
+/// E-mail verification link lifetime in seconds (24 hours).
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+pub const VERIFY_TOKEN_EXPIRY_SECS: i64 = 24 * 60 * 60;
+
+/// Minimum interval in seconds between verification e-mails sent by logins for one account (5 minutes).
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+pub const VERIFY_THROTTLE_SECS: i64 = 5 * 60;
+
+/// The `locale` field `register` and `login` bodies may carry for the verification e-mail.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+#[derive(Debug, Default, Deserialize)]
+struct LocaleField {
+    /// Requested e-mail locale; `en` when absent.
+    #[serde(default)]
+    locale: String,
+}
+
+/// `POST /api/account/verify` request body.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+#[derive(Debug, Deserialize)]
+struct VerifyRequest {
+    /// Base64url verification token from the e-mail link.
+    token: String,
+}
 
 /// Clock abstraction so session expiry, hourly refresh, and throttle windows are deterministically testable.
 pub trait Clock {
@@ -237,6 +277,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             ("GET", "/api/account/session") => self.handle_session(req).await,
             ("POST", "/api/account/register") => self.handle_register(req).await,
             ("POST", "/api/account/login") => self.handle_login(req).await,
+            ("POST", "/api/account/verify") => self.handle_verify(req).await,
             ("POST", "/api/account/logout") => self.handle_logout(req).await,
             ("GET", "/api/account/profile") => self.handle_get_profile(req).await,
             ("PATCH", "/api/account/profile") => self.handle_patch_profile(req).await,
@@ -278,7 +319,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
         )
     }
 
-    /// `POST /api/account/register`: creates an account, uploads initial fields, starts a session.
+    /// `POST /api/account/register`: stores an unverified account with its fields and sends the link.
     // spec: docs/specs/networking/accounts.md#routes
     async fn handle_register(&self, req: &HttpRequest) -> HttpResponse {
         let Ok(payload) = serde_json::from_slice::<RegisterRequest>(&req.body) else {
@@ -296,25 +337,24 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
         let Ok(client_key) = decode_client_key(&payload.key) else {
             return HttpResponse::error(400, "invalid_key");
         };
-        let canonical_email = match payload.email.as_deref() {
-            Some(raw_email) => match validate_email(raw_email) {
-                Ok(canonical) => Some(canonical),
-                Err(_) => return HttpResponse::error(400, "invalid_email"),
-            },
-            None => None,
+        let Some(canonical_email) = payload
+            .email
+            .as_deref()
+            .and_then(|raw_email| validate_email(raw_email).ok())
+        else {
+            return HttpResponse::error(400, "invalid_email");
         };
         if validate_profile_fields(&payload.fields).is_err() {
             return HttpResponse::error(400, "invalid_fields");
         }
+        if !self.email.is_available() || self.link_site(req).is_none() {
+            return HttpResponse::error(503, "email_unavailable");
+        }
 
         let mut account_id_bytes = [0u8; ID_RANDOM_LEN];
         let mut user_salt = [0u8; USER_SALT_LEN];
-        let mut session_id_bytes = [0u8; ID_RANDOM_LEN];
-        let mut session_secret_bytes = [0u8; SESSION_SECRET_LEN];
         if self.entropy.fill_bytes(&mut account_id_bytes).is_err()
             || self.entropy.fill_bytes(&mut user_salt).is_err()
-            || self.entropy.fill_bytes(&mut session_id_bytes).is_err()
-            || self.entropy.fill_bytes(&mut session_secret_bytes).is_err()
         {
             return HttpResponse::error(500, "entropy_error");
         }
@@ -332,44 +372,194 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             kdf_version: CURRENT_KDF_VERSION,
             profile_revision: initial_revision,
             created_at: now,
-            email: canonical_email,
+            email: Some(canonical_email.clone()),
+            email_verified_at: None,
         };
-        let generated = generate_session_token(&session_id_bytes, &session_secret_bytes);
-        let session = SessionRow {
-            id: generated.id,
-            account_id,
-            secret_hash: generated.secret_hash,
-            last_verified_at: now,
-            created_at: now,
+        let Ok((verification, token)) = self.new_verification(&account_id, payload.remember, now)
+        else {
+            return HttpResponse::error(500, "entropy_error");
         };
 
+        // A name held by an unverified account whose link has expired is free again.
+        if self
+            .store
+            .delete_expired_unverified_account(&account.username_canonical, now)
+            .await
+            .is_err()
+        {
+            return HttpResponse::error(500, "internal_error");
+        }
         match self
             .store
-            .create_account_with_session(CreateAccountInput {
+            .create_account(CreateAccountInput {
                 account: &account,
                 fields: &payload.fields,
-                session: &session,
+                verification: &verification,
                 now,
             })
             .await
         {
             Ok(()) => {
-                let revision = u64::try_from(initial_revision).unwrap_or(0);
+                let locale = serde_json::from_slice::<LocaleField>(&req.body).unwrap_or_default();
+                self.deliver_verification(&account, &canonical_email, &token, &locale.locale, req)
+                    .await;
                 HttpResponse::json(
-                    201,
+                    202,
                     &RegisterResponse {
                         username: validated_user.display,
-                        revision,
                     },
-                )
-                .with_header(
-                    "Set-Cookie",
-                    format_session_cookie(&generated.token, payload.remember),
                 )
             }
             Err(StoreError::UniqueViolation) => HttpResponse::error(409, "username_taken"),
             Err(_) => HttpResponse::error(500, "internal_error"),
         }
+    }
+
+    /// The site the mailed links point to: `ACCOUNT_SITE_URL`, else the request's origin when it is a
+    /// loopback one (local development). A forged `Host` plus a matching `Origin` passes the same-origin
+    /// check, so any other request origin is never put in a mailed link; `None` then means the link cannot
+    /// be built and the route answers like an unavailable e-mail adapter.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    fn link_site<'a>(&'a self, req: &'a HttpRequest) -> Option<&'a str> {
+        self.site_url
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                is_loopback_origin(&req.request_origin).then_some(req.request_origin.as_str())
+            })
+    }
+
+    /// Draws a fresh verification token and returns its row (hash, expiry) with the base64url token.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    fn new_verification(
+        &self,
+        account_id: &str,
+        remember: bool,
+        now: i64,
+    ) -> Result<(EmailVerificationRow, String), ()> {
+        let mut token_bytes = [0u8; VERIFY_TOKEN_LEN];
+        self.entropy.fill_bytes(&mut token_bytes).map_err(|_| ())?;
+        Ok((
+            EmailVerificationRow {
+                account_id: account_id.to_owned(),
+                token_hash: sha256(&token_bytes),
+                remember,
+                expires_at: now.saturating_add(VERIFY_TOKEN_EXPIRY_SECS),
+                created_at: now,
+            },
+            URL_SAFE_NO_PAD.encode(token_bytes),
+        ))
+    }
+
+    /// Sends the verification link; a failed send is logged and ignored (the next login sends it again).
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    async fn deliver_verification(
+        &self,
+        account: &AccountRow,
+        recipient: &str,
+        token: &str,
+        raw_locale: &str,
+        req: &HttpRequest,
+    ) {
+        let Some(site) = self.link_site(req) else {
+            return;
+        };
+        let locale = EmailLocale::from_request(raw_locale);
+        let link = build_verify_link(site, locale, token);
+        let message = render_verify_email(
+            recipient,
+            locale,
+            &account.username_display,
+            &link,
+            VERIFY_TOKEN_EXPIRY_HOURS,
+            &crate::email::assets::base_url(site),
+        );
+        if let Err(err) = self.email.send(&message).await {
+            #[cfg(target_arch = "wasm32")]
+            worker::console_error!("[accounts/email] verification send failed: {err}");
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = err;
+        }
+    }
+
+    /// Answers 403 `email_unverified` for the right credentials of an unverified account, sending a new
+    /// link unless one went out in the last 5 minutes.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    async fn refuse_unverified_login(
+        &self,
+        account: &AccountRow,
+        payload: &LoginRequest,
+        req: &HttpRequest,
+        now: i64,
+    ) -> HttpResponse {
+        let Ok(existing) = self
+            .store
+            .find_email_verification_by_account(&account.id)
+            .await
+        else {
+            return HttpResponse::error(500, "internal_error");
+        };
+        let recent = existing
+            .as_ref()
+            .is_some_and(|v| now.saturating_sub(v.created_at) < VERIFY_THROTTLE_SECS);
+        if !recent
+            && self.email.is_available()
+            && self.link_site(req).is_some()
+            && let Some(recipient) = account.email.as_deref()
+        {
+            let remember = existing.as_ref().map_or(payload.remember, |v| v.remember);
+            let Ok((row, token)) = self.new_verification(&account.id, remember, now) else {
+                return HttpResponse::error(500, "entropy_error");
+            };
+            if self.store.save_email_verification(&row).await.is_err() {
+                return HttpResponse::error(500, "internal_error");
+            }
+            let locale = serde_json::from_slice::<LocaleField>(&req.body).unwrap_or_default();
+            self.deliver_verification(account, recipient, &token, &locale.locale, req)
+                .await;
+        }
+        HttpResponse::error(403, "email_unverified")
+    }
+
+    /// `POST /api/account/verify`: spends the link, verifies the account and logs it in.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    async fn handle_verify(&self, req: &HttpRequest) -> HttpResponse {
+        let Ok(payload) = serde_json::from_slice::<VerifyRequest>(&req.body) else {
+            return HttpResponse::error(400, "invalid_json");
+        };
+        let expired = || HttpResponse::error(410, "verify_expired");
+        let now = self.clock.now_unix();
+        // The token is spent by the statement that reads it, so two requests with one token give one session.
+        let Some(row) = self.claim_verification(&payload.token, now).await else {
+            return expired();
+        };
+        let Ok(Some(account)) = self.store.find_account_by_id(&row.account_id).await else {
+            return expired();
+        };
+        self.issue_login_response(&account, row.remember, now).await
+    }
+
+    /// Verifies the token's account, spends the token and returns its row, or `None` for a malformed, unknown, spent or
+    /// expired one. The token must be exactly 43 base64url characters (32 bytes); anything else is refused
+    /// before the store is touched.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    async fn claim_verification(&self, raw_token: &str, now: i64) -> Option<EmailVerificationRow> {
+        if raw_token.len() != VERIFY_TOKEN_TEXT_LEN {
+            return None;
+        }
+        let decoded = URL_SAFE_NO_PAD.decode(raw_token.as_bytes()).ok()?;
+        let token_bytes: [u8; VERIFY_TOKEN_LEN] = decoded.try_into().ok()?;
+        let token_hash = sha256(&token_bytes);
+        // Verified first, spent second: an account must never be unverified with no live link, or a
+        // registration for its name arriving between the two statements would replace it.
+        self.store
+            .mark_email_verified_by_token(&token_hash, now)
+            .await
+            .ok()?;
+        self.store
+            .claim_email_verification(&token_hash, now)
+            .await
+            .ok()?
     }
 
     /// `POST /api/account/login`: verifies credentials with per-username throttle and issues a session.
@@ -447,6 +637,12 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             let _ = self
                 .store
                 .clear_login_throttle(&validated_user.canonical)
+                .await;
+        }
+
+        if account.email_verified_at.is_none() {
+            return self
+                .refuse_unverified_login(&account, &payload, req, now)
                 .await;
         }
 
@@ -625,7 +821,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
         {
             return resp;
         }
-        if !self.email.is_available() {
+        if !self.email.is_available() || self.link_site(req).is_none() {
             return HttpResponse::error(503, "email_unavailable");
         }
 
@@ -680,11 +876,9 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             return HttpResponse::error(500, "internal_error");
         }
 
-        let site = self
-            .site_url
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&req.request_origin);
+        let Some(site) = self.link_site(req) else {
+            return accepted;
+        };
         let locale = EmailLocale::from_request(&payload.locale);
         let link = build_reset_link(site, locale, &token_str);
         let message = render_password_reset_email(
@@ -752,6 +946,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
                 &user_salt,
                 &password_hash,
                 CURRENT_KDF_VERSION,
+                self.clock.now_unix(),
             )
             .await
             .is_err()
@@ -870,6 +1065,22 @@ fn serve_picture(path: &str) -> HttpResponse {
     )
 }
 
+/// Whether `origin` (`scheme://host[:port]`) is a loopback one: `localhost`, `127.0.0.1` or `[::1]`.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+fn is_loopback_origin(origin: &str) -> bool {
+    let rest = origin
+        .strip_prefix("http://")
+        .or_else(|| origin.strip_prefix("https://"))
+        .unwrap_or("");
+    if let Some(inner) = rest.strip_prefix('[') {
+        return inner.split(']').next() == Some("::1");
+    }
+    matches!(
+        rest.split([':', '/']).next(),
+        Some("localhost" | "127.0.0.1")
+    )
+}
+
 /// Checks same-origin CSRF protection for non-GET requests (`Origin` or `Sec-Fetch-Site`).
 // spec: docs/specs/networking/accounts.md#sessions
 fn is_same_origin(req: &HttpRequest) -> bool {
@@ -898,6 +1109,9 @@ mod tests {
     use crate::email::adapters::log::{LogEmailAdapter, extract_action_link};
     use crate::store::BoxFuture;
     use crate::turnstile::{DisabledTurnstileVerifier, TurnstileError};
+
+    /// Site URL (`ACCOUNT_SITE_URL`) of the test services, which is also their requests' origin.
+    const SITE: &str = "https://botzin.example";
 
     /// Deterministic clock for testing session expiry, hourly refresh, and throttle windows.
     struct FakeClock {
@@ -1043,7 +1257,12 @@ mod tests {
 
     /// Creates a test service backed by an in-memory `rusqlite` database with migrations applied.
     fn make_service(clock: &FakeClock) -> Result<DefaultTestService<'_>, StoreError> {
-        make_service_with(clock, DisabledTurnstileVerifier, LogEmailAdapter, None)
+        make_service_with(
+            clock,
+            DisabledTurnstileVerifier,
+            LogEmailAdapter,
+            Some(SITE.to_owned()),
+        )
     }
 
     /// Extracts the `Set-Cookie` header value from a response.
@@ -1111,6 +1330,41 @@ mod tests {
             turnstile: turnstile.map(str::to_owned),
         };
         send_json(svc, "POST", "/api/account/register", None, &req)
+    }
+
+    /// Registers `req` (a default e-mail when it has none), marks the account verified and logs it in:
+    /// the `200` login answer with the session cookie that registration gave before `T-531`.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    #[expect(
+        clippy::unwrap_used,
+        reason = "test helper, which clippy's cfg(test) detection misses behind all(test, ...)"
+    )]
+    fn register_verified<T: TurnstileVerifier, M: EmailAdapter>(
+        svc: &AccountService<RusqliteExecutor, &FakeClock, SystemEntropy, T, M>,
+        req: &RegisterRequest,
+    ) -> HttpResponse {
+        let mut req = req.clone();
+        let _ = req
+            .email
+            .get_or_insert_with(|| "player@example.com".to_owned());
+        let reg = send_json(svc, "POST", "/api/account/register", None, &req);
+        assert_eq!(reg.status, 202, "{}", String::from_utf8_lossy(&reg.body));
+        let account = block_on(
+            svc.store()
+                .find_account_by_canonical(&req.username.to_lowercase()),
+        )
+        .unwrap()
+        .unwrap();
+        block_on(svc.store().mark_email_verified(&account.id, 0)).unwrap();
+        let login = LoginRequest {
+            username: req.username,
+            key: req.key,
+            remember: req.remember,
+            turnstile: req.turnstile,
+        };
+        let resp = send_json(svc, "POST", "/api/account/login", None, &login);
+        assert_eq!(resp.status, 200);
+        resp
     }
 
     /// Logs in a test user with an optional Turnstile token.
@@ -1205,6 +1459,7 @@ mod tests {
                 "highest_level",
                 "points_reached_at",
                 "ranked_matches",
+                "email_verified_at",
             ]
         );
         assert_eq!(
@@ -1252,8 +1507,19 @@ mod tests {
             exec.table_columns("reset_throttles").unwrap(),
             vec!["account_id", "last_sent_at"]
         );
+        assert_eq!(
+            exec.table_columns("email_verifications").unwrap(),
+            vec![
+                "account_id",
+                "token_hash",
+                "remember",
+                "expires_at",
+                "created_at"
+            ]
+        );
     }
 
+    mod email_verification;
     mod ledger_flow;
 
     /// Verifies pepper resolution requires `ACCOUNT_PEPPER` outside `ENVIRONMENT=development`.
@@ -1363,9 +1629,9 @@ mod tests {
         })
         .unwrap();
 
-        let reg = block_on(svc.handle(&make_req("POST", "/api/account/register", None, &reg_body)));
-        assert_eq!(reg.status, 201);
-        let reg_json: RegisterResponse = serde_json::from_slice(&reg.body).unwrap();
+        let reg_req: RegisterRequest = serde_json::from_slice(&reg_body).unwrap();
+        let reg = register_verified(&svc, &reg_req);
+        let reg_json: LoginResponse = serde_json::from_slice(&reg.body).unwrap();
         assert_eq!(reg_json.username, "Bot_One");
         assert_eq!(reg_json.revision, 1);
 
@@ -1382,7 +1648,7 @@ mod tests {
             key,
             remember: false,
             fields: BTreeMap::new(),
-            email: None,
+            email: Some("player@example.com".to_owned()),
             turnstile: None,
         })
         .unwrap();
@@ -1437,8 +1703,7 @@ mod tests {
             turnstile: None,
         })
         .unwrap();
-        let reg = block_on(svc.handle(&make_req("POST", "/api/account/register", None, &reg_body)));
-        assert_eq!(reg.status, 201);
+        let reg = register_verified(&svc, &serde_json::from_slice(&reg_body).unwrap());
         let cookie = cookie_pair(&reg).unwrap();
 
         let mut set_map = BTreeMap::new();
@@ -1507,8 +1772,7 @@ mod tests {
             turnstile: None,
         })
         .unwrap();
-        let reg = block_on(svc.handle(&make_req("POST", "/api/account/register", None, &reg_body)));
-        assert_eq!(reg.status, 201);
+        let reg = register_verified(&svc, &serde_json::from_slice(&reg_body).unwrap());
         assert!(!set_cookie(&reg).unwrap().contains("Max-Age="));
 
         // Unknown username vs wrong password return identical 401 error body.
@@ -1616,7 +1880,7 @@ mod tests {
         let clock = FakeClock::new(1_700_000_000);
         let turnstile = FakeTurnstile::accepting("valid-token");
         let email = CaptureEmailAdapter::new();
-        let svc = make_service_with(&clock, &turnstile, &email, None).unwrap();
+        let svc = make_service_with(&clock, &turnstile, &email, Some(SITE.to_owned())).unwrap();
         let key = derive_client_key_base64url("Guard_1", "super secret pass").unwrap();
 
         let reg_missing = post_register(&svc, "Guard_1", &key, Some("guard@example.com"), None);
@@ -1647,10 +1911,19 @@ mod tests {
                 Some("valid-token")
             )
             .status,
-            201
+            202
         );
 
         assert_eq!(post_login(&svc, "Guard_1", &key, None).status, 403);
+        // The right key of the still unverified account passes Turnstile and is refused for its e-mail.
+        assert_eq!(
+            post_login(&svc, "Guard_1", &key, Some("valid-token")).status,
+            403
+        );
+        let guard = block_on(svc.store().find_account_by_canonical("guard_1"))
+            .unwrap()
+            .unwrap();
+        block_on(svc.store().mark_email_verified(&guard.id, 0)).unwrap();
         assert_eq!(
             post_login(&svc, "Guard_1", &key, Some("valid-token")).status,
             200
@@ -1713,10 +1986,24 @@ mod tests {
         let key1 = derive_client_key_base64url("NoMail_1", "super secret pass").unwrap();
         let key2 = derive_client_key_base64url("HasMail_1", "super secret pass").unwrap();
 
-        let _ = post_register(&svc, "NoMail_1", &key1, None, None);
+        // `NoMail_1` has no address: an earlier account (before T-531) whose e-mail was cleared.
+        let no_mail = register_verified(
+            &svc,
+            &RegisterRequest {
+                username: "NoMail_1".to_owned(),
+                key: key1,
+                remember: false,
+                fields: BTreeMap::new(),
+                email: None,
+                turnstile: None,
+            },
+        );
+        let no_mail_cookie = cookie_pair(&no_mail).unwrap();
+        assert_eq!(put_email(&svc, Some(no_mail_cookie), None).status, 204);
         let reg_mail = post_register(&svc, "HasMail_1", &key2, Some("Player@Example.COM"), None);
-        assert_eq!(reg_mail.status, 201);
+        assert_eq!(reg_mail.status, 202);
         assert!(!String::from_utf8_lossy(&reg_mail.body).contains("example.com"));
+        email.sent.borrow_mut().clear();
 
         for user in ["Ghost_99", "NoMail_1"] {
             let resp = post_forgot(&svc, user, "en", None);
@@ -1754,7 +2041,13 @@ mod tests {
     fn put_email_and_shared_address_rules() {
         let clock = FakeClock::new(1_700_000_000);
         let email = CaptureEmailAdapter::new();
-        let svc = make_service_with(&clock, DisabledTurnstileVerifier, &email, None).unwrap();
+        let svc = make_service_with(
+            &clock,
+            DisabledTurnstileVerifier,
+            &email,
+            Some(SITE.to_owned()),
+        )
+        .unwrap();
         let key1 = derive_client_key_base64url("Mail_1", "old secret pass").unwrap();
         let key2 = derive_client_key_base64url("Mail_2", "other secret pass").unwrap();
 
@@ -1762,8 +2055,17 @@ mod tests {
             post_register(&svc, "Mail_1", &key1, Some("not-an-email"), None).status,
             400
         );
-        let reg1 = post_register(&svc, "Mail_1", &key1, None, None);
-        assert_eq!(reg1.status, 201);
+        let reg1 = register_verified(
+            &svc,
+            &RegisterRequest {
+                username: "Mail_1".to_owned(),
+                key: key1,
+                remember: false,
+                fields: BTreeMap::new(),
+                email: None,
+                turnstile: None,
+            },
+        );
         let cookie = cookie_pair(&reg1).unwrap();
 
         assert_eq!(
@@ -1782,11 +2084,12 @@ mod tests {
         // Second account may share the same e-mail address.
         assert_eq!(
             post_register(&svc, "Mail_2", &key2, Some("shared@example.com"), None).status,
-            201
+            202
         );
 
         // Clearing e-mail with null -> 204, subsequent forgot sends no e-mail.
         assert_eq!(put_email(&svc, Some(cookie), None).status, 204);
+        email.sent.borrow_mut().clear();
         assert_eq!(post_forgot(&svc, "Mail_1", "en", None).status, 202);
         assert!(email.sent.borrow().is_empty());
     }
@@ -1798,15 +2101,32 @@ mod tests {
     fn password_reset_check_single_use_sessions_and_expiry() {
         let clock = FakeClock::new(1_700_000_000);
         let email = CaptureEmailAdapter::new();
-        let svc = make_service_with(&clock, DisabledTurnstileVerifier, &email, None).unwrap();
+        let svc = make_service_with(
+            &clock,
+            DisabledTurnstileVerifier,
+            &email,
+            Some("https://botzin.example".to_owned()),
+        )
+        .unwrap();
         let old_key = derive_client_key_base64url("Reset_1", "old secret pass").unwrap();
         let new_key = derive_client_key_base64url("Reset_1", "new secret pass").unwrap();
 
-        let reg = post_register(&svc, "Reset_1", &old_key, Some("reset@example.com"), None);
+        let reg = register_verified(
+            &svc,
+            &RegisterRequest {
+                username: "Reset_1".to_owned(),
+                key: old_key.clone(),
+                remember: false,
+                fields: BTreeMap::new(),
+                email: Some("reset@example.com".to_owned()),
+                turnstile: None,
+            },
+        );
         let session_a = cookie_pair(&reg).unwrap();
         let session_b = cookie_pair(&post_login(&svc, "Reset_1", &old_key, None)).unwrap();
 
-        // Forgot falls back to request_origin when ACCOUNT_SITE_URL is unset.
+        email.sent.borrow_mut().clear();
+        // The link's site is `ACCOUNT_SITE_URL`.
         assert_eq!(post_forgot(&svc, "Reset_1", "en", None).status, 202);
         let msg = email.sent.borrow()[0].clone();
         assert!(msg.text.contains("https://botzin.example/en/#reset="));

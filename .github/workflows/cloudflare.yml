@@ -127,8 +127,36 @@ jobs:
             mkdir "$RUNNER_TEMP/previous"
             tar --zstd -xf "$RUNNER_TEMP/site.tar.zst" -C "$RUNNER_TEMP/previous"
           fi
+      # spec: docs/specs/release/versions.md#static-release-staging
+      # Retention (owner, 2026-12-01): the new client plus the older clients a room or match exists on right now. Fail
+      # safe: when the production directory cannot answer with the expected JSON, nothing is removed.
+      - name: Ask the production directory which clients are live
+        id: live
+        if: steps.archives.outputs.reuse != 'true'
+        env:
+          SITE_URL: ${{ vars.BOTZIN_SITE_URL }}
+        run: |
+          keep_all() {
+            echo "Client retention: $1; every published client is kept." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::Client retention skipped: $1"
+            echo "known=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          [[ "$SITE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/?$ ]] || keep_all "BOTZIN_SITE_URL is unset or not an https origin"
+          answer=$(curl --silent --show-error --fail --max-time 20 --retry 2 --retry-delay 3 \
+            -H 'accept: application/json' "${SITE_URL%/}/classic-directory/live-releases") || keep_all "the directory did not answer"
+          # The expected shape: an object whose "clients" is an array of dated client ids (nothing else is trusted).
+          jq -e '(.clients | type) == "array"' <<< "$answer" > /dev/null \
+            || keep_all "the directory answer is not the expected JSON"
+          # A room's client id is whatever its browser sent: only real dated ids (stage-release's DATED) are passed on.
+          dated='^[1-9][0-9]{3}-([1-9]|1[0-2])-([1-9]|[12][0-9]|3[01])-([0-9]|1[0-9]|2[0-3])\.([0-9]|[1-5][0-9])\.([0-9]|[1-5][0-9])$'
+          echo "known=true" >> "$GITHUB_OUTPUT"
+          echo "clients=$(jq -r --arg dated "$dated" '[.clients[] | select(type == "string" and test($dated))] | unique | join(",")' <<< "$answer")" >> "$GITHUB_OUTPUT"
       - name: Build the stamped release and retain immutable versions
         if: steps.archives.outputs.reuse != 'true'
+        env:
+          LIVE_KNOWN: ${{ steps.live.outputs.known }}
+          LIVE_CLIENTS: ${{ steps.live.outputs.clients }}
         run: |
           cargo metadata --locked --no-deps --format-version 1 > /dev/null
           mkdir -p work
@@ -140,7 +168,26 @@ jobs:
           pnpm exec turbo run build --filter=@botzin/game^... --filter=@botzin/sim
           previous=()
           if [[ -d "$RUNNER_TEMP/previous" ]]; then previous=(--previous "$RUNNER_TEMP/previous"); fi
-          pnpm --filter @botzin/game run stage:release "$BOTZIN_VERSION" "${previous[@]}"
+          # Only with a trusted answer and a previous site: older clients without a live room are dropped; the new
+          # client is built here, never carried, so its own id is not retained from `--previous`.
+          retain=()
+          if [[ "$LIVE_KNOWN" == true && -d "$RUNNER_TEMP/previous" ]]; then
+            retain=(--retain-clients "$LIVE_CLIENTS")
+            published=$(jq -r '.clients[]' "$RUNNER_TEMP/previous/client/releases.json")
+            # stage-release always carries the previous stable client: rooms open on it while this build runs.
+            stable=$(jq -r '.client // empty' "$RUNNER_TEMP/previous/client/channels/stable.json")
+            kept=(); removed=()
+            while IFS= read -r id; do
+              [[ -z "$id" ]] && continue
+              if [[ ",$LIVE_CLIENTS," == *",$id,"* || "$id" == "$stable" ]]; then kept+=("$id"); else removed+=("$id"); fi
+            done <<< "$published"
+            {
+              echo "Client retention (rooms exist on: ${LIVE_CLIENTS:-none})"
+              echo "- Retained: $BOTZIN_VERSION (new) ${kept[*]}"
+              echo "- Removed: ${removed[*]:-none}"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          pnpm --filter @botzin/game run stage:release "$BOTZIN_VERSION" "${previous[@]}" "${retain[@]}"
           pnpm --filter @botzin/pwa-stage start --root work/cloudflare-site
       - name: Verify stable pins and the sealed offline download
         run: |

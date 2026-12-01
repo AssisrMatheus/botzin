@@ -1,7 +1,7 @@
 # Bot feet on the ground
 
 Bots stand with their feet on the floor on slopes and at distance: first a presentation-only drop of the drawn body,
-then a two-bone foot solve on every bot, with a lever and a player setting (owner request, 2026-12-01; parent T-531).
+then a two-bone foot solve on every bot, with a lever and a player setting (owner request, 2026-12-01; parent T-538).
 
 ## What landed
 

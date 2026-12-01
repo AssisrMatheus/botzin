@@ -111,6 +111,21 @@ export const decideBoot = (input: {
     : { kind: 'rejoin', room: record.room };
 };
 
+/**
+ * Reads the published client versions through `fetchReleases`: undefined when the list cannot be read (the fetch
+ * failed or the file is malformed).
+ */
+// spec: docs/specs/release/versions.md#opening-the-game-during-a-match
+export const readPublishedClients = async (
+  fetchReleases: () => Promise<unknown>
+): Promise<readonly string[] | undefined> => {
+  const releases = parseClientReleases(
+    await fetchReleases().catch(() => undefined)
+  );
+
+  return releases instanceof ReleaseFileError ? undefined : releases.clients;
+};
+
 /** The page's I/O the boot check uses: storage, the published-client list, the URL and a reload. */
 export type BootIo = {
   readonly clientBase: string;
@@ -142,12 +157,7 @@ export const bootVersions = async (
   let published: readonly string[] | undefined;
 
   if (record !== undefined && record.versions.client !== page.client) {
-    const releases = parseClientReleases(
-      await io.fetchReleases().catch(() => undefined)
-    );
-
-    published =
-      releases instanceof ReleaseFileError ? undefined : releases.clients;
+    published = await readPublishedClients(io.fetchReleases);
   }
 
   const decision = decideBoot({

@@ -5,8 +5,13 @@ import type { PageParams } from './_page-params.ts';
 
 import { m } from '../../__generated__/paraglide/messages.js';
 import { guestChosen } from '../account/account-session.ts';
+import { hasLinkFragment, linkToken } from '../account/link-token.ts';
 import { startAccount } from '../account/start-account.ts';
-import { lookupLaunch, savedRoom } from '../classic-network/client.ts';
+import {
+  forgetSavedRoom,
+  lookupLaunch,
+  savedRoom
+} from '../classic-network/client.ts';
 import {
   acquirePlayerProfile,
   hasRoundSeat
@@ -18,6 +23,7 @@ import {
   DEFAULT_SIM
 } from '../engine/versions/build-versions.ts';
 import { isVersion } from '../engine/versions/dated-version.ts';
+import { resolveRoomPin } from '../engine/versions/room-pin.ts';
 import { MenuContainer } from '../shell/classic-menu/MenuContainer.tsx';
 import { loadMenu, type MenuData } from '../shell/classic-menu/model.ts';
 import { Game } from '../shell/Game.tsx';
@@ -48,17 +54,18 @@ export function GameIsland() {
   const [entry, setEntry] = createSignal<{
     params: PageParams;
     resetToken: string | undefined;
+    verifyToken: string | undefined;
     watch: null | WatchLink;
   }>();
   const [error, setError] = createSignal('');
   onSettled(() => {
     const removeLeaveGuard = installLeaveGuard();
-    // spec: docs/specs/networking/accounts.md#password-reset
-    // A reset link carries its token in the fragment; it is read once here and dropped from the address bar.
-    const resetToken =
-      new URLSearchParams(window.location.hash.slice(1)).get('reset') ??
-      undefined;
-    if (resetToken)
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    // A reset or verification link carries its token in the fragment; it is read once here (only a well-formed token
+    // counts) and dropped from the address bar, so it stays out of the history and any Referer.
+    const resetToken = linkToken(window.location.hash, 'reset');
+    const verifyToken = linkToken(window.location.hash, 'verify');
+    if (hasLinkFragment(window.location.hash))
       window.history.replaceState(
         window.history.state,
         '',
@@ -77,7 +84,12 @@ export function GameIsland() {
               sim: link.sim ?? DEFAULT_SIM
             })
           ));
-        setEntry({ params, resetToken, watch: watching ? link : null });
+        setEntry({
+          params,
+          resetToken,
+          verifyToken,
+          watch: watching ? link : null
+        });
       })
       .catch((reason: unknown) => setError(String(reason)));
     return removeLeaveGuard;
@@ -88,6 +100,7 @@ export function GameIsland() {
         <MatchEntry
           params={value().params}
           resetToken={value().resetToken}
+          verifyToken={value().verifyToken}
           watch={value().watch}
         />
       )}
@@ -100,6 +113,8 @@ function MatchEntry(props: {
   readonly params: PageParams;
   /** A password-reset link's token: the menu opens on the login screen in reset mode. */
   readonly resetToken: string | undefined;
+  /** An e-mail verification link's token: the menu opens on the login screen and verifies it. */
+  readonly verifyToken: string | undefined;
   readonly watch: null | WatchLink;
 }) {
   const [watch, setWatch] = createSignal<WatchLink>();
@@ -112,6 +127,7 @@ function MatchEntry(props: {
     notice?: string;
     resetToken?: string;
     startOnLogin: boolean;
+    verifyToken?: string;
   }>();
   const [duplicateSession, setDuplicateSession] = createSignal(false);
   const [error, setError] = createSignal('');
@@ -172,27 +188,53 @@ function MatchEntry(props: {
         account?.stop();
         account = await startAccount(profileId);
         if (!mounted()) return;
-        const admission = savedRoom();
+        let admission = savedRoom();
+        let pinNotice: string | undefined;
         const pinned = admission?.client;
         const url = new URL(window.location.href);
         const path = url.pathname;
         if (
           typeof pinned === 'string' &&
           pinned !== 'dev' &&
-          isVersion(pinned) &&
-          (url.searchParams.has('version')
-            ? url.searchParams.get('version') !== pinned
-            : path.startsWith('/client/') && path.split('/')[2] !== pinned)
+          isVersion(pinned)
         ) {
-          if (url.searchParams.has('version'))
-            url.searchParams.set('version', pinned);
-          else
-            url.pathname = path.replace(
-              /^\/client\/[^/]+/u,
-              '/client/' + pinned
-            );
-          replaceLocation(url.href);
-          return;
+          // spec: docs/specs/release/versions.md#opening-the-game-during-a-match
+          // WHY: a landing opens the latest client (owner, 2026-12-01). The pin counts only while the room's match is
+          // in progress, and only for a published client: the edge has no page for another, and a missing page runs
+          // no code to clear the admission.
+          const hasVersion = url.searchParams.has('version');
+          const seat = admission;
+          const { fetchPublishedClients } = await import('../engine/engine.ts');
+          const pin = await resolveRoomPin(
+            {
+              current: hasVersion
+                ? (url.searchParams.get('version') ?? undefined)
+                : path.startsWith('/client/')
+                  ? path.split('/')[2]
+                  : undefined,
+              pinned
+            },
+            // The directory finds a room only under the room's own versions, which this page does not run, so the
+            // round the seat last learned stands for the match in progress, as it does in `_archived-landing.ts`.
+            () => Promise.resolve(Boolean(seat?.launch)),
+            fetchPublishedClients
+          );
+          if (!mounted()) return;
+          if (pin.kind === 'follow') {
+            if (hasVersion) url.searchParams.set('version', pinned);
+            else
+              url.pathname = path.replace(
+                /^\/client\/[^/]+/u,
+                '/client/' + pinned
+              );
+            replaceLocation(url.href);
+            return;
+          }
+          if (pin.kind === 'forget') {
+            forgetSavedRoom();
+            admission = null;
+            pinNotice = pin.reason;
+          } else if (pin.kind === 'unavailable') pinNotice = pin.reason;
         }
         loadDevicePreferences();
         loadPlayerGraphics();
@@ -223,13 +265,18 @@ function MatchEntry(props: {
         });
         if (check instanceof Error) throw check;
         const notice =
-          admission && check.kind === 'invite' ? undefined : bootNotice(check);
+          pinNotice ??
+          (admission && check.kind === 'invite'
+            ? undefined
+            : bootNotice(check));
         const data = await loadMenu(document.documentElement.lang);
         // spec: docs/specs/game/classic-menu.md#owner-exceptions
         // The login screen opens first for a guest who did not come through a room link or back from a match.
         const resetToken = untrack(() => props.resetToken);
+        const verifyToken = untrack(() => props.verifyToken);
         const startOnLogin =
           resetToken !== undefined ||
+          verifyToken !== undefined ||
           (account?.user() === undefined &&
             !admission &&
             navigation.invite === null &&
@@ -243,7 +290,8 @@ function MatchEntry(props: {
             navigation,
             notice,
             resetToken,
-            startOnLogin
+            startOnLogin,
+            verifyToken
           });
       } catch (failure: unknown) {
         if (!mounted()) return;
@@ -329,6 +377,7 @@ function MatchEntry(props: {
                   navigation={ready().navigation}
                   notice={ready().notice}
                   resetToken={ready().resetToken}
+                  verifyToken={ready().verifyToken}
                   startOnLogin={ready().startOnLogin}
                 />
               )}

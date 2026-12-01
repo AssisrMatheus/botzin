@@ -6,7 +6,11 @@
  */
 import { createSignal } from 'solid-js';
 
-import type { AccountApi, AccountResult } from './account-api.ts';
+import type {
+  AccountApi,
+  AccountFields,
+  AccountResult
+} from './account-api.ts';
 import type { AccountCore } from './account-core.ts';
 
 import { onPlayerKeyWrite } from '../classic-network/player-profile.ts';
@@ -34,6 +38,7 @@ export type AccountFailure =
   | 'turnstile'
   | 'unavailable'
   | 'unknown'
+  | 'unverified'
   | 'wrong';
 
 /** The outcome of a login or register attempt. */
@@ -43,6 +48,7 @@ export type AccountOutcome =
 
 /** Names an error answer of the service ([routes](docs/specs/networking/accounts.md#routes)). */
 const errorReason = (status: number, code: string): AccountFailure => {
+  if (code === 'email_unverified') return 'unverified';
   if (status === 409) return 'taken';
   if (status === 410) return 'expired';
   if (status === 503) return 'unavailable';
@@ -128,6 +134,21 @@ export const createAccountSession = (options: {
               ? errorReason(result.status, result.code)
               : 'unknown'
   });
+  /** What a successful login or verification does: the account's fields replace the local ones, then the page reloads. */
+  const signedIn = (
+    result: AccountResult<{ fields: AccountFields; user: string }>
+  ): AccountOutcome => {
+    if (result.kind !== 'ok') return failure(result);
+    applyAccountFields(
+      storage,
+      profileId,
+      result.value.fields,
+      core.syncedField
+    );
+    setLoggedInUser(storage, result.value.user);
+    options.reload();
+    return { kind: 'ok' };
+  };
   return {
     // spec: docs/specs/networking/accounts.md#password-reset
     /**
@@ -154,23 +175,21 @@ export const createAccountSession = (options: {
       username: string,
       password: string,
       remember: boolean,
+      locale: string,
       turnstile?: string
     ): Promise<AccountOutcome> => {
       if (!core.validUsername(username) || !core.validPassword(password))
         return { kind: 'failed', reason: 'invalid' };
       await nextPaint();
       const key = core.deriveKey(username, password);
-      const result = await api.login(username, key, remember, turnstile);
-      if (result.kind !== 'ok') return failure(result);
-      applyAccountFields(
-        storage,
-        profileId,
-        result.value.fields,
-        core.syncedField
+      const result = await api.login(
+        username,
+        key,
+        remember,
+        locale,
+        turnstile
       );
-      setLoggedInUser(storage, result.value.user);
-      options.reload();
-      return { kind: 'ok' };
+      return signedIn(result);
     },
     /**
      * Ends the session; the local copy stays as a guest profile. Without the service nothing changes, so the
@@ -188,18 +207,24 @@ export const createAccountSession = (options: {
     /** Asks the service for the standing again (after a match report); offline keeps the last known value. */
     refreshStanding: progress.refresh,
     /**
-     * Creates an account that starts from this guest's whole profile, and logs in.
+     * Creates an unverified account that starts from this guest's whole profile. The service mails a link; the
+     * player stays a guest (no session, no profile switch, no standing) until they open it.
      * @returns the outcome
      */
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
     register: async (
       username: string,
       password: string,
       remember: boolean,
-      extra: { readonly email?: string; readonly turnstile?: string } = {}
+      extra: {
+        readonly email: string;
+        readonly locale: string;
+        readonly turnstile?: string;
+      }
     ): Promise<AccountOutcome> => {
       if (!core.validUsername(username) || !core.validPassword(password))
         return { kind: 'failed', reason: 'invalid' };
-      if (extra.email !== undefined && !core.validEmail(extra.email))
+      if (!core.validEmail(extra.email))
         return { kind: 'failed', reason: 'invalid_email' };
       await nextPaint();
       const key = core.deriveKey(username, password);
@@ -210,11 +235,7 @@ export const createAccountSession = (options: {
         readProfileFields(storage, profileId, core.syncedField),
         extra
       );
-      if (result.kind !== 'ok') return failure(result);
-      setLoggedInUser(storage, result.value);
-      setUser(result.value);
-      void progress.refresh();
-      return { kind: 'ok' };
+      return result.kind === 'ok' ? { kind: 'ok' } : failure(result);
     },
     /**
      * Sets a new password from a reset link; the player then logs in with it.
@@ -255,7 +276,14 @@ export const createAccountSession = (options: {
     /** Whether an e-mail address passes the account rule. */
     validEmail: (email: string) => core.validEmail(email),
     /** Whether a username passes the account rule. */
-    validUsername: (username: string) => core.validUsername(username)
+    validUsername: (username: string) => core.validUsername(username),
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    /**
+     * Opens a verification link: on success does exactly what a login does.
+     * @returns the outcome; on success the page is already reloading; a refused link is `expired`
+     */
+    verify: async (token: string): Promise<AccountOutcome> =>
+      signedIn(await api.verify(token))
   };
 };
 

@@ -127,7 +127,7 @@ touch chunk (`shell/touch/menu-touch.ts`) only on a touch-only device.
 `LoginScreen` (`packages/ui/src/menu/LoginScreen.tsx`) is the original `loginGui.gui` as a pure 800 × 600 form over `bg_login.png`. Coordinates are measured from the Portuguese art (listed in the file's header comment). Display-coloured boxes hide the baked LOGIN, SENHA and LEMBRAR SENHA labels, and the localized labels use the dotted heading face. It has four modes:
 
 - Login: row 3 is the remember-me checkbox, and the display carries a FORGOT PASSWORD? link.
-- Register: row 3 is the confirm-password field, and an optional E-MAIL row sits at the foot of the big display.
+- Register: row 3 is the confirm-password field, and a required E-MAIL row sits at the foot of the big display. After registering, the screen returns to login with the "check your e-mail" notice ([accounts](../networking/accounts.md#e-mail-verification)).
 - Forgot: the username only.
 - Reset: the username from the link, read-only, then the new password twice.
 

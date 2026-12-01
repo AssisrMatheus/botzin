@@ -4,7 +4,7 @@
 // in the same commit and says why.
 
 /**
- * The keys of `window.botzin.match`, sorted. T-531 added `footGround`, `simGround`, `groundDrop` and `groundDropTimed`
+ * The keys of `window.botzin.match`, sorted. T-538 added `footGround`, `simGround`, `groundDrop` and `groundDropTimed`
  * (the foot-ground harness reads them); `mapGeometry` was in the seam before and is recorded here with them.
  */
 export const MATCH_SEAM_KEYS: readonly string[] = [

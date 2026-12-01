@@ -161,7 +161,11 @@ pub fn validate_email(raw: &str) -> Result<String, EmailError> {
     if raw.chars().count() > MAX_EMAIL_LEN {
         return Err(EmailError::TooLong);
     }
-    if raw.chars().any(char::is_whitespace) {
+    // No control character (CR and LF would split a message header), space, comma, angle bracket or quote.
+    if raw
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || matches!(c, ',' | '<' | '>' | '"'))
+    {
         return Err(EmailError::InvalidFormat);
     }
     let Some((local, domain)) = raw.split_once('@') else {
@@ -332,6 +336,29 @@ mod tests {
 
     /// Verifies e-mail length, `local@domain` structure, whitespace rejection, domain dot, and lowercase canonicalisation.
     // spec: docs/specs/networking/accounts.md#password-reset
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    #[test]
+    fn email_rejects_header_injection_and_list_characters() {
+        for bad in [
+            "a@b.co\r\nBcc: x@y.z",
+            "a@b.co\nx",
+            "a\u{0}@b.co",
+            "a\u{7f}@b.co",
+            "a b@c.de",
+            "a,b@c.de",
+            "<a>@c.de",
+            "a@c.de>",
+            "\"a\"@c.de",
+            "a@b@c.de",
+        ] {
+            assert_eq!(
+                validate_email(bad),
+                Err(EmailError::InvalidFormat),
+                "{bad:?}"
+            );
+        }
+    }
+
     #[test]
     fn email_validation_and_canonical_form() {
         assert_eq!(

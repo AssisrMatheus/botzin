@@ -209,6 +209,10 @@ export const particleLevers = defineLevers(
       cite: 'Modern player entry drop maximum extra ballistic lift in metres (T-483)',
       number: [0.84, 0, 2, 0.02]
     },
+    playerSpray: {
+      cite: "T-517 (owner, 2026-12-01: 'the water particles on modern when stepping and landing on water should be the same as classic's'): draws the T-483 Modern bot water contact (drop silhouettes, entry splash stream, footfall kicks) above Classic Particle quality; off by default, so bots in water show the original's particles at every level; read at match load",
+      flag: false
+    },
     playerSprayScale: {
       cite: 'Modern bot water contact silhouette scale relative to its authored particle quad (T-483)',
       number: [1, 0.25, 1.5, 0.05]

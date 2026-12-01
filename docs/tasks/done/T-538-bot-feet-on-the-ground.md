@@ -1,4 +1,4 @@
-# T-531: Bot feet on the ground (parent)
+# T-538: Bot feet on the ground (parent)
 
 - **Goal:** G1, G2
 - **Agent:** re-architect (orchestrator)
@@ -20,6 +20,9 @@ adds over the original (no IK), then with foot IK for what the original itself l
 - [ ] Comparison sheets (original beside port, one picture per map) exist before and after each fix
 
 ## Notes / evidence
+
+Filed as T-531; renumbered at the merge because `main` gained its own T-531 (e-mail verification) meanwhile. The
+branch's commit messages and the scratch folder `work/t-531/` keep the old number.
 
 Owner request (2026-12-01): "Fix instances where bot foot is not on the floor correctly and looks like they're floating
 in various maps, first, without IK ... make the camera level with the ground ... comparison sheets with all screenshots

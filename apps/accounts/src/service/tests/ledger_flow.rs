@@ -26,8 +26,17 @@ fn service(clock: &FakeClock) -> DefaultTestService<'_> {
 /// Registers `name`, returning its account id and session cookie.
 fn account(svc: &DefaultTestService<'_>, name: &str) -> (String, String) {
     let key = derive_client_key_base64url(name, "super secret pass").unwrap();
-    let resp = post_register(svc, name, &key, None, None);
-    assert_eq!(resp.status, 201);
+    let resp = register_verified(
+        svc,
+        &RegisterRequest {
+            username: name.to_owned(),
+            key: key.clone(),
+            remember: false,
+            fields: BTreeMap::new(),
+            email: None,
+            turnstile: None,
+        },
+    );
     let cookie = cookie_pair(&resp).unwrap();
     let row = block_on(svc.store().find_account_by_canonical(&name.to_lowercase()))
         .unwrap()

@@ -30,6 +30,7 @@ const failureText = (reason: AccountFailure) =>
     turnstile: m.account_turnstile,
     unavailable: m.account_reset_unavailable,
     unknown: m.account_unknown,
+    unverified: m.account_unverified,
     wrong: m.account_wrong
   })[reason]();
 
@@ -42,6 +43,7 @@ const failureText = (reason: AccountFailure) =>
  *   reset modes show their own copy there instead (owner, 2026-11-28)
  * @param props.onGuest leaves the screen as a guest
  * @param props.resetToken the token of a reset link the page was opened with
+ * @param props.verifyToken the token of an e-mail verification link the page was opened with
  * @returns the screen
  */
 export function LoginContainer(props: {
@@ -51,6 +53,7 @@ export function LoginContainer(props: {
   readonly news?: JSX.Element;
   readonly onGuest: () => void;
   readonly resetToken?: string;
+  readonly verifyToken?: string;
 }) {
   const [mode, setMode] = createSignal<LoginMode>(
     untrack(() => props.resetToken) ? 'reset' : 'login'
@@ -81,6 +84,21 @@ export function LoginContainer(props: {
           setNotice(failureText(found));
         } else setValues((current) => ({ ...current, ...found }));
       });
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    // A verification link logs in on success (the page reloads); a refused one leaves the login screen with its message.
+    const verifyToken = props.verifyToken;
+    if (verifyToken) {
+      setBusy(true);
+      void account.verify(verifyToken).then((outcome) => {
+        if (outcome.kind === 'ok') return;
+        setBusy(false);
+        setNotice(
+          outcome.reason === 'expired'
+            ? m.account_verify_expired()
+            : failureText(outcome.reason)
+        );
+      });
+    }
   });
   onCleanup(() => turnstile?.dispose());
   /** Mounts the bot check into the screen's captcha slot once it exists. */
@@ -102,7 +120,7 @@ export function LoginContainer(props: {
         return (
           account.valid(name, password) &&
           confirm === password &&
-          (email.trim() === '' || account.validEmail(email.trim()))
+          account.validEmail(email.trim())
         );
       case 'reset':
         return account.valid(name, password) && confirm === password;
@@ -184,10 +202,14 @@ export function LoginContainer(props: {
         void attempt(
           (account, token) =>
             account.register(username.trim(), password, keep, {
-              email: email.trim() === '' ? undefined : email.trim(),
+              email: email.trim(),
+              locale: getLocale(),
               turnstile: token
             }),
-          props.onGuest
+          () => {
+            switchMode('login');
+            setNotice(m.account_verify_sent());
+          }
         );
       }}
       onForgot={() => {
@@ -198,7 +220,7 @@ export function LoginContainer(props: {
         const { password, username } = values();
         const keep = remember();
         void attempt((account, token) =>
-          account.login(username.trim(), password, keep, token)
+          account.login(username.trim(), password, keep, getLocale(), token)
         );
       }}
       onRegister={() => {

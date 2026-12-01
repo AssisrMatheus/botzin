@@ -61,6 +61,7 @@ test('Enter submits login, or create in register mode, only when valid', async (
       mode="register"
       onLogin={onLogin}
       onCreate={onCreate}
+      values={{ ...sample.values, email: 'joana@example.com' }}
     />
   ));
   await user.click(second.getByLabelText('Username'));
@@ -144,14 +145,28 @@ test('forgot mode keeps only the username and sends; reset mode locks the userna
   await checkAccessibility(reset.container);
 });
 
-test('register mode adds the optional e-mail row; login mode offers the forgot link', async () => {
+// spec: docs/specs/networking/accounts.md#e-mail-verification
+test('register mode adds the required e-mail row, and does not submit while invalid; login mode offers the forgot link', async () => {
   const onForgot = mock(() => undefined);
   const user = setupUser();
   const register = render(() => <LoginScreen {...sample} mode="register" />);
   const email = register.getByLabelText<HTMLInputElement>('E-mail');
   expect(email.type).toBe('email');
   expect(email.autocomplete).toBe('email');
+  expect(email.required).toBe(true);
   register.unmount();
+  const onCreate = mock(() => undefined);
+  const blank = render(() => (
+    <LoginScreen
+      {...sample}
+      mode="register"
+      onCreate={onCreate}
+      valid={false}
+    />
+  ));
+  await user.type(blank.getByLabelText('Username'), '{Enter}');
+  expect(onCreate).not.toHaveBeenCalled();
+  blank.unmount();
   const login = render(() => <LoginScreen {...sample} onForgot={onForgot} />);
   await user.click(login.getByRole('button', { name: 'Forgot password?' }));
   expect(onForgot).toHaveBeenCalledTimes(1);

@@ -69,6 +69,17 @@ describe('@botzin/account WASM bridge', () => {
       ok: false,
       reason: 'invalid-format'
     });
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    for (const bad of [
+      'a@b.co\r\nBcc: x@y.z',
+      'a@b.co\n',
+      'a\u0000@b.co',
+      'a,b@c.de',
+      '<a@c.de>',
+      '"a"@c.de',
+      'a@b@c.de'
+    ])
+      expect(loaded.validateEmail(bad).ok).toBe(false);
     expect(loaded.validateEmail(`${'a'.repeat(250)}@b.co`)).toEqual({
       ok: false,
       reason: 'too-long'

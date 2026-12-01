@@ -483,7 +483,7 @@ const capturePose = async (
     pose?: Record<string, unknown> & { position: number[] };
   };
 
-  // T-531 (orchestrator, 2026-12-01; owner asked for grounded feet): rows 3 and 4 compare the port's pose with the
+  // T-538 (orchestrator, 2026-12-01; owner asked for grounded feet): rows 3 and 4 compare the port's pose with the
   // original's capture, and the original draws a bot at its box-bottom position with no offset
   // (`docs/research/bot-animation.md`, "Where the body is drawn"). The ground drop and the foot IK depart from that on
   // purpose, so these captures run with `groundDrop.mode` off and keep judging the faithful pose.

@@ -28,7 +28,7 @@ T-500 adds original music, button sounds and volume previews to the Classic menu
 
 T-499 delivered Classic matches for up to ten players. Eight browsers passed room and match takeover, offline recovery and departure while reloading. [Classic teams](handoff/2026-11-24-classic-teams.md).
 
-T-531 put bots' feet on the ground: a presentation-only ground drop, foot IK on every bot and a Foot IK setting, validated on 27 spots of five maps. [Bot feet handoff](handoff/2026-12-01-bot-feet-on-the-ground.md).
+T-538 put bots' feet on the ground: a presentation-only ground drop, foot IK on every bot and a Foot IK setting, validated on 27 spots of five maps. [Bot feet handoff](handoff/2026-12-01-bot-feet-on-the-ground.md).
 
 T-498 delivered the offline PWA and public two-player rooms. WebRTC and encrypted-relay matches passed tab takeover, disconnection and refresh on the staging server. [Hosted play](handoff/2026-11-24-hosted-play.md).
 
@@ -407,3 +407,7 @@ push` copies a checked release into each app's git-ignored `public/assets/`; eac
   `MatchValidator` Durable Object re-simulating the signed replay, room deleted at the report, ranking and badges from
   committed points, the room gate enforced by the directory, CPU badges, free-plan stepped validation. First validator
   FAIL fixed; the second pass was stopped by the owner. Handoff: `handoff/2026-11-30-ranked-points.md`.
+- 2026-12-01: **T-531 e-mail verification** (owner request). A new account needs an e-mail address and cannot log in
+  until its link is opened; the link also logs in (`POST verify`, 24 hour single-use token, earlier accounts count
+  as verified). Mailed links take their site from `ACCOUNT_SITE_URL` only (loopback aside), closing a forged-`Host`
+  hole in the reset link. Handoff: `handoff/2026-12-01-email-verification.md`.

@@ -255,9 +255,22 @@ validation. A successful run prints the selected triple and `PASS stage-release 
 - **Root and headers.** `index.html` is the stable client's `/` page (its links are absolute), as `tooling/release
 serve` answers `/`. `_headers` gives every dated folder `public, max-age=31536000, immutable` and the channels,
   `releases.json` `no-cache` and the root entry `no-store`, with no two rules matching one path.
-- **Retention.** `--previous` copies the previous site’s dated asset, sim and client folders. Publishing the new client
-  enumerates the retained folders in `client/releases.json`. Existing client and sim IDs are refused before publishing
-  the new builds (INV-RELEASE-003). A first release can omit `--previous`.
+- **Retention** (owner, 2026-12-01). Each deploy publishes the latest client plus only the older clients on which a
+  room or match exists right now; every other older client folder is removed. `--previous` copies the previous
+  site's dated folders. Without `--retain-clients` all of them are carried (the default, and the CI fail-safe).
+  With `--retain-clients <dated,dated,...>` (the empty string means none) only the listed clients that exist in
+  `--previous` are carried, with the `assets/<v>` each pins in its `client.json`; names not present are ignored and a
+  malformed name fails the run (CI passes on only dated ids, since a room's client id is its browser's word). Every `sim/` folder is always carried, because the match validator and the sim
+  manifests reference them. The previous stable client is always carried too: the directory is asked before the build, and rooms keep opening on that client, in tabs that already run it, until the new one is live; a later deploy removes it once no room remains on it. The checks that read the previous
+  stable (its sim, its assets pin, the carried-forward client list and the assets comparison) read `--previous`, never
+  the staged copy, so a pruned stable client does not break them. Publishing the new client enumerates the staged
+  client folders in `client/releases.json`, so it lists exactly the retained clients plus the new one. Existing client
+  and sim IDs are refused before publishing the new builds (INV-RELEASE-003). A first release can omit `--previous`.
+  The pure choice of folders is `release-retention.ts`. CI asks the production directory for the live clients
+  ([Live releases](../networking/classic-directory.md#live-releases)) before staging; when the answer is missing or
+  malformed, it passes no `--retain-clients` and keeps everything, so uncertainty never deletes. The edge sends a
+  request naming a removed client to the latest client, and the page forgets saved rooms and match records that name
+  an unpublished client.
 - **Check.** `release check` runs on the staged root before the swap; `tooling/release serve --root
 work/cloudflare-site` serves it locally with the same paths and cache policy.
 
@@ -325,7 +338,14 @@ match requires (INV-RELEASE-002):
    If the list of published clients cannot be read, the record is kept and the page says the list could not be
    read: the client may still be published.
 
-The same reload happens when a room, invite or replay names a client other than the page's. Outside those flows, opening an older game page selects the stable channel automatically. Browser navigation from a dated locale bookmark enters the public locale URL with its original pin so the browser can first check its saved room and match.
+A landing always opens the latest published client (owner, 2026-12-01); offline, the installed release answers
+([offline.md](offline.md#serving)). A saved room admission therefore pins its client only while its match is in
+progress (`room-pin.ts`): the admission names the round its seat last learned. The page then follows the pin only
+when the published list confirms the client. If the client is no longer published, the page forgets the admission,
+boots on the current client and says why; if the list cannot be read, it keeps the admission, does not redirect and
+says so. A room in the lobby stays on the latest client, where the directory no longer finds it.
+
+The same reload happens when a room, invite or replay names a client other than the page's. Outside those flows, opening an older game page selects the stable channel automatically. Browser navigation from a dated locale bookmark enters the public locale URL with its original pin so the browser can first check for a round or match in progress.
 
 ## When versions do not fit
 
@@ -344,9 +364,10 @@ released room, and a released page never loads a `dev` sim.
 ## Open
 
 1. Channel names (`stable`, `beta`, …) and who moves them.
-2. Retirement. A version folder is never edited (INV-RELEASE-003); retiring removes a whole folder, and only when no
-   retained index, client, match or replay references it. Clients stay published while a match pinned to them can be
-   rejoined and while replays naming them can be opened or challenged (ADR 0032). Who decides retirement is open.
+2. Retirement: decided by the owner on 2026-12-01. A version folder is never edited (INV-RELEASE-003); retiring
+   removes a whole client folder at deploy time, and only a client on which no room or match currently exists (see
+   Retention). Sims stay. A replay recorded on a removed client no longer opens on that client, which the owner
+   accepted; it opens on the latest client or not at all.
 
 ## Covers
 
@@ -354,9 +375,11 @@ released room, and a released page never loads a `dev` sim.
 - `apps/game/src/engine/versions/` the client side: the dated version form, its parsing and comparison and the sim's client list (`dated-version.ts`), the release files
   (`release-files.ts`), the fit of a sim and a client (`compatibility.ts`), the ABI this build reads and writes
   (`abi.ts`), the versions compiled into the build (`build-versions.ts`), the active-match record (`active-match.ts`),
-  the boot decision (`boot.ts`), sim-file integrity (`integrity.ts`) and the check that staging runs on the
-  derived content (`release-content.ts`)
+  the boot decision (`boot.ts`), the saved room's client pin (`room-pin.ts`), sim-file integrity (`integrity.ts`) and the check that staging runs on the
+  derived content (`release-content.ts`) and the choice of which previous client folders a release keeps (`release-retention.ts`)
 - `apps/game/src/engine/engine.ts` the boot check before the first scene
+- `apps/game/src/pages/_GameIsland.tsx` the saved room's client pin check before the redirect
+- `apps/game/src/classic-network/client.ts` `forgetSavedRoom`
 - `apps/game/src/pages/client.json.ts` the build's `client.json`
 - `tooling/asset-pack/src/push.rs` the push of a released assets version into the apps' `public/assets/` (T-427)
 - `apps/game/astro.config.mjs` the build's base and variables, reading `--mode <m>` and `--mode=<m>`

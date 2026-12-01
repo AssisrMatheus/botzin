@@ -36,8 +36,9 @@ pub struct RegisterRequest {
     /// Guest profile fields uploaded at registration.
     #[serde(default)]
     pub fields: BTreeMap<String, String>,
-    /// Optional e-mail address stored lowercase for password reset only.
-    // spec: docs/specs/networking/accounts.md#password-reset
+    /// E-mail address the verification link goes to, stored lowercase. The service refuses a registration
+    /// without one (`invalid_email`); it stays optional here so that answer is not `invalid_json`.
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
     /// Optional Cloudflare Turnstile response token.
@@ -46,14 +47,12 @@ pub struct RegisterRequest {
     pub turnstile: Option<String>,
 }
 
-/// `POST /api/account/register` response body (`201 Created`).
-// spec: docs/specs/networking/accounts.md#routes
+/// `POST /api/account/register` response body (`202 Accepted`): the account waits for its e-mail link.
+// spec: docs/specs/networking/accounts.md#e-mail-verification
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegisterResponse {
     /// Player's display username.
     pub username: String,
-    /// Initial profile revision number.
-    pub revision: u64,
 }
 
 /// `POST /api/account/login` request body.

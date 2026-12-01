@@ -1,0 +1,13 @@
+BOTZIN!!!
+Verifique seu e-mail
+
+Olá, {{username}},
+
+Bem-vindo ao Botzin!!! Confirme seu endereço de e-mail para concluir a criação da conta. O link também faz o login.
+
+Verificar e-mail: {{link}}
+
+Este link expira em {{hours}} horas e só pode ser usado uma vez.
+Ignore este e-mail se você não criou uma conta Botzin!!!
+
+Botzin!!! — Mensagem automática de conta

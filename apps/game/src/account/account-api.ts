@@ -227,11 +227,23 @@ export const createAccountApi = (
         body.ok === true ? true : undefined
       ),
     /** Logs in and returns the account's whole profile. */
-    login: (name: string, key: string, remember: boolean, turnstile?: string) =>
+    login: (
+      name: string,
+      key: string,
+      remember: boolean,
+      locale: string,
+      turnstile?: string
+    ) =>
       call(
         'login',
         {
-          body: JSON.stringify({ key, remember, turnstile, username: name }),
+          body: JSON.stringify({
+            key,
+            locale,
+            remember,
+            turnstile,
+            username: name
+          }),
           method: 'POST'
         },
         (body) => {
@@ -266,13 +278,18 @@ export const createAccountApi = (
         { method: 'GET', timeoutMs },
         rankingPage
       ),
-    /** Creates an account that starts from `fields`, and logs in. */
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    /** Creates an unverified account that starts from `fields`; the service answers 202 and mails the link. */
     register: (
       name: string,
       key: string,
       remember: boolean,
       fields: AccountFields,
-      options: { readonly email?: string; readonly turnstile?: string } = {}
+      options: {
+        readonly email: string;
+        readonly locale: string;
+        readonly turnstile?: string;
+      }
     ) =>
       call(
         'register',
@@ -281,6 +298,7 @@ export const createAccountApi = (
             email: options.email,
             fields,
             key,
+            locale: options.locale,
             remember,
             turnstile: options.turnstile,
             username: name
@@ -309,6 +327,17 @@ export const createAccountApi = (
         'email',
         { body: JSON.stringify({ email }), method: 'PUT' },
         () => true
+      ),
+    // spec: docs/specs/networking/accounts.md#e-mail-verification
+    /** Marks the account a verification link names as verified and logs in, as `login` does. */
+    verify: (token: string) =>
+      call(
+        'verify',
+        { body: JSON.stringify({ token }), method: 'POST' },
+        (body) => {
+          const user = username(body);
+          return user === undefined ? undefined : { ...profile(body), user };
+        }
       )
   };
 };

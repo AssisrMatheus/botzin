@@ -1,5 +1,41 @@
 # @botzin/game
 
+## 2026.12.1-13.9.23
+
+### Patch Changes
+
+- df702cf: Bots stepping in or landing on water show the original's particles at every graphics level; the Modern drop
+  silhouettes are off by default.
+- Publish main commit `df702cf16d52bae30d05f25acd2073aa80c2eaba`.
+
+## 2026.12.1-12.58.5
+
+### Patch Changes
+
+- Publish main commit `cb53fc850825274245cba0a7b051456931116eb1`.
+
+## 2026.12.1-12.19.46
+
+### Minor Changes
+
+- 9cbd712: Creating an account now asks for an e-mail address. A link sent to that address confirms the account and logs you in;
+  until then the account cannot log in. Accounts created earlier are unaffected.
+
+### Patch Changes
+
+- Publish main commit `9cbd7127900acdc1cd561a1bfd924b4fbcec8271`.
+- Updated dependencies [9cbd712](https://github.com/AssisrMatheus/botzin/commit/9cbd7127900acdc1cd561a1bfd924b4fbcec8271)
+  - @botzin/account@2026.12.1-12.19.46
+  - @botzin/i18n@2026.12.1-12.19.46
+  - @botzin/ui@2026.12.1-12.19.46
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+
+## 2026.12.1-12.6.7
+
+### Patch Changes
+
+- Publish main commit `12e0f5aaae1cbf150461fb5316aa435e10e5aa4a`.
+
 ## 2026.12.1-0.21.2
 
 ### Patch Changes

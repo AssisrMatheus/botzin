@@ -539,6 +539,69 @@ describe('clearing global chat', () => {
   });
 });
 
+// spec: docs/specs/networking/classic-directory.md#live-releases
+describe('live releases', () => {
+  beforeEach(() => setSystemTime(new Date(T0)));
+  afterEach(() => setSystemTime());
+
+  /** A request of the live-releases route through the entry worker. */
+  const ask = (shard: ReturnType<typeof createShard>, method = 'GET') =>
+    worker.fetch(
+      new Request('https://botzin.test/classic-directory/live-releases', {
+        method
+      }),
+      {
+        DIRECTORY: {
+          /** Every id reaches the one test shard. */
+          get: () => ({
+            /** Forwards to the shard's directory object. */
+            fetch: (request: Request) => shard.directory.fetch(request)
+          }),
+          /** Uses the name itself as the object id. */
+          idFromName: (name: string) => name
+        },
+        RELAY: {} as never,
+        SIGNALING: {} as never
+      }
+    );
+  const older = {
+    assets: '2026-11-01-1.0.0',
+    client: '2026-11-01-1.0.0',
+    sim: '2026-11-01-1.0.0'
+  };
+
+  test('lists the distinct versions of existing rooms and drops expired ones', async () => {
+    const shard = createShard();
+    await create(shard, player('a', 'One'), roomId('1'), 'Room one');
+    await create(shard, player('c', 'Three'), roomId('3'), 'Room three');
+    await shard.call({
+      ...player('b', 'Two'),
+      id: roomId('2'),
+      name: 'Room two',
+      op: 'create',
+      settings: SETTINGS,
+      verifier: '',
+      versions: older
+    });
+    const answer = await ask(shard);
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get('cache-control')).toBe('no-store');
+    expect(await answer.json()).toEqual({
+      clients: [older.client, VERSIONS.client],
+      releases: [older, VERSIONS]
+    });
+    setSystemTime(new Date(T0 + 90_000));
+    expect(await (await ask(shard)).json()).toEqual({
+      clients: [],
+      releases: []
+    });
+  });
+
+  test('only GET answers', async () => {
+    expect((await ask(createShard(), 'POST')).status).toBe(404);
+  });
+});
+
 // spec: docs/specs/networking/classic-directory.md#account-identity-and-the-level-gate
 describe('account identity from a seat ticket', () => {
   const SECRET = 'worker-test-secret';

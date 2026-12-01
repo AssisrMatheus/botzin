@@ -1,7 +1,12 @@
 import { decode, encode } from '@botzin/codec/msgpack';
 import { expect, test } from 'bun:test';
 
-import { type Channels, directoryRequest, type Rooms } from './directory.ts';
+import {
+  type Channels,
+  directoryRequest,
+  liveReleases,
+  type Rooms
+} from './directory.ts';
 
 test('public discovery hides credentials and scopes rooms to compatible releases', async () => {
   const rooms: Rooms = [];
@@ -1121,4 +1126,28 @@ test('INV-NET-008 the room service refuses any attribute allocation outside 50..
     players: { attributes: unknown }[];
   };
   expect(legacy.players[0]?.attributes).toEqual(good);
+});
+
+// spec: docs/specs/networking/classic-directory.md#live-releases
+test('live releases list each live room version once and skip dead or malformed rooms', () => {
+  /** A room whose only attached player was last seen at `seen`. */
+  const room = (versions: string, seen: number) =>
+    ({ players: [{ seen }], versions }) as unknown as Rooms[number];
+  const a = JSON.stringify(['c2', 'a1', 's1']);
+  const b = JSON.stringify(['c1', 'a1', 's1']);
+  const rooms: Rooms = [
+    room(a, 1_000_000),
+    room(a, 1_000_000),
+    room(b, 1_000_000),
+    room(JSON.stringify(['c0', 'a0', 's0']), 0),
+    room('not json', 1_000_000),
+    room(JSON.stringify(['c9']), 1_000_000)
+  ];
+  expect(liveReleases(rooms, 1_000_001)).toEqual({
+    clients: ['c1', 'c2'],
+    releases: [
+      { assets: 'a1', client: 'c1', sim: 's1' },
+      { assets: 'a1', client: 'c2', sim: 's1' }
+    ]
+  });
 });

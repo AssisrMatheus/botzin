@@ -3,6 +3,7 @@ import type { Guest } from '@botzin/classic-directory/contacts';
 import {
   type Channels,
   directoryRequest,
+  liveReleases,
   type Room,
   roomExpiresAt
 } from '@botzin/classic-directory/directory';
@@ -197,6 +198,20 @@ export class ClassicDirectory {
         await tx.delete('chat/4');
         return new Response(null, { status: 204 });
       });
+    // spec: docs/specs/networking/classic-directory.md#live-releases
+    if (
+      request.method === 'GET' &&
+      new URL(request.url).pathname === LIVE_RELEASES_PATH
+    )
+      return this.state.storage.transaction(async (tx) =>
+        Response.json(
+          liveReleases(
+            [...(await tx.list<Room>({ prefix: 'room/' })).values()],
+            Date.now()
+          ),
+          { headers: { 'cache-control': 'no-store' } }
+        )
+      );
     return directoryRequest(
       request,
       (change, scope) =>
@@ -337,6 +352,10 @@ export class ClassicSignaling {
   }
 }
 
+// spec: docs/specs/networking/classic-directory.md#live-releases
+/** The public read-only route that lists the release versions of the rooms that exist now (`GET`). */
+const LIVE_RELEASES_PATH = '/classic-directory/live-releases';
+
 // spec: docs/specs/networking/classic-directory.md#global-lobby-chat
 /** The owner-only route that clears the retained global chat (`DELETE`, `Authorization: Bearer <admin token>`). */
 const GLOBAL_CHAT_PATH = '/classic-directory/global-chat';
@@ -383,6 +402,11 @@ export default {
     if (pathname === GLOBAL_CHAT_PATH) {
       return request.method === 'DELETE' &&
         isAdmin(request, env.DIRECTORY_ADMIN_TOKEN)
+        ? env.DIRECTORY.get(env.DIRECTORY.idFromName('classic')).fetch(request)
+        : new Response('Not found', { status: 404 });
+    }
+    if (pathname === LIVE_RELEASES_PATH) {
+      return request.method === 'GET'
         ? env.DIRECTORY.get(env.DIRECTORY.idFromName('classic')).fetch(request)
         : new Response('Not found', { status: 404 });
     }

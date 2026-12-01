@@ -160,6 +160,8 @@ export function MenuContainer(props: {
   readonly resetToken?: string;
   /** Opens the login screen first (a guest without a room link who has not chosen guest play in this tab). */
   readonly startOnLogin?: boolean;
+  /** An e-mail verification link's token (the login screen verifies it and logs in). */
+  readonly verifyToken?: string;
 }) {
   const { data, navigation } = untrack(() => ({
     data: props.data,
@@ -1405,6 +1407,7 @@ export function MenuContainer(props: {
                   }
                   onGuest={continueAsGuest}
                   resetToken={untrack(() => props.resetToken)}
+                  verifyToken={untrack(() => props.verifyToken)}
                 />
               </Show>
               <Show when={!match() && state().screen === MenuScreen.GameLobby}>

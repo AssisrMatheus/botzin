@@ -1,5 +1,11 @@
 # @botzin/account
 
+## 2026.12.1-12.19.46
+
+### Patch Changes
+
+- Publish main commit `9cbd7127900acdc1cd561a1bfd924b4fbcec8271`.
+
 ## 2026.11.28-22.17.28
 
 ### Patch Changes
