@@ -3,7 +3,7 @@
 > **Status:** Partial
 
 World and shape textures (terrain, interiors, DTS skins, sky). A web survey from 2026-11-08. The side-by-side test on
-eight of Botzin's textures is in [`chainner-trial.md`](chainner-trial.md) (2026-12-01); where it disagrees with this
+eight of Botzin's textures is in [`upscaling.md`](upscaling.md) (2026-12-01); where it disagrees with this
 survey, the trial wins and this page says so. The rules in [`index.md`](index.md) apply.
 
 The original ships 820 PNG and 51 JPG files, textures and UI together, plus 3 `.ifl` animated textures
@@ -15,7 +15,7 @@ quantisation and dithering instead.
 
 The survey's pick. In the trial it kept colour and grain best but stayed noisy and bent small shapes on flat painted
 art; `4xTextureDAT2_otf`, alone or blended 50/50 with it, did better per texture kind
-([`chainner-trial.md`](chainner-trial.md#result)).
+([`upscaling.md`](upscaling.md#result)).
 
 | Why                | Evidence                                                                                            |
 | ------------------ | --------------------------------------------------------------------------------------------------- |
@@ -47,9 +47,9 @@ match.
 2. Group textures by kind (organic, hard-edged, pixel-like) and pick a model per group; HUD and GUI art follow
    [`ui-hud.md`](ui-hud.md).
 3. Tiling textures (terrain, walls): use wrap padding, or seams appear; chaiNNer's upscale node has it built in. UV
-   atlases must not wrap ([`chainner-trial.md`](chainner-trial.md#tiling-and-padding), measured).
+   atlases must not wrap ([`upscaling.md`](upscaling.md#tiling-and-padding), measured).
 4. Alpha: the trial found that upscaling the alpha channel separately adds halos on a noise cut-out; the case is
-   open ([`chainner-trial.md`](chainner-trial.md#alpha)).
+   open ([`upscaling.md`](upscaling.md#alpha)).
 5. `.ifl` frames: same model and settings for every frame, or the animation flickers.
 6. Generate mipmaps from the upscaled image, then compare against the original at 95% agreement
    ([`../architecture/validation.md`](../architecture/validation.md)).
