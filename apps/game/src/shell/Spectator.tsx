@@ -1,5 +1,6 @@
+import { GameRoot } from '@botzin/ui/root';
 // spec: docs/specs/networking/classic-directory.md#live-spectators
-import { createSignal, onSettled, Show } from 'solid-js';
+import { createSignal, onSettled, Show, untrack } from 'solid-js';
 
 import type {
   Observer,
@@ -7,16 +8,22 @@ import type {
 } from '../classic-network/match-peer.ts';
 import type { PageParams } from '../pages/_page-params.ts';
 import type { WatchLink } from '../pages/_spectator-link.ts';
+import type { ScoreRow } from './classic-menu/round-history.ts';
+import type { GameBus } from './game-bus.ts';
 
 import { m } from '../../__generated__/paraglide/messages.js';
 import { spectatorNickname } from '../classic-network/player-profile.ts';
 import { roundVerifier } from '../classic-network/round-proof.ts';
 import { gameLink } from '../pages/_release-query.ts';
 import { spectatorSetup } from '../pages/_spectator-setup.ts';
+import { MatchResults } from './classic-menu/MatchResults.tsx';
 import { Game } from './Game.tsx';
 import { chatMessage } from './hud/chat-rules.ts';
 import { chat } from './hud/chat-store.ts';
 import { replaceLocation } from './leave-guard.ts';
+
+/** How long the spectator's End game card stays before the page returns home, as a player's does (MenuContainer). */
+const RETURN_MS = 10_000;
 
 /** Joins the live peer group without acquiring the player's lease or allocating a seat. */
 export const Spectator = (props: { readonly link: WatchLink }) => {
@@ -25,6 +32,49 @@ export const Spectator = (props: { readonly link: WatchLink }) => {
   let apply: ObserverReceiver | undefined;
   let request: (() => void) | undefined;
   let launched = false;
+  let bus: GameBus | undefined;
+  let kick: ReturnType<typeof setTimeout> | undefined;
+  const [results, setResults] = createSignal<readonly ScoreRow[]>();
+  /** The live scoreboard of the local simulation. */
+  const scoreboard = (): readonly ScoreRow[] =>
+    (bus?.getState().match?.clients ?? []).map(
+      ({ id, kills, name, score, team }) => ({ id, kills, name, score, team })
+    );
+  /** Leaves for the landing without the leave prompt, as a player leaving the End game card does. */
+  const goHome = () => {
+    clearTimeout(kick);
+    replaceLocation(gameLink(window.location.href).href);
+  };
+  /** Shows End game once, in any event order: the verdict, or the last player leaving, whichever comes first. */
+  const showResults = () => {
+    if (results() === undefined) {
+      if (document.pointerLockElement) document.exitPointerLock();
+      kick = setTimeout(goHome, RETURN_MS);
+    }
+    setResults(scoreboard());
+  };
+  /** A player came back before the round ended: the match is live again. */
+  const resumeLive = () => {
+    if (results() === undefined || bus?.getState().match?.phase === 'over')
+      return;
+    clearTimeout(kick);
+    setResults(undefined);
+  };
+  /** The match's HUD bus: the same verdict a player's page waits for. */
+  const attachBus = (value: GameBus) => {
+    bus = value;
+    const stop = value.subscribe(() => {
+      const match = value.getState().match;
+      untrack(() => {
+        if (match?.phase === 'over') showResults();
+        else if (results() !== undefined) setResults(scoreboard());
+      });
+    });
+    return () => {
+      stop();
+      if (bus === value) bus = undefined;
+    };
+  };
   const observer: Observer = {
     /** Connects incoming updates only to the observer's running local simulation. */
     bind: (receive) => {
@@ -74,6 +124,10 @@ export const Spectator = (props: { readonly link: WatchLink }) => {
           /** Releases the local scene when the last player disconnects. */
           onEnd: () => {
             synced = false;
+            if (bus?.getState().match) {
+              showResults();
+              return;
+            }
             launched = false;
             setGame(undefined);
             setStatus(m.spectator_disconnected());
@@ -93,6 +147,7 @@ export const Spectator = (props: { readonly link: WatchLink }) => {
             if (synced) {
               clearTimeout(timeout);
               setStatus('');
+              resumeLive();
             }
           },
           /** Starts the local renderer using the authenticated players' original setup. */
@@ -134,17 +189,37 @@ export const Spectator = (props: { readonly link: WatchLink }) => {
     return () => {
       disposed = true;
       clearTimeout(timeout);
+      clearTimeout(kick);
       stop?.();
     };
   });
   return (
     <div data-spectator="">
       <Show when={game()}>
-        {(url) => <Game observer={observer} url={url()} />}
+        {(url) => (
+          <Game attachBus={attachBus} observer={observer} url={url()} />
+        )}
+      </Show>
+
+      <Show when={results()}>
+        {(rows) => (
+          <GameRoot class="spectator-results">
+            <MatchResults rows={rows()} />
+          </GameRoot>
+        )}
       </Show>
       <aside class="spectator-status">
         {m.spectator_title()} ·{' '}
-        <a href={gameLink(window.location.href).href}>{m.menu_back()}</a>
+        <a
+          href={gameLink(window.location.href).href}
+          /** Returns home like a player's quit, without the leave prompt. */
+          onClick={(event) => {
+            event.preventDefault();
+            goHome();
+          }}
+        >
+          {m.menu_back()}
+        </a>
         <Show when={status()}>
           {(message) => <p role="status">{message()}</p>}
         </Show>

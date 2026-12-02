@@ -30,6 +30,7 @@ function ShortcutDialog(props: {
   readonly menu: boolean;
   readonly onResults: (result: BenchmarkResult) => void;
   readonly scale: number;
+  readonly spectator: boolean;
 }) {
   const [editing, setEditing] = createSignal(false);
   let dialog!: HTMLDialogElement;
@@ -158,6 +159,7 @@ function ShortcutDialog(props: {
           >
             {(data) => (
               <DirectMatchMenu
+                spectator={props.spectator}
                 data={data()}
                 close={props.close}
                 onResults={props.onResults}
@@ -225,6 +227,7 @@ export const ShortcutOverlay = (props: {
         {(mode) => (
           <HotkeysProvider scope="keyboard-dialog" exclusive>
             <ShortcutDialog
+              spectator={props.spectator === true}
               close={() => setPanel(null)}
               menu={mode() === 'menu'}
               data={data()}

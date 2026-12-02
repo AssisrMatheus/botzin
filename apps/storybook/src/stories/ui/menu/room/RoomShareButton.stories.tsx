@@ -13,16 +13,17 @@ const meta = preview.meta({
     onClick: () => undefined
   },
   component: RoomShareButton,
-  /** Renders the share icon button inside a positioned header frame. */
+  /** Renders the share icon button beside a room name. */
   render: (args: RoomShareButtonProps) => (
-    <div class="relative h-200 w-320">
+    <div class="flex h-18 w-320 items-center gap-4">
+      <span class="font-game-menu-value text-[14px]">Room name</span>
       <RoomShareButton {...args} />
     </div>
   ),
   title: 'Blocks/RoomShareButton'
 });
 
-/** Share icon button at the right end of the room name. */
+/** Share icon button next to the room name. */
 export const Default = meta.story({});
 
 /** Share icon button while a request runs. */

@@ -1,5 +1,5 @@
 // spec: docs/specs/ui/classic-menu.md#lobby-invites
-// Pure presentational Share icon button drawn at the right end of the room name in the classic lobby.
+// Pure presentational Share icon button drawn next to the room name in the classic lobby.
 import { For } from 'solid-js';
 
 import type { ClassValue } from '../../lib/cva.ts';

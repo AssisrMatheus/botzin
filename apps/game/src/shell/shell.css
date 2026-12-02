@@ -320,6 +320,15 @@ body {
   color: white;
 }
 
+.spectator-results {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+}
+
 .spectator-status a {
   color: inherit;
 }

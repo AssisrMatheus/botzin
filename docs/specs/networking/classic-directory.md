@@ -84,6 +84,8 @@ Spectators run the match locally from its setup, the ordinary reconnect handover
 
 Outside the free camera a spectator's match looks and behaves like a player's: the match camera mirrors the turn player's (the spectator has no local client, so it gets the own-turn chase, projectile orbit and care-package views), and the player's own controls (mouse look, Q blimp, Z free look, E first person, R zoom) are attached view-only: the camera's mouse look runs once per presented tick and its result is discarded, so nothing reaches the simulation or the transport. Spectators press C to switch between the match camera and a free camera (the match camera keeps advancing underneath; leaving cuts back to it, and a care-package focus still shows the match camera). In the free camera the player controls are detached: W/A/S/D fly, E or Space rise, Q or Shift sink, the mouse turns (pointer lock on a click, a drag as the fallback), Digit1..0 orbit team A's bots 1..10 and Shift+Digit1..0 team B's until Escape (which that press swallows, so the menu stays closed). T toggles their local trajectory preview, which starts enabled at every difficulty. These preferences affect only the spectator's renderer.
 
+A spectator sees the same End game card a player does (the shared results table). It shows when the local simulation reaches the verdict, or when the last verified player leaves mid-round, whichever event comes first; the other changes nothing, and the rows keep following the simulation until it stops. A player who comes back before the verdict (a resume handover) takes the card down. Quit, the spectator's Back link and the automatic return after 10 seconds leave for the clean landing without the leave prompt, as a player's quit does.
+
 ## Ranked key registration
 
 ADR 0020 Decision 3, INV-NET-007, INV-NET-009, ADR 0062 section 4, `T-528`. The per-match Ed25519 keys and seed
@@ -180,7 +182,7 @@ version ids, never a room, player or key. The deploy workflow reads it to decide
 
 - `apps/game/src/scenes/match/net/peer-role.ts` admits player and spectator traffic on the match transport.
 - `apps/game/src/classic-network/round-proof.ts` derives the invitation and proof keys.
-- `apps/game/src/shell/Spectator.tsx` connects spectators to the live simulation.
+- `apps/game/src/shell/Spectator.tsx` connects spectators to the live simulation and shows their End game card (`Spectator.dom.test.tsx`).
 - `apps/game/src/scenes/match/spectator-view.ts` handles the spectator camera and trajectory settings.
 - `apps/game/src/pages/_spectator-link.ts` creates and reads match invitations.
 - `packages/sim/src/net/solo.rs` records a local host's inputs for late joiners.

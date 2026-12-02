@@ -37,6 +37,8 @@ export type MenuBindings = {
   readonly content: (control: MenuControl) => JSX.Element;
   /** Whether the player is a guest (no account session): the top bar marks the nickname (T-507). */
   readonly guest?: () => boolean;
+  /** Optional room-name action, rendered inline with the title. */
+  readonly roomShare?: () => JSX.Element;
   /** Sets a meter that has a stored percentage (the volume bars) from a pointer position. */
   readonly setMeter?: (control: MenuControl, percent: number) => void;
   readonly shown: (
@@ -367,6 +369,20 @@ export function MenuControls(props: {
         >
           <FitLabel align="left" text={m.menu_precision()} />
         </span>
+      );
+    if (c.name === 'GameLobbyServerName')
+      return (
+        <div class="classic-room-title flex h-full w-full items-center justify-center gap-4">
+          <span
+            class={menuPart({ class: 'w-auto min-w-0', part: 'value' })}
+            data-menu-value={c.name}
+            data-profile={c.fields.profile}
+            title={props.bindings.text(c)}
+          >
+            {props.bindings.text(c)}
+          </span>
+          {props.bindings.roomShare?.()}
+        </div>
       );
     if (c.type === 'GuiTextCtrl')
       return (

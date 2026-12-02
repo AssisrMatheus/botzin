@@ -1214,6 +1214,19 @@ export function MenuContainer(props: {
     },
     /** A guest has no account session (or no account service at all). */
     guest: () => props.account?.user() === undefined,
+    /** Shares the acknowledged room while its lobby controls are available. */
+    roomShare: () => (
+      <Show when={!state().overlay && !dialog() && session.room()}>
+        {(room) => (
+          <RoomShareButton
+            disabled={busy()}
+            onClick={() => {
+              void request(() => shareLobby(room()));
+            }}
+          />
+        )}
+      </Show>
+    ),
     /** Clicking a volume bar sets that percentage. */
     setMeter: auxiliary.setMeter,
     /** Checks the selected tab and the original parent visibility. */
@@ -1406,16 +1419,6 @@ export function MenuContainer(props: {
               </Show>
               <Show when={!match() && state().screen === MenuScreen.GameLobby}>
                 <RoomModeFlag mode={session.room()?.mode} />
-                <Show when={!state().overlay && !dialog() && session.room()}>
-                  {(room) => (
-                    <RoomShareButton
-                      disabled={busy()}
-                      onClick={() => {
-                        void request(() => shareLobby(room()));
-                      }}
-                    />
-                  )}
-                </Show>
               </Show>
               {/* spec: docs/specs/release/offline.md#readiness */}
               <Show

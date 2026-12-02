@@ -1,5 +1,6 @@
 // spec: docs/specs/ui/classic-menu.md#control-layout
 import { flush, render, setupUser } from '@botzin/ui-testing/render';
+import { RoomShareButton } from '@botzin/ui/menu/room';
 import { expect, test } from 'bun:test';
 import { createSignal } from 'solid-js';
 
@@ -262,6 +263,53 @@ test('toggle buttons update aria-pressed without remounting or losing focus', ()
     expect(view.getByRole('button', { name: 'Ready' })).toBe(ready);
     expect(document.activeElement).toBe(ready);
     expect(ready).toHaveAttribute('aria-pressed', 'false');
+  } finally {
+    view.unmount();
+  }
+});
+
+test('room title keeps the Share action adjacent as the name changes', () => {
+  const [name, setName] = createSignal('Room');
+  const view = render(() => (
+    <MenuControls
+      artRoot="/art"
+      bindings={{
+        ...bindingsFor([]),
+        /** Renders the room action beside its name. */
+        roomShare: () => (
+          <RoomShareButton label="Share" onClick={() => undefined} />
+        ),
+        text: name
+      }}
+      file="room.gui"
+      layouts={{
+        'room.gui': [
+          {
+            fields: {
+              extent: '360 18',
+              position: '400 166',
+              profile: 'GuiBotzin02nameTextProfile'
+            },
+            line: 1,
+            name: 'GameLobbyServerName',
+            parent: null,
+            type: 'GuiTextCtrl'
+          }
+        ]
+      }}
+    />
+  ));
+  try {
+    const title = view.getByText('Room');
+    const button = view.getByRole('button', { name: 'Share' });
+    expect(title.nextElementSibling).toBe(button);
+    expect(title.parentElement).toHaveClass('flex', 'items-center');
+    expect(title).toHaveClass('w-auto', 'min-w-0', 'truncate');
+    expect(button).toHaveClass('shrink-0', 'py-2');
+    setName('A much longer room name');
+    flush();
+    expect(title.textContent).toBe('A much longer room name');
+    expect(title.nextElementSibling).toBe(button);
   } finally {
     view.unmount();
   }
