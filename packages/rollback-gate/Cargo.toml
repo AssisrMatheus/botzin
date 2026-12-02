@@ -1,6 +1,6 @@
 [package]
 name = "botzin-rollback-gate"
-version = "2026.12.2-13.5.46"
+version = "2026.12.2-13.23.11"
 description = "Recorded match rollback and cross-runtime gate"
 edition.workspace = true
 publish.workspace = true

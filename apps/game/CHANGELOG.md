@@ -1,5 +1,19 @@
 # @botzin/game
 
+## 2026.12.2-13.23.11
+
+### Minor Changes
+
+- 6419913: Replace the Help screen with Rank: your badge, position and next badge beside a scrolling list of everyone ranked that opens on you and loads more as you scroll. Hovering or focusing a player shows their room card.
+
+### Patch Changes
+
+- Publish main commit `6419913ef7213cee819f7a517b6653a354907ac8`.
+- Updated dependencies [6419913](https://github.com/AssisrMatheus/botzin/commit/6419913ef7213cee819f7a517b6653a354907ac8)
+  - @botzin/i18n@2026.12.2-13.23.11
+  - @botzin/ui@2026.12.2-13.23.11
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+
 ## 2026.12.2-13.5.46
 
 ### Patch Changes

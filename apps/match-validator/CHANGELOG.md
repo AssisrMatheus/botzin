@@ -1,5 +1,13 @@
 # @botzin/match-validator
 
+## 2026.12.2-13.23.11
+
+### Patch Changes
+
+- Updated dependencies
+  - @botzin/progression-wasm@2026.12.2-13.23.11
+  - @botzin/validator@2026.12.2-13.23.11
+
 ## 2026.12.2-13.5.46
 
 ### Patch Changes

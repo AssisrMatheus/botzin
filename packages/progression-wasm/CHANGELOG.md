@@ -1,5 +1,9 @@
 # @botzin/progression-wasm
 
+## 2026.12.2-13.23.11
+
+No changes in this release.
+
 ## 2026.12.1-0.21.2
 
 ### Minor Changes
