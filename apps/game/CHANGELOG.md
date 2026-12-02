@@ -1,5 +1,15 @@
 # @botzin/game
 
+## 2026.12.2-14.38.45
+
+### Minor Changes
+
+- 477e8be: Replace Space World (`world_2`) atmospheric clouds with a fixed deterministic orbital sky (subtle depth-graded star dots, Earth with an illuminated Rayleigh/Mie/Ozone atmosphere, a bare cratered Moon, and a distant ringed Saturn) whenever Clouds quality is non-Classic and the native skybox is not rendering, all lit by the shared scene sun.
+
+### Patch Changes
+
+- Publish main commit `477e8be53ab50cfe866c1582af0e1e915ef47e4e`.
+
 ## 2026.12.2-14.8.55
 
 ### Minor Changes
