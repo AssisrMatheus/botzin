@@ -273,8 +273,10 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
         now: i64,
         settings: Option<&str>,
         levers: Option<&str>,
+        screenshot: Option<&[u8]>,
     ) -> Result<(), StoreError> {
-        let (sql, vals) = queries::insert_feedback(subject, text, now, settings, levers);
+        let (sql, vals) =
+            queries::insert_feedback(subject, text, now, settings, levers, screenshot);
         match self.executor.execute(&sql, &vals.0).await? {
             1 => Ok(()),
             _ => Err(StoreError::Backend(

@@ -148,6 +148,9 @@ export const MatchHud = (props: {
       '--classic-side-extension': px(
         fitted && effective ? fitted.left / effective : 0
       ),
+      '--feedback-footer-height': px(
+        fitted && effective && fitted.left / effective < 124 ? 24 : 0
+      ),
       ...(units === undefined
         ? {}
         : { height: px(units.height), width: px(units.width) })

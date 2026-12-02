@@ -1,17 +1,19 @@
 // spec: docs/specs/ui/hud.md#anonymous-feedback
 import { MenuNotice } from '@botzin/ui/menu';
-import { createSignal, onSettled, Show, untrack } from 'solid-js';
+import { createSignal, onSettled, Show } from 'solid-js';
 
 import { m } from '../../__generated__/paraglide/messages.js';
 import { getLocale } from '../../__generated__/paraglide/runtime.js';
 import { menuArtRoot } from './classic-menu/menu-assets.ts';
+import { captureFeedbackScreenshot } from './feedback-screenshot.ts';
 import { feedbackSettings } from './feedback-settings.ts';
 import { HotkeysProvider } from './shortcuts/HotkeysProvider.tsx';
 
 /** Shared across menus, matches and both language routes on this origin. */
 const draftKey = 'botzin.feedback.draft';
 /** A dialog reopened during delivery rejoins the same request. */
-let delivery: undefined | { body: string; request: Promise<Response> };
+const deliveries = new Set<string>();
+let failedDraft: string | undefined;
 
 /** Subject and Markdown source, kept verbatim. */
 type Draft = { readonly subject: string; readonly text: string };
@@ -44,24 +46,59 @@ export function FeedbackButton() {
   );
 }
 
+/** Delivers a snapshot once and clears it only if it is still the saved draft. */
+async function deliver(current: Draft, capture: boolean) {
+  const body = JSON.stringify(current);
+  if (deliveries.has(body)) return;
+  deliveries.add(body);
+  try {
+    const [screenshot, { levers, settings }] = await Promise.all([
+      capture ? captureFeedbackScreenshot() : undefined,
+      feedbackSettings()
+    ]);
+    const payload = JSON.stringify({
+      ...current,
+      levers,
+      screenshot,
+      settings
+    });
+    const response = await fetch('/api/account/feedback', {
+      body: payload,
+      credentials: 'omit',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: new Blob([payload]).size <= 60 * 1024,
+      method: 'POST'
+    });
+    if (response.status !== 201) {
+      failedDraft = body;
+      return;
+    }
+    if (failedDraft === body) failedDraft = undefined;
+    if (window.localStorage.getItem(draftKey) === body)
+      window.localStorage.removeItem(draftKey);
+  } catch {
+    failedDraft = body;
+  } finally {
+    deliveries.delete(body);
+  }
+}
+
 /** Native modal in the same Classic frame used for match broadcasts. */
 function FeedbackDialog(props: { readonly close: () => void }) {
   let dialog!: HTMLDialogElement;
   let subject!: HTMLInputElement;
-  const [draft, setDraft] = createSignal(loadDraft());
-  const [pending, setPending] = createSignal(false);
-  const [sent, setSent] = createSignal(false);
-  const [status, setStatus] = createSignal('');
+  const initial = loadDraft();
+  const [draft, setDraft] = createSignal(initial);
+  const [includeScreenshot, setIncludeScreenshot] = createSignal(false);
+  const [status, setStatus] = createSignal(
+    failedDraft === JSON.stringify(initial) ? m.feedback_error() : ''
+  );
 
   onSettled(() => {
     if (document.pointerLockElement) document.exitPointerLock();
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
     subject.focus();
-    if (delivery?.body === JSON.stringify(untrack(draft)))
-      untrack(() => {
-        void submit();
-      });
   });
 
   /** Releases the native modal before returning focus to its trigger. */
@@ -81,53 +118,16 @@ function FeedbackDialog(props: { readonly close: () => void }) {
     }
   }
 
-  /** Clears only the submitted snapshot after D1 confirms the insert. */
-  async function submit() {
-    if (sent()) {
-      dismiss();
-      return;
-    }
-    if (pending()) return;
+  /** Returns control to the match as soon as the draft is valid. */
+  function submit() {
     const current = draft();
     if (!current.subject.trim() || !current.text.trim()) {
       setStatus(m.feedback_required());
       return;
     }
-    setPending(true);
-    setStatus('');
-    try {
-      const body = JSON.stringify(current);
-      if (delivery?.body !== body) {
-        delivery = {
-          body,
-          request: feedbackSettings().then(({ levers, settings }) =>
-            fetch('/api/account/feedback', {
-              body: JSON.stringify({ ...current, levers, settings }),
-              credentials: 'omit',
-              headers: { 'Content-Type': 'application/json' },
-              method: 'POST'
-            })
-          )
-        };
-      }
-      const response = await delivery.request;
-      if (response.status !== 201) {
-        setStatus(m.feedback_error());
-        return;
-      }
-      setSent(true);
-      try {
-        if (window.localStorage.getItem(draftKey) === body)
-          window.localStorage.removeItem(draftKey);
-      } catch {
-        setStatus(m.feedback_storage());
-      }
-    } catch {
-      setStatus(m.feedback_error());
-    } finally {
-      if (delivery?.body === JSON.stringify(current)) delivery = undefined;
-      setPending(false);
-    }
+    const capture = includeScreenshot();
+    dismiss();
+    void deliver(current, capture);
   }
 
   return (
@@ -155,55 +155,50 @@ function FeedbackDialog(props: { readonly close: () => void }) {
           role="presentation"
           label={m.feedback_title()}
           closeLabel={m.menu_close()}
-          primary={
-            sent()
-              ? m.menu_ok()
-              : pending()
-                ? m.feedback_sending()
-                : m.menu_send()
-          }
-          onAccept={() => {
-            void submit();
-          }}
+          primary={m.menu_send()}
+          onAccept={submit}
           onCancel={dismiss}
         >
-          <Show
-            when={!sent()}
-            fallback={<p role="status">{m.feedback_sent()}</p>}
-          >
-            <div class="grid w-full gap-2 text-left font-game-body text-[13px] leading-tight">
-              <label class="flex items-center gap-4">
-                {m.feedback_subject()}
-                <input
-                  ref={subject}
-                  required
-                  maxlength={160}
-                  disabled={pending()}
-                  value={draft().subject}
-                  class="feedback-field min-w-0 flex-1 select-text"
-                  onInput={(event) => {
-                    edit({ ...draft(), subject: event.currentTarget.value });
-                  }}
-                />
-              </label>
-              <label>
-                {m.feedback_message()}
-                <textarea
-                  required
-                  maxlength={8000}
-                  disabled={pending()}
-                  value={draft().text}
-                  class="feedback-field block h-52 w-full resize-none select-text"
-                  onInput={(event) => {
-                    edit({ ...draft(), text: event.currentTarget.value });
-                  }}
-                />
-              </label>
-              <Show when={status()}>
-                <p role="alert">{status()}</p>
-              </Show>
-            </div>
-          </Show>
+          <div class="grid w-full gap-2 text-left font-game-body text-[13px] leading-tight">
+            <label class="flex items-center gap-4">
+              {m.feedback_subject()}
+              <input
+                ref={subject}
+                required
+                maxlength={160}
+                value={draft().subject}
+                class="feedback-field min-w-0 flex-1 select-text"
+                onInput={(event) => {
+                  edit({ ...draft(), subject: event.currentTarget.value });
+                }}
+              />
+            </label>
+            <label>
+              {m.feedback_message()}
+              <textarea
+                required
+                maxlength={8000}
+                value={draft().text}
+                class="feedback-field block h-52 w-full resize-none select-text"
+                onInput={(event) => {
+                  edit({ ...draft(), text: event.currentTarget.value });
+                }}
+              />
+            </label>
+            <label class="flex w-fit cursor-pointer items-center gap-4">
+              <input
+                type="checkbox"
+                checked={includeScreenshot()}
+                onChange={(event) =>
+                  setIncludeScreenshot(event.currentTarget.checked)
+                }
+              />
+              {m.feedback_screenshot()}
+            </label>
+            <Show when={status()}>
+              <p role="alert">{status()}</p>
+            </Show>
+          </div>
         </MenuNotice>
         <h2 class="pointer-events-none absolute inset-x-28 top-0 z-20 m-0 grid h-20 place-items-center font-game-heading text-[13px] leading-none font-bold text-game-fg-default">
           {m.feedback_title()}

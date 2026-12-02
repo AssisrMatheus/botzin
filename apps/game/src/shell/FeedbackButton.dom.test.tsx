@@ -7,6 +7,7 @@ import {
   devicePreferences,
   writePreferences
 } from '../engine/device-preferences.ts';
+import * as capture from './feedback-screenshot.ts';
 import { FeedbackButton } from './FeedbackButton.tsx';
 import { renderHud } from './match-hud/hud-test-support.tsx';
 import { loadCustomHotkeys, shortcutStore } from './shortcuts/bindings.ts';
@@ -55,7 +56,7 @@ test('dismiss, remount and failed delivery preserve Markdown until an anonymous 
   expect(restored.subject).toHaveValue(subject);
   expect(restored.text).toHaveValue(text);
   await user.click(screen.getByRole('button', { name: /send|submit/iu }));
-  expect(restored.text).toHaveValue(text);
+  expect(screen.queryByRole('dialog')).toBeNull();
   second.unmount();
 
   renderHud(() => <FeedbackButton />);
@@ -63,6 +64,7 @@ test('dismiss, remount and failed delivery preserve Markdown until an anonymous 
   expect(retry.subject).toHaveValue(subject);
   expect(retry.text).toHaveValue(text);
   await user.click(screen.getByRole('button', { name: /send|submit/iu }));
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
   const [url, init] = request.mock.calls[1] ?? [];
   expect(url).toBe('/api/account/feedback');
@@ -86,9 +88,48 @@ test('dismiss, remount and failed delivery preserve Markdown until an anonymous 
   expect(payload).toHaveProperty('settings.gamepad.rumble');
   expect(payload).toMatchObject({ levers: { 'device.gamma': 73 } });
   expect(payload).not.toHaveProperty('settings.levers');
+  expect(payload).not.toHaveProperty('screenshot');
   await user.keyboard('{Escape}');
   const empty = await openDraft(user);
   expect(empty.subject).toHaveValue('');
   expect(empty.text).toHaveValue('');
   expect(Object.values(window.localStorage).join(' ')).not.toContain(text);
+});
+
+test('an optional screenshot captures after dismissal and delivery preserves subsequent edits', async () => {
+  const browser: {
+    fetch(...args: Parameters<typeof fetch>): Promise<Response>;
+  } = globalThis;
+  const receipt = Promise.withResolvers<Response>();
+  const screenshot = 'data:image/jpeg;base64,/9j/2Q==';
+  using picture = spyOn(capture, 'captureFeedbackScreenshot').mockResolvedValue(
+    screenshot
+  );
+  const started = Promise.withResolvers<RequestInit | undefined>();
+  using request = spyOn(browser, 'fetch').mockImplementation((_url, init) => {
+    started.resolve(init);
+    return receipt.promise;
+  });
+  const user = setupUser();
+  renderHud(() => <FeedbackButton />);
+  const form = await openDraft(user);
+  await user.type(form.subject, 'HUD');
+  await user.type(form.text, 'Inventory');
+  const checkbox = screen.getByRole('checkbox', { name: 'Take screenshot' });
+  expect(checkbox).not.toBeChecked();
+  await user.click(checkbox);
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(picture).toHaveBeenCalledTimes(1);
+  const body = (await started.promise)?.body;
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(typeof body === 'string' ? body : '')).toMatchObject({
+    screenshot
+  });
+  const next = await openDraft(user);
+  await user.type(next.text, ' slots');
+  receipt.resolve(Response.json({ ok: true }, { status: 201 }));
+  await user.keyboard('{Escape}');
+  const reopened = await openDraft(user);
+  expect(reopened.text).toHaveValue('Inventory slots');
 });

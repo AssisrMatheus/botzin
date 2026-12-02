@@ -3,7 +3,7 @@
 //! spec: docs/specs/networking/accounts.md#routes
 
 use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use botzin_account::{
     ErrorResponse, ForgotPasswordRequest, HealthResponse, LoginRequest, LoginResponse,
     PatchProfileRequest, PatchProfileResponse, ProfileResponse, RateLimitResponse, RegisterRequest,
@@ -157,6 +157,25 @@ struct FeedbackRequest {
     settings: Option<serde_json::Map<String, serde_json::Value>>,
     /// Independently attached developer lever values.
     levers: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Optional JPEG captured by the player, encoded as a data URL.
+    screenshot: Option<String>,
+}
+
+/// Maximum decoded JPEG attachment size accepted by D1.
+const MAX_SCREENSHOT_BYTES: usize = 500 * 1024;
+
+/// Decodes a canonical JPEG data URL and verifies its JPEG headers and end marker.
+fn decode_screenshot(url: &str) -> Option<Vec<u8>> {
+    let encoded = url.strip_prefix("data:image/jpeg;base64,")?;
+    if encoded.len() > MAX_SCREENSHOT_BYTES.div_ceil(3) * 4 {
+        return None;
+    }
+    let bytes = STANDARD.decode(encoded).ok()?;
+    if bytes.len() > MAX_SCREENSHOT_BYTES || !bytes.ends_with(&[0xff, 0xd9]) {
+        return None;
+    }
+    let _ = image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(&bytes)).ok()?;
+    Some(bytes)
 }
 
 /// Framework-agnostic HTTP response returned by [`AccountService::handle`].
@@ -202,10 +221,12 @@ impl HttpResponse {
     }
 }
 
-/// Registration and profile patches accept synced profile fields. Internal batches use the same larger limit.
+/// Profile transfers, feedback with JPEGs and internal batches use the larger request limit.
 pub(crate) fn body_limit(path: &str) -> usize {
-    if matches!(path, "/api/account/register" | "/api/account/profile")
-        || path.starts_with(progression::INTERNAL_PREFIX)
+    if matches!(
+        path,
+        "/api/account/register" | "/api/account/profile" | "/api/account/feedback"
+    ) || path.starts_with(progression::INTERNAL_PREFIX)
     {
         1024 * 1024
     } else {
@@ -330,6 +351,11 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
         {
             return HttpResponse::error(400, "invalid_feedback");
         }
+        let screenshot = match feedback.screenshot.as_deref().map(decode_screenshot) {
+            Some(Some(bytes)) => Some(bytes),
+            Some(None) => return HttpResponse::error(400, "invalid_feedback"),
+            None => None,
+        };
         let serialize = |object| serde_json::Value::Object(object).to_string();
         let settings = feedback.settings.map(serialize);
         let levers = feedback.levers.map(serialize);
@@ -341,6 +367,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
                 self.clock.now_unix(),
                 settings.as_deref(),
                 levers.as_deref(),
+                screenshot.as_deref(),
             )
             .await
         {
@@ -2221,7 +2248,39 @@ mod tests {
         assert_eq!(rows[2].get_text("levers").unwrap(), r#"{"light":2}"#);
         assert_eq!(rows[3].get_text("settings").unwrap(), "{}");
         assert_eq!(rows[3].get_text("levers").unwrap(), "{}");
-        assert_eq!(rows[0].columns.len(), 6);
+        assert_eq!(rows[0].columns.len(), 7);
+    }
+
+    /// Only bounded JPEGs are accepted, with the original bytes stored separately from settings.
+    #[test]
+    fn feedback_screenshot() {
+        let clock = FakeClock::new(42);
+        let svc = make_service(&clock).unwrap();
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+            .encode(&[0, 0, 0], 1, 1, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        let send = |url: &str| {
+            let body = serde_json::to_vec(
+                &serde_json::json!({"subject":"HUD","text":"hello","screenshot":url}),
+            )
+            .unwrap();
+            block_on(svc.handle(&make_req("POST", "/api/account/feedback", None, &body))).status
+        };
+        let data_url = |bytes: &[u8]| format!("data:image/jpeg;base64,{}", STANDARD.encode(bytes));
+        assert_eq!(send("data:image/png;base64,AAAA"), 400);
+        assert_eq!(send("data:image/jpeg;base64,invalid!"), 400);
+        assert_eq!(send(&data_url(&[0xff, 0xd8, 0xff, 0xd9])), 400);
+        assert_eq!(send(&data_url(&vec![0; MAX_SCREENSHOT_BYTES + 1])), 400);
+        assert_eq!(send(&data_url(&jpeg)), 201);
+        let rows = block_on(
+            svc.store()
+                .executor()
+                .query_all("SELECT screenshot FROM feedback", &[]),
+        )
+        .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].get_blob("screenshot").unwrap(), jpeg);
     }
 
     /// Larger profile-bearing requests are bounded separately from ordinary login bodies.
@@ -2232,6 +2291,7 @@ mod tests {
         for (path, limit) in [
             ("/api/account/login", 64 * 1024),
             ("/api/account/register", 1024 * 1024),
+            ("/api/account/feedback", 1024 * 1024),
             ("/api/account/profile", 1024 * 1024),
             ("/internal/progression/commit", 1024 * 1024),
         ] {

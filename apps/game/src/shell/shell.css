@@ -345,13 +345,36 @@ body {
   color: inherit;
 }
 
-/* Use the metal extension beside the inventory on wide stages. Lift the button above
-   the chat strip when the extension is too narrow for the localized label. */
+/* A narrow stage has no metal wing beside the slots. Extend the bar downward
+   and keep all inventory and chat controls above that extra row. */
+.match-hud [data-anchor-layer]:has(.match-feedback-trigger)::before {
+  content: '';
+  position: absolute;
+  inset-inline: calc(0px - var(--classic-side-extension));
+  bottom: 0;
+  height: var(--feedback-footer-height);
+  background: var(--game-inventory-bg);
+}
+
+.match-hud
+  :is(
+    [data-hud-element='AimDirection'],
+    [data-hud-element='PowerBar'],
+    [data-hud-element='Inventory'],
+    [data-hud-element='ChatInput'],
+    [data-hud-element='ChatWindow'],
+    [data-side-fill^='Inventory'],
+    [data-side-fill^='AimDirection'],
+    [data-side-fill^='ChatInput']
+  ) {
+  margin-bottom: var(--feedback-footer-height);
+}
+
 .match-feedback-trigger {
   right: calc(0px - var(--classic-side-extension, 0px));
-  width: max(108px, var(--classic-side-extension, 0px));
+  width: max(124px, var(--classic-side-extension, 0px));
   text-align: center;
-  bottom: clamp(16px, (108px - var(--classic-side-extension, 0px)) * 100, 84px);
+  bottom: max(0px, 16px - var(--feedback-footer-height));
 }
 
 .feedback-field {

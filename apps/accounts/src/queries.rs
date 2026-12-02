@@ -18,16 +18,25 @@ pub fn insert_feedback(
     now: i64,
     settings: Option<&str>,
     levers: Option<&str>,
+    screenshot: Option<&[u8]>,
 ) -> BuiltQuery {
     Query::insert()
         .into_table("feedback")
-        .columns(["subject", "text", "created_at", "settings", "levers"])
+        .columns([
+            "subject",
+            "text",
+            "created_at",
+            "settings",
+            "levers",
+            "screenshot",
+        ])
         .values_panic([
             subject.into(),
             text.into(),
             now.into(),
             settings.into(),
             levers.into(),
+            screenshot.map(<[u8]>::to_vec).into(),
         ])
         .build(SqliteQueryBuilder)
 }

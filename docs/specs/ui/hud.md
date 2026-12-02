@@ -70,7 +70,7 @@ Container: `TeamBalanceContainer` (`hud-rules.ts` `teamBalance`).
 
 ### Anonymous feedback
 
-The lower-right match button and the menu header button open the same Classic modal. On narrow stages the match button sits above the inventory. The dialog takes keyboard focus while the match continues. Each edit saves the subject and Markdown source together in browser storage, shared across both languages. Closing, offline play and submission errors preserve the draft. A confirmed submission clears the submitted draft. The [accounts worker](../networking/accounts.md#routes) stores the anonymous report with separate JSON objects for settings and effective lever values in every build. Debug sessions include live overrides. The localized Give feedback title sits in the metal header above the Subject and Message fields.
+The lower-right match button and the menu header button open the same Classic modal. On narrow stages the metal bar extends below the inventory to hold the button. The dialog takes keyboard focus while the match continues. Each edit saves the subject and Markdown source together in browser storage, shared across both languages. Closing, offline play and submission errors preserve the draft. A confirmed submission clears the submitted draft. The [accounts worker](../networking/accounts.md#routes) stores the anonymous report with separate JSON objects for settings and effective lever values in every build. Debug sessions include live overrides. The localized Give feedback title sits in the metal header above the Subject and Message fields. Send dismisses the dialog immediately. An optional screenshot includes the game view after dismissal, fitted within 1280 × 720.
 
 ### MOTDArea
 

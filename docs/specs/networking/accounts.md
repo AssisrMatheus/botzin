@@ -40,20 +40,20 @@ An expired lock starts a new count. A failure to write or clear the throttle ans
 
 All bodies are JSON. Paths are under `/api/account/`.
 
-| Route           | Body                                             | Answer                                                                                                         |
-| --------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `GET health`    |                                                  | 200 `{ "ok": true }`                                                                                           |
-| `GET session`   |                                                  | 200 `{ "username" }` or 401                                                                                    |
-| `POST feedback` | `{ "subject", "text", "settings"?, "levers"? }`  | 201 `{ "ok": true }`, 400 `invalid_feedback` or 503 `storage_unavailable`                                      |
-| `POST register` | see [E-mail verification](#e-mail-verification)  | 202 `{ "username" }`, no cookie; 409 taken                                                                     |
-| `POST login`    | `{ "username", "key", "remember", "locale"? }`   | 200 `{ "username", "fields", "revision" }` and the cookie; 401; 403 `email_unverified`; 429 `{ "retryAfter" }` |
-| `POST verify`   | `{ "token" }`                                    | 200 `{ "username", "fields", "revision" }` and the cookie; 410 `verify_expired`                                |
-| `POST logout`   |                                                  | 204, session revoked, cookie cleared; 503 `storage_unavailable`, cookie unchanged                              |
-| `GET profile`   |                                                  | 200 `{ "fields", "revision" }` or 401                                                                          |
-| `PATCH profile` | `{ "set": { field: value }, "remove": [field] }` | 200 `{ "revision" }`, 401 or 409 `profile_conflict`                                                            |
+| Route           | Body                                                           | Answer                                                                                                         |
+| --------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `GET health`    |                                                                | 200 `{ "ok": true }`                                                                                           |
+| `GET session`   |                                                                | 200 `{ "username" }` or 401                                                                                    |
+| `POST feedback` | `{ "subject", "text", "settings"?, "levers"?, "screenshot"? }` | 201 `{ "ok": true }`, 400 `invalid_feedback` or 503 `storage_unavailable`                                      |
+| `POST register` | see [E-mail verification](#e-mail-verification)                | 202 `{ "username" }`, no cookie; 409 taken                                                                     |
+| `POST login`    | `{ "username", "key", "remember", "locale"? }`                 | 200 `{ "username", "fields", "revision" }` and the cookie; 401; 403 `email_unverified`; 429 `{ "retryAfter" }` |
+| `POST verify`   | `{ "token" }`                                                  | 200 `{ "username", "fields", "revision" }` and the cookie; 410 `verify_expired`                                |
+| `POST logout`   |                                                                | 204, session revoked, cookie cleared; 503 `storage_unavailable`, cookie unchanged                              |
+| `GET profile`   |                                                                | 200 `{ "fields", "revision" }` or 401                                                                          |
+| `PATCH profile` | `{ "set": { field: value }, "remove": [field] }`               | 200 `{ "revision" }`, 401 or 409 `profile_conflict`                                                            |
 
 `fields` maps a profile field name to its stored string. Service errors carry `{ "error": "<code>" }`.
-Bodies are capped at 64 KiB, except `register`, `profile` and `/internal/progression/*` (1 MiB). The worker
+Bodies are capped at 64 KiB, except `register`, `profile`, `feedback` and `/internal/progression/*` (1 MiB). The worker
 checks both the declared length and the streamed byte count before copying a chunk; excess returns 413. The service
 also checks its received body, returning `request_too_large`.
 
@@ -62,7 +62,8 @@ The subject accepts 160 Unicode scalar values and the Markdown text accepts 8,00
 read reports in the accounts D1 console with `SELECT subject, text, settings, levers, created_at FROM feedback ORDER BY id DESC`.
 Each row stores the original text, a generated ID and the server receipt time in Unix seconds. The optional
 `settings` and `levers` fields independently accept JSON objects. D1 stores each serialized object in its own
-column, or SQL NULL when omitted.
+column, or SQL NULL when omitted. The optional `screenshot` accepts a JPEG data URL up to 500 KiB decoded.
+The `screenshot` column stores the JPEG bytes as a BLOB, or SQL NULL when omitted.
 
 ## Bot protection
 
