@@ -11,11 +11,9 @@ import {
   mock,
   test
 } from 'bun:test';
-import { useContext } from 'solid-js';
 
 import type { createObserverEnd } from '../classic-network/match-connection.ts';
 
-import { ClassicMatchContext } from './classic-menu/match-context.ts';
 import { createGameBus, type GameBus } from './game-bus.ts';
 import { matchAt } from './match-hud/hud-test-support.tsx';
 
@@ -24,6 +22,14 @@ type ObserverEndOptions = Parameters<typeof createObserverEnd>[0];
 let options: ObserverEndOptions | undefined;
 let bus: GameBus | undefined;
 const left: string[] = [];
+
+const actual = {
+  connection: { ...(await import('../classic-network/match-connection.ts')) },
+  game: { ...(await import('./Game.tsx')) },
+  proof: { ...(await import('../classic-network/round-proof.ts')) },
+  setup: { ...(await import('../pages/_spectator-setup.ts')) }
+};
+const guard = { ...(await import('./leave-guard.ts')) };
 
 void mock.module('../classic-network/match-connection.ts', () => ({
   /** Captures the observer end's callbacks. */
@@ -49,14 +55,6 @@ void mock.module('../pages/_spectator-setup.ts', () => ({
   /** Any setup launches the match. */
   spectatorSetup: () => ({ match: 'x' })
 }));
-const actual = {
-  connection: await import('../classic-network/match-connection.ts'),
-  // The real page pulls the built WASM; where it is not built there is nothing to restore.
-  game: await import('./Game.tsx').catch(() => undefined),
-  proof: await import('../classic-network/round-proof.ts'),
-  setup: await import('../pages/_spectator-setup.ts')
-};
-const guard = await import('./leave-guard.ts');
 void mock.module('./leave-guard.ts', () => ({
   ...guard,
   /** Records the navigation. */
@@ -64,10 +62,9 @@ void mock.module('./leave-guard.ts', () => ({
 }));
 void mock.module('./Game.tsx', () => ({
   /** Gives the page's match owner the bus, as the real Game does. */
-  Game: () => {
-    const owner = useContext(ClassicMatchContext);
+  Game: (props: { readonly attachBus: (bus: GameBus) => unknown }) => {
     bus = createGameBus();
-    owner?.attach(bus);
+    props.attachBus(bus);
     return <canvas />;
   }
 }));
@@ -76,6 +73,7 @@ const { Spectator } = await import('./Spectator.tsx');
 
 const link = { key: 'a'.repeat(64) } as never;
 const timers: { readonly fn: () => void; readonly ms: number }[] = [];
+const originalHref = window.location.href;
 const realSetTimeout = globalThis.setTimeout;
 
 /** Mounts the spectator and delivers the setup. */
@@ -101,6 +99,7 @@ const feed = (phase: 'active' | 'over', score = 0) => {
 };
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/en/?match=round#watch=key');
   left.length = 0;
   timers.length = 0;
   options = undefined;
@@ -119,12 +118,10 @@ afterAll(() => {
   void mock.module('../classic-network/round-proof.ts', () => actual.proof);
   void mock.module('../pages/_spectator-setup.ts', () => actual.setup);
   void mock.module('./leave-guard.ts', () => guard);
-  if (actual.game) {
-    const { game } = actual;
-    void mock.module('./Game.tsx', () => game);
-  }
+  void mock.module('./Game.tsx', () => actual.game);
 });
 afterEach(() => {
+  window.history.replaceState(null, '', originalHref);
   globalThis.setTimeout = realSetTimeout;
 });
 
@@ -140,7 +137,7 @@ describe('Spectator End game card', () => {
     expect(screen.getByRole('dialog')).toBeDefined();
     expect(timers).toHaveLength(1);
     timers[0]?.fn();
-    expect(left).toHaveLength(1);
+    expect(left).toEqual([new URL('/en/', window.location.href).href]);
   });
 
   test('shows when the last player leaves mid-round and the verdict never comes', async () => {
@@ -155,6 +152,6 @@ describe('Spectator End game card', () => {
     await mount();
     feed('over');
     screen.getByRole('link').click();
-    expect(left).toHaveLength(1);
+    expect(left).toEqual([new URL('/en/', window.location.href).href]);
   });
 });

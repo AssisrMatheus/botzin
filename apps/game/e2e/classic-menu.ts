@@ -898,6 +898,10 @@ async function soloRound(root: string, managedRelay: boolean) {
       host,
       "document.querySelectorAll('.classic-results tbody tr').length===1"
     );
+    await until(
+      viewer,
+      "document.querySelector('.spectator-results .classic-results') !== null"
+    );
     await checkResultsLayout(host);
     await until(
       host,
@@ -906,9 +910,9 @@ async function soloRound(root: string, managedRelay: boolean) {
     );
     await until(
       viewer,
-      "!document.querySelector('[data-spectator] canvas') && document.querySelector('[data-spectator] [role=status]')?.textContent.includes('unavailable')"
+      "!document.querySelector('[data-spectator]') && !new URL(location.href).searchParams.has('match')"
     );
-    verify(true, 'The spectator disconnected when the player left the match');
+    verify(true, 'The spectator saw End game and returned home');
     verify(true, 'One guest played a round and returned to the same room');
   } catch (error) {
     console.error(

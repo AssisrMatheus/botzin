@@ -99,6 +99,7 @@ declare global {
 
 /** Mounts the canvas and the HUD and runs the engine between mount and unmount. */
 export const Game = (props: {
+  readonly attachBus?: (bus: ReturnType<typeof createGameBus>) => () => void;
   readonly benchmark?: boolean;
   readonly inert?: boolean;
   readonly observer?: Observer;
@@ -107,7 +108,7 @@ export const Game = (props: {
   // The component runs once per mount, so this is the bus of this mount.
   const bus = createGameBus();
   const owner = useContext(ClassicMatchContext);
-  onSettled(() => owner?.attach(bus));
+  onSettled(() => (props.attachBus ?? owner?.attach)?.(bus));
   // spec: docs/specs/ui/touch.md#the-controls-seam
   // The touch layer's link to the match's controls, and its tuning: one each per mount. The touch-only state is the
   // page's (`TouchOnlyContext`), or this mount's own from the URL override when the page provides none. The tuning slot

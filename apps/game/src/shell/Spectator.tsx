@@ -1,3 +1,4 @@
+import { GameRoot } from '@botzin/ui/root';
 // spec: docs/specs/networking/classic-directory.md#live-spectators
 import { createSignal, onSettled, Show, untrack } from 'solid-js';
 
@@ -7,7 +8,6 @@ import type {
 } from '../classic-network/match-peer.ts';
 import type { PageParams } from '../pages/_page-params.ts';
 import type { WatchLink } from '../pages/_spectator-link.ts';
-import type { ClassicMatchOwner } from './classic-menu/match-context.ts';
 import type { ScoreRow } from './classic-menu/round-history.ts';
 import type { GameBus } from './game-bus.ts';
 
@@ -16,7 +16,6 @@ import { spectatorNickname } from '../classic-network/player-profile.ts';
 import { roundVerifier } from '../classic-network/round-proof.ts';
 import { gameLink } from '../pages/_release-query.ts';
 import { spectatorSetup } from '../pages/_spectator-setup.ts';
-import { ClassicMatchContext } from './classic-menu/match-context.ts';
 import { MatchResults } from './classic-menu/MatchResults.tsx';
 import { Game } from './Game.tsx';
 import { chatMessage } from './hud/chat-rules.ts';
@@ -49,6 +48,7 @@ export const Spectator = (props: { readonly link: WatchLink }) => {
   /** Shows End game once, in any event order: the verdict, or the last player leaving, whichever comes first. */
   const showResults = () => {
     if (results() === undefined) {
+      if (document.pointerLockElement) document.exitPointerLock();
       kick = setTimeout(goHome, RETURN_MS);
     }
     setResults(scoreboard());
@@ -61,26 +61,19 @@ export const Spectator = (props: { readonly link: WatchLink }) => {
     setResults(undefined);
   };
   /** The match's HUD bus: the same verdict a player's page waits for. */
-  const owner: ClassicMatchOwner = {
-    /** Watches the local simulation for the verdict and keeps the card's rows current. */
-    attach: (value) => {
-      bus = value;
-      const stop = value.subscribe(() => {
-        const match = value.getState().match;
-        untrack(() => {
-          if (match?.phase === 'over') showResults();
-          else if (results() !== undefined) setResults(scoreboard());
-        });
+  const attachBus = (value: GameBus) => {
+    bus = value;
+    const stop = value.subscribe(() => {
+      const match = value.getState().match;
+      untrack(() => {
+        if (match?.phase === 'over') showResults();
+        else if (results() !== undefined) setResults(scoreboard());
       });
-      return () => {
-        stop();
-        if (bus === value) bus = undefined;
-      };
-    },
-    /** A spectator has no match menu. */
-    escape: () => undefined,
-    /** Reads the current scoring rows. */
-    scores: () => bus?.getState().match ?? null
+    });
+    return () => {
+      stop();
+      if (bus === value) bus = undefined;
+    };
   };
   const observer: Observer = {
     /** Connects incoming updates only to the observer's running local simulation. */
@@ -202,16 +195,17 @@ export const Spectator = (props: { readonly link: WatchLink }) => {
   });
   return (
     <div data-spectator="">
-      <ClassicMatchContext value={owner}>
-        <Show when={game()}>
-          {(url) => <Game observer={observer} url={url()} />}
-        </Show>
-      </ClassicMatchContext>
+      <Show when={game()}>
+        {(url) => (
+          <Game attachBus={attachBus} observer={observer} url={url()} />
+        )}
+      </Show>
+
       <Show when={results()}>
         {(rows) => (
-          <div class="spectator-results">
+          <GameRoot class="spectator-results">
             <MatchResults rows={rows()} />
-          </div>
+          </GameRoot>
         )}
       </Show>
       <aside class="spectator-status">
