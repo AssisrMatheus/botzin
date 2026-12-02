@@ -1,5 +1,12 @@
 # @botzin/classic-directory-worker
 
+## 2026.12.2-23.37.28
+
+### Patch Changes
+
+- Updated dependencies
+  - @botzin/progression-wasm@2026.12.2-23.37.28
+
 ## 2026.12.2-23.21.38
 
 ### Patch Changes

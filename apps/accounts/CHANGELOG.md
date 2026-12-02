@@ -1,5 +1,12 @@
 # @botzin/accounts
 
+## 2026.12.2-23.37.28
+
+### Patch Changes
+
+- 0ffe666: Remove earned XP from account standings and show the player's nickname on its own. Players can redistribute their attributes freely.
+- Publish main commit `0ffe66626408326b58c1e8e800524d6cb53d29a1`.
+
 ## 2026.12.2-23.21.38
 
 ### Patch Changes

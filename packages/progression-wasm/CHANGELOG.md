@@ -1,5 +1,9 @@
 # @botzin/progression-wasm
 
+## 2026.12.2-23.37.28
+
+No changes in this release.
+
 ## 2026.12.2-23.21.38
 
 ### Patch Changes

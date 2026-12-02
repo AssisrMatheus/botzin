@@ -1,6 +1,6 @@
 [package]
 name = "botzin-progression-wasm"
-version = "2026.12.2-23.21.38"
+version = "2026.12.2-23.37.28"
 description = "The ADR 0062 award table of botzin-progression as a small WebAssembly module with a C ABI, for the TypeScript workers (T-528)."
 edition.workspace = true
 publish.workspace = true
