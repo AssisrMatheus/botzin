@@ -109,6 +109,27 @@ export const Game = (props: {
   const bus = createGameBus();
   const owner = useContext(ClassicMatchContext);
   onSettled(() => (props.attachBus ?? owner?.attach)?.(bus));
+  // spec: docs/specs/game/i18n.md#routes
+  onSettled(() => {
+    if (props.url?.match == null || props.benchmark) return undefined;
+    const playing = `${m.menu_buddy_playing()} · Botzin`;
+    const finished = `${m.menu_results()} · Botzin`;
+    const initial = document.title;
+    /** Reflects the match in the tab while keeping the page's metadata fixed. */
+    const update = () => {
+      const match = bus.getState().match;
+      if (!match) return;
+      const status = match.phase === 'over' ? finished : playing;
+      if (document.title !== status) document.title = status;
+    };
+    update();
+    const unsubscribe = bus.subscribe(update);
+    return () => {
+      unsubscribe();
+      if (document.title === playing || document.title === finished)
+        document.title = initial;
+    };
+  });
   // spec: docs/specs/ui/touch.md#the-controls-seam
   // The touch layer's link to the match's controls, and its tuning: one each per mount. The touch-only state is the
   // page's (`TouchOnlyContext`), or this mount's own from the URL override when the page provides none. The tuning slot

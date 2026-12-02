@@ -164,3 +164,10 @@ export const localeHomeUrl = () => {
     ? archivedHomeUrl()
     : `${url.pathname}?version=${encodeURIComponent(version)}`;
 };
+
+/** The permanent game address of a translation, absolute when the build has a public origin. */
+// spec: docs/specs/game/i18n.md#routes
+export const publicGameUrl = (locale: Locale, site: undefined | URL) => {
+  const path = `/${LOCALE_SEGMENTS[locale]}/${GAME_SEGMENT}`;
+  return site ? new URL(path, site).href : path;
+};

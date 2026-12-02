@@ -4,7 +4,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["$TURBO_EXTENDS$", "generate"],
-      "env": ["PUBLIC_BOTZIN_CLASSIC_RELAY"],
+      "env": ["BOTZIN_SITE_URL", "PUBLIC_BOTZIN_CLASSIC_RELAY"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "public/assets/**",

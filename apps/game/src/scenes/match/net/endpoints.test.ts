@@ -13,7 +13,11 @@ test('network endpoints are configured rather than hard-coded in production sour
     const glob = new Bun.Glob('**/*.{ts,tsx,js,jsx,mjs,cjs,astro,json,css}');
     for await (const name of glob.scan({ cwd: fileURLToPath(root) })) {
       if (name.endsWith('.test.ts') || name.endsWith('.test.tsx')) continue;
-      const source = await readFile(new URL(name, root), 'utf8');
+      // The JSON-LD vocabulary identifies structured data. The browser never connects to this URL.
+      const source = (await readFile(new URL(name, root), 'utf8')).replaceAll(
+        "'@context': 'https://schema.org'",
+        ''
+      );
       if (
         /(?:wss?|https?):\/\/[a-z0-9\x5b]|(?:stuns?|turns?):[a-z0-9\x5b]/iu.test(
           source

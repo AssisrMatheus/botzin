@@ -296,6 +296,7 @@ export default defineConfig({
       siteRoot: siteRoot()
     })
   ],
+  site: process.env.BOTZIN_SITE_URL || undefined,
   vite: {
     // Supply the local directory only to the dev server. A static release requires an explicit endpoint.
     define: {

@@ -155,6 +155,7 @@ jobs:
       - name: Build the stamped release and retain immutable versions
         if: steps.archives.outputs.reuse != 'true'
         env:
+          BOTZIN_SITE_URL: ${{ vars.BOTZIN_SITE_URL }}
           LIVE_KNOWN: ${{ steps.live.outputs.known }}
           LIVE_CLIENTS: ${{ steps.live.outputs.clients }}
         run: |

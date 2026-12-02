@@ -7,7 +7,11 @@ import Favicon from '../../_Favicon.astro';
 import { m } from '../../../../__generated__/paraglide/messages.js';
 import { setLocale } from '../../../../__generated__/paraglide/runtime.js';
 import { GameIsland } from '../../_GameIsland.tsx';
-import { LOCALE_ROUTES, localeOfSegment } from '../../_locale.ts';
+import {
+  LOCALE_ROUTES,
+  publicGameUrl,
+  localeOfSegment
+} from '../../_locale.ts';
 import { OFFLINE_BUILD } from '../../../pwa/browser.ts';
 import { BACKDROP_CSS } from '../../../pwa/build/icon.ts';
 // spec: docs/specs/ui/components.md#the-apps-global-stylesheet
@@ -31,6 +35,9 @@ if (locale === undefined) {
 }
 
 void setLocale(locale, { reload: false });
+const canonical = publicGameUrl(locale, Astro.site);
+const description = m.port_page_description({}, { locale });
+const heading = m.port_page_heading({}, { locale });
 ---
 
 <!doctype html>
@@ -61,13 +68,58 @@ void setLocale(locale, { reload: false });
         </>
       )
     }
-    <title>{m.port_page_title()}</title>
+    <title>{heading}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    {
+      LOCALE_ROUTES.map((route) => (
+        <link
+          rel="alternate"
+          hreflang={route.locale}
+          href={publicGameUrl(route.locale, Astro.site)}
+        />
+      ))
+    }
+    <link
+      rel="alternate"
+      hreflang="x-default"
+      href={publicGameUrl('en', Astro.site)}
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={heading} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:locale" content={locale === 'en' ? 'en_US' : 'pt_BR'} />
+    {
+      OFFLINE_BUILD && Astro.site && (
+        <meta
+          property="og:image"
+          content={
+            new URL(`${import.meta.env.BASE_URL}icons/icon-512.png`, Astro.site)
+              .href
+          }
+        />
+      )
+    }
+    <meta name="twitter:card" content="summary" />
+    <script
+      type="application/ld+json"
+      set:html={JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'VideoGame',
+        name: 'Botzin!!!',
+        description,
+        inLanguage: locale,
+        gamePlatform: 'Web browser',
+        url: canonical
+      }).replaceAll('<', '\\u003c')}
+    />
     {
       // spec: docs/specs/release/offline.md#the-page
     }
     <script src="../../../pwa/start.ts"></script>
   </head>
-  <body>
+  <body class="game-page">
     <noscript>{m.port_page_noscript()}</noscript>
     {
       // spec: docs/specs/game/shell.md#solid
@@ -76,5 +128,43 @@ void setLocale(locale, { reload: false });
       // the shell's container, which `styles/global.css` (the `legacy-shell` layer) selects.
     }
     <div id="game"><GameIsland client:load /></div>
+    <article class="game-guide">
+      <h1>{heading}</h1>
+      <p>{description}</p>
+      <p>{m.port_page_guide({}, { locale })}</p>
+      {
+        LOCALE_ROUTES.filter((route) => route.locale !== locale).map(
+          (route) => (
+            <a
+              lang={route.locale}
+              hreflang={route.locale}
+              href={publicGameUrl(route.locale, Astro.site)}
+            >
+              {route.locale === 'en' ? 'English' : 'Português (Brasil)'}
+            </a>
+          )
+        )
+      }
+    </article>
   </body>
 </html>
+
+<style is:global>
+  body.game-page {
+    overflow-y: auto;
+  }
+  /* Keep the game's fixed-position canvas and HUD inside its viewport as the article scrolls into view. */
+  #game {
+    height: 100%;
+    contain: layout paint;
+  }
+  .game-guide {
+    max-width: 42rem;
+    margin: auto;
+    padding: 1rem;
+    color: #f4f6f8;
+  }
+  .game-guide a {
+    color: inherit;
+  }
+</style>

@@ -122,3 +122,5 @@ Latest: [Room heartbeat expiry](2026-11-27-room-heartbeats.md). Previously: [Pub
 [E-mail verification](2026-12-01-email-verification.md) records the required, verified e-mail at registration, the token and injection rules, and what was not checked.
 
 [Bot feet on the ground](2026-12-01-bot-feet-on-the-ground.md) records the foot-ground harness, the ground drop, foot IK on every bot, the Options setting and what was not checked.
+
+[Localized game search previews](game-search.md) records the public URLs and the source of both descriptions.
