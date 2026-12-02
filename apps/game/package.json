@@ -78,5 +78,5 @@
     "typecheck": "tsc --noEmit"
   },
   "type": "module",
-  "version": "2026.12.2-22.48.13"
+  "version": "2026.12.2-22.54.20"
 }
