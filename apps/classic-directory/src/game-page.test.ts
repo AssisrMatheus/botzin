@@ -145,3 +145,18 @@ test('an unreadable stable channel keeps the 404 for a named pin and 503 for non
   ).toBe(404);
   expect((await gamePage(new Request(origin + '/br'), none)).status).toBe(503);
 });
+
+// spec: docs/specs/game/i18n.md#routes
+test('the deployed worker handles every public locale and game entry', async () => {
+  const config = Bun.JSONC.parse(
+    await Bun.file(new URL('../wrangler.jsonc', import.meta.url)).text()
+  );
+  for (const locale of ['en', 'br']) {
+    for (const suffix of ['', '/', '/game', '/game/']) {
+      expect(config).toHaveProperty(
+        'assets.run_worker_first',
+        expect.arrayContaining(['/' + locale + suffix])
+      );
+    }
+  }
+});
