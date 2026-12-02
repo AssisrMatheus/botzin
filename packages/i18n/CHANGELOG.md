@@ -1,5 +1,12 @@
 # @botzin/i18n
 
+## 2026.12.2-18.30.7
+
+### Patch Changes
+
+- 87e302a: Translate match recovery notices and mission descriptions in the selected client language.
+- Publish main commit `b80b98ecc23da501f829f694f0a5c5817c1db368`.
+
 ## 2026.12.2-13.23.11
 
 ### Patch Changes
