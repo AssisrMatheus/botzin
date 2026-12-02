@@ -1,5 +1,17 @@
 # @botzin/game
 
+## 2026.12.2-20.15.3
+
+### Minor Changes
+
+- 03f369d: Add low-lying ground fog to the swamp map on Modern Volumetrics quality medium, high and ultra, with GPU bot disturbance trails on high and ultra.
+
+### Patch Changes
+
+- Publish main commit `03f369df656699da22373857150e7d3b04b87648`.
+- Updated dependencies [03f369d](https://github.com/AssisrMatheus/botzin/commit/03f369df656699da22373857150e7d3b04b87648)
+  - @botzin/graphics-presets@2026.12.2-20.15.3
+
 ## 2026.12.2-19.15.2
 
 ### Minor Changes
