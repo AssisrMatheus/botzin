@@ -29,18 +29,42 @@ const actions = {
 };
 type Action = keyof typeof actions;
 
-/** Shows normal command states in the player's language and preserves specific simulation errors. */
+/** Player-facing statuses from the command queue and simulation (sandbox-bus.ts and sim/src/debug.rs). */
+const statusMessages: Readonly<Record<string, () => string>> = {
+  applied: m.sandbox_applied,
+  'bot does not belong to team': m.sandbox_error_wrong_team,
+  'bot spawn failed': m.sandbox_error_spawn_failed,
+  'bot tray is full': m.sandbox_error_tray_full,
+  'choose a living bot': m.sandbox_error_choose_bot,
+  'choose a living bot and weapon': m.sandbox_error_choose_weapon,
+  'choose a player': m.sandbox_error_choose_player,
+  'choose a team and bot type': m.sandbox_error_choose_team,
+  'client has no turn in this match': m.sandbox_error_no_turn,
+  'no match is running': m.sandbox_error_no_match,
+  'position needs three finite coordinates': m.sandbox_error_coordinates,
+  queued: m.sandbox_waiting,
+  ready: m.sandbox_ready,
+  'team has no available bot slot': m.sandbox_error_no_slot,
+  'the simulation refused a malformed command': m.sandbox_error_malformed,
+  'this match is not a sandbox': m.sandbox_error_not_sandbox,
+  'too many sandbox commands are waiting; try again':
+    m.sandbox_error_queue_full,
+  'unknown field item key': m.sandbox_error_unknown_item,
+  'unknown sandbox command': m.sandbox_error_unknown_command,
+  'waiting for the other player: the shared sandbox starts when both are in':
+    m.sandbox_error_waiting_peer
+};
+
+/** Resolves a command result while keeping raw simulation diagnostics off the panel. */
 const statusLabel = (status: string | undefined) => {
-  switch (status?.toLowerCase()) {
-    case 'applied':
-      return m.sandbox_applied();
-    case 'queued':
-      return m.sandbox_waiting();
-    case 'ready':
-      return m.sandbox_ready();
-    default:
-      return status ?? '';
-  }
+  if (!status) return '';
+  const key = status
+    .toLowerCase()
+    .replace(/^unsupported in the mvp simulation: debug: /u, '');
+  const message = Object.hasOwn(statusMessages, key)
+    ? statusMessages[key]
+    : undefined;
+  return message ? message() : m.sandbox_error_refused();
 };
 
 type SandboxOption = {

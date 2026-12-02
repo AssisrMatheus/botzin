@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
+import {
+  getLocale,
+  setLocale
+} from '../../../__generated__/paraglide/runtime.js';
 import { ACTIVE_MATCH_KEY, type RecordStorage } from './active-match.ts';
 import {
   bootNotice,
@@ -299,4 +303,18 @@ describe('the notice the page shows', () => {
       }
     }
   });
+});
+
+// spec: docs/specs/game/i18n.md#messages
+test('the retired-version notice uses Brazilian Portuguese on the Portuguese page', async () => {
+  const previous = getLocale();
+  try {
+    await setLocale('pt-BR', { reload: false });
+    const decision = decide('2026-11-17-22.6.0', RECORD, []);
+    expect(decision.kind === 'cleared' && bootNotice(decision)).toBe(
+      `A partida na sala ${ROOM} requer a versão ${RECORD.versions.client} do jogo, que não está mais disponível.`
+    );
+  } finally {
+    await setLocale(previous, { reload: false });
+  }
 });

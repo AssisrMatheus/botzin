@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
+import {
+  getLocale,
+  setLocale
+} from '../../../__generated__/paraglide/runtime.js';
 import { decideRoomPin, resolveRoomPin } from './room-pin.ts';
 
 const PINNED = '2026-11-17-22.5.0';
@@ -118,4 +122,23 @@ describe('resolveRoomPin', () => {
     expect(decision).toEqual({ kind: 'stay' });
     expect(fetches).toBe(0);
   });
+});
+
+// spec: docs/specs/game/i18n.md#messages
+test('the retired-version notice uses Brazilian Portuguese on the Portuguese page', async () => {
+  const previous = getLocale();
+  try {
+    await setLocale('pt-BR', { reload: false });
+    const input = { current: CURRENT, live: true, pinned: PINNED };
+    expect(decideRoomPin({ ...input, published: [] })).toEqual({
+      kind: 'forget',
+      reason: `A sala salva requer a versão ${PINNED} do jogo, que não está mais disponível.`
+    });
+    expect(decideRoomPin({ ...input, published: undefined })).toEqual({
+      kind: 'unavailable',
+      reason: `A sala salva requer a versão ${PINNED} do jogo. Não foi possível consultar a lista de versões disponíveis.`
+    });
+  } finally {
+    await setLocale(previous, { reload: false });
+  }
 });

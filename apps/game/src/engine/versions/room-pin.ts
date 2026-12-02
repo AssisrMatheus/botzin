@@ -3,6 +3,8 @@
 // while the room's match is in progress. `decideRoomPin` is pure; `resolveRoomPin` asks whether the match is live and
 // fetches the published list only when the pin differs, with both reads passed in.
 
+import { m } from '../../../__generated__/paraglide/messages.js';
+
 /** What the page does with a saved room's client pin. */
 export type RoomPinDecision =
   | {
@@ -47,7 +49,7 @@ export const decideRoomPin = (input: {
   if (input.published === undefined) {
     return {
       kind: 'unavailable',
-      reason: `your saved room needs client ${input.pinned}, and the list of published clients could not be read`
+      reason: m.port_room_version_unavailable({ version: input.pinned })
     };
   }
 
@@ -55,7 +57,7 @@ export const decideRoomPin = (input: {
     ? { kind: 'follow' }
     : {
         kind: 'forget',
-        reason: `your saved room needs client ${input.pinned}, which is no longer published`
+        reason: m.port_room_version_retired({ version: input.pinned })
       };
 };
 
