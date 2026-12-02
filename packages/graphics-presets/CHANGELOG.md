@@ -1,5 +1,12 @@
 # @botzin/graphics-presets
 
+## 2026.12.2-21.30.52
+
+### Patch Changes
+
+- Publish main commit `c7ab51984457f16425cfde199bbf38e2a539b8a9`.
+- c7ab519: Draw the swamp ground fog only at Volumetrics quality high and ultra, denser at ultra.
+
 ## 2026.12.2-20.57.51
 
 ### Patch Changes
