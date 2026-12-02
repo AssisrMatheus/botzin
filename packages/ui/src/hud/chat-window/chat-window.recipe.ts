@@ -16,13 +16,13 @@ export const chatWindowRecipe = cva({
 export const chatWindowParts = {
   fill: 'absolute bg-(--game-chat-bg)',
   line: 'm-0 break-words',
-  lines: 'block',
+  lines: 'mb-auto shrink-0',
   /**
    * The log's window: the first row at the top, and once the rows are taller than the window the newest stays at the
    * bottom and the oldest leave at the top (`chatHud.cs:131` `scrollToBottom`). A reversed column holding one block of
-   * rows, aligned `safe flex-end`: the top while the block fits, the bottom once it overflows. No script measures it.
+   * rows. Its auto bottom margin takes spare height while short and collapses once the rows overflow.
    */
-  list: 'absolute flex flex-col-reverse overflow-hidden [justify-content:safe_flex-end]'
+  list: 'absolute flex flex-col-reverse overflow-hidden'
 } as const;
 
 /**
