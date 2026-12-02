@@ -116,13 +116,14 @@ body {
   background: transparent;
   border: 0;
   color: inherit;
-  line-height: 1;
   font: inherit;
+  line-height: 1;
   cursor: pointer;
 }
 
 .overlay {
   position: absolute;
+  z-index: 2;
   inset: 0;
   display: grid;
   place-items: center;
@@ -228,7 +229,7 @@ body {
 }
 
 /* The wrapper adds no box. Collapsed by default: `display: none` keeps every element and its text in the DOM for the checks. */
-.debug {
+.debug:not([hidden]) {
   display: contents;
 }
 

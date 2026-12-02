@@ -68,7 +68,8 @@ describe('the status overlays', () => {
       const html = renderStatus(status);
 
       expect(html).toContain('data-testid="hud-overlay"');
-      expect(html).not.toContain('data-testid="hud-panel"');
+      expect(html).toContain('data-testid="hud-status"');
+      expect(html).toMatch(/<div[^>]*class="debug"[^>]*hidden/u);
       expect(html).toContain(portuguese);
       expect(html).not.toContain(english);
     }

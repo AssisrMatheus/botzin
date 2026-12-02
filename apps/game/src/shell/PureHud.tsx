@@ -400,12 +400,21 @@ const DebugPanels = (props: PureHudProps) => {
   // F9 toggles the panels; the listener goes with the panels, and only where the tab is offered.
   onSettled(() =>
     untrack(controls)
-      ? useHotkey('F9', () => setOpen((value) => !value), window)
+      ? useHotkey(
+          'F9',
+          () => {
+            if (props.status === 'ready') setOpen((value) => !value);
+          },
+          window
+        )
       : undefined
   );
 
   return (
-    <div class={open() ? 'debug open' : 'debug'}>
+    <div
+      class={open() ? 'debug open' : 'debug'}
+      hidden={props.status !== 'ready'}
+    >
       <ShellPanel
         backend={props.backend}
         device={props.device}
@@ -453,9 +462,7 @@ export const PureHud = (props: PureHudProps) => {
       data-testid="hud"
       style={{ '--ui-scale': props.scale }}
     >
-      <Show when={props.status === 'ready'}>
-        <DebugPanels {...props} />
-      </Show>
+      <DebugPanels {...props} />
       <Show when={props.notice !== undefined && props.notice !== ''}>
         <p class="notice" data-testid="versions-notice" role="status">
           {props.notice}
