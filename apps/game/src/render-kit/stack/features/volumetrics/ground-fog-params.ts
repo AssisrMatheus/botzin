@@ -23,8 +23,37 @@ export const DISTURBANCE_SIZE = 128;
 /** Resolution per axis of the procedural seamless 2D noise texture. */
 export const NOISE_TEX_SIZE = 256;
 
-/** Maximum simultaneous moving disturbers (bots) injected per frame into the trail simulation. */
-export const MAX_DISTURBERS = 16;
+/** Maximum simultaneous movers (bots, projectiles, items) tracked per frame by the trail simulation. */
+export const MAX_DISTURBERS = 24;
+
+/** Floats per mover: scene `x, y, z`, brush radius scale, entity id, vanish burst radius (m, 0 for none). */
+export const DISTURBER_STRIDE = 6;
+
+/** Maximum live bursts (impacts and landings). */
+export const MAX_BURSTS = 8;
+
+/** Brushes the simulation reads per step: the movers and the bursts. */
+export const MAX_BRUSHES = MAX_DISTURBERS + MAX_BURSTS;
+
+/** Seconds a burst keeps pushing the fog outward. */
+export const BURST_SECONDS = 0.25;
+
+/** Height (m) above the ground under which a mover counts as inside the fog layer for a landing. */
+export const LANDING_HEIGHT = 0.6;
+
+/** Slowest fall (m/s) into the layer that makes a landing burst. */
+export const LANDING_MIN_SPEED = 1.5;
+
+/** Height (m) above the ground under which a vanishing projectile is an impact on the ground. */
+export const IMPACT_HEIGHT = 2.5;
+
+/** Radius (m) of the burst a projectile's ground impact leaves. */
+export const IMPACT_BURST_RADIUS = 5;
+
+/** Radius (m) of a landing's burst from the fall speed (m/s): a hop clears little, a long fall a wide ring. */
+// spec: docs/modern-rendering/fog.md#ground-fog
+export const landingBurstRadius = (fallSpeed: number) =>
+  Math.min(Math.max(1.4 + 0.22 * fallSpeed, 1.6), 4.5);
 
 /** Raw Torque terrain heights are 11.5 fixed point (`fixedToFloat`, `terrData.h`). */
 const HEIGHT_SCALE = 0.03125;
@@ -67,7 +96,7 @@ export const groundFogLevers = defineLevers(
     },
     carveRadius: {
       cite: 'base radius (m) of each bot trail brush in the disturbance simulation (a projectile uses 0.6 of it)',
-      number: [1.6, 0.3, 5, 0.05]
+      number: [0.9, 0.3, 5, 0.05]
     },
     carveSpeed: {
       cite: 'rate (1/s) at which a moving bot carves through the ground fog',

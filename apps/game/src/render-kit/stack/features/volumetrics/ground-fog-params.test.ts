@@ -12,6 +12,10 @@ import {
   groundFogLevers,
   groundFogRenderOrder,
   groundFogThickness,
+  landingBurstRadius,
+  MAX_BRUSHES,
+  MAX_BURSTS,
+  MAX_DISTURBERS,
   snapGridCell
 } from './ground-fog-params.ts';
 
@@ -113,5 +117,19 @@ describe('snapGridCell & generateSeamlessNoise', () => {
     expect(groundFogLevers.defaults.enabled).toBe(true);
     expect(groundFogLevers.defaults.disturbance).toBe(true);
     expect(Object.keys(groundFogLevers.spec).length).toBeGreaterThan(10);
+  });
+});
+
+describe('landingBurstRadius', () => {
+  // spec: docs/modern-rendering/fog.md#ground-fog
+  test('grows with the fall speed between its floor and its ceiling', () => {
+    expect(landingBurstRadius(0)).toBe(1.6);
+    expect(landingBurstRadius(5)).toBeCloseTo(2.5, 6);
+    expect(landingBurstRadius(10)).toBeGreaterThan(landingBurstRadius(5));
+    expect(landingBurstRadius(100)).toBe(4.5);
+  });
+
+  test('the brushes hold every mover and every burst', () => {
+    expect(MAX_BRUSHES).toBe(MAX_DISTURBERS + MAX_BURSTS);
   });
 });

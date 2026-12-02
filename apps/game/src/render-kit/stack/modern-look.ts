@@ -348,8 +348,8 @@ export const MAP_LOOKS: Readonly<
       coverageCutoff: 0.12,
       coverageScale: 0.012,
       coverageSoftness: 0.45,
-      density: 1.6,
-      height: 1,
+      density: 0.5,
+      height: 0.4,
       hillScale: 0.035,
       lighting: 0.7,
       windScale: 0.03

@@ -600,9 +600,14 @@ quality (`volumetricsQuality.json` `fog.groundFog`): off on `classic` and `low`,
   water when the eye is above water and before water when submerged.
 - **Disturbance trails (`medium` and up)**: when `fog.groundFogDisturbance` is true and the `groundFog.disturbance`
   lever is on, a 128×128 GPU ping-pong compute simulation (`StorageTexture` A↔B, shallow-water continuity + pressure +
-  vorticity confinement + exponential refill) carves trails and wakes from the render positions of live bots and
-  projectiles (up to 16 movers, zero per-frame CPU allocation). A mover stirs the fog only near the ground: its brush
-  fades out between 1.5 m and 3 m above the terrain. A device without compute draws the sheet without trails.
+  vorticity confinement + exponential refill) carves trails and wakes from the render positions of every moving solid:
+  live bots, projectiles and items (care packages), up to 24 movers tracked by entity id, zero per-frame CPU
+  allocation. A mover stirs the fog only near the ground: its brush fades out between 1.5 m and 3 m above the terrain.
+  A device without compute draws the sheet without trails.
+- **Bursts**: a short outward push (0.25 s) that clears a disc at once and throws the fog to its rim, up to 8 live.
+  A **landing** starts one when a mover falls into the layer (from above 0.6 m to under it, faster than 1.5 m/s), its
+  radius growing with the fall speed (`landingBurstRadius`, 1.6 m to 4.5 m): a jump, a dropped care package, a shell.
+  An **impact** starts a 5 m one where a projectile leaves the entity list within 2.5 m of the ground.
 - **Levers**: `groundFog` group (`ground-fog-params.ts`), dev/debug builds only.
 
 ## Covers

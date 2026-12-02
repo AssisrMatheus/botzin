@@ -80,12 +80,20 @@ import { TERRAIN_BLOCK_SQUARES } from '../../../world/world-environment.ts';
 import { activeLook, type GroundFogLook } from '../../modern-look.ts';
 import {
   buildTerrainHeightDryField,
+  BURST_SECONDS,
   DISTURBANCE_SIZE,
+  DISTURBER_STRIDE,
   generateSeamlessNoise,
   GROUND_FOG_GRID_RES,
   groundFogRenderOrder,
   type GroundFogTerrain,
   type GroundFogTuning,
+  IMPACT_HEIGHT,
+  LANDING_HEIGHT,
+  LANDING_MIN_SPEED,
+  landingBurstRadius,
+  MAX_BRUSHES,
+  MAX_BURSTS,
   MAX_DISTURBERS,
   NOISE_TEX_SIZE,
   snapGridCell
@@ -104,7 +112,7 @@ const DRAPE_DIRS: readonly (readonly [number, number])[] = [
 ];
 
 /** Maximum delta-time (s) fed to the disturbance simulation per frame. */
-/** A brush moving further than this in one step (sheet UV) changed owner: its trail restarts. */
+/** A brush moving further than this in one step (sheet UV) teleported: its trail restarts. */
 const MAX_BRUSH_STEP_UV = 0.08;
 
 /** Height (m) above the ground at which a mover no longer stirs the fog, and the fade below it. */
@@ -117,6 +125,9 @@ const HEIGHT_SCALE = 0.03125;
 
 /** Mask of a terrain block's square index (the block repeats). */
 const TERRAIN_SIDE_MASK = TERRAIN_BLOCK_SQUARES - 1;
+
+/** A burst's outward push, in units of the walking push speed. */
+const BURST_PUSH = 2;
 
 const MAX_SIM_DT = 0.05;
 
@@ -315,11 +326,11 @@ export const createGroundFog = (
   const uSimPushReach = uniform(1.5 / (tuning.radius * 2));
   const uSimBrushCount = uniform(0, 'int');
   const brushFromValues = Array.from(
-    { length: MAX_DISTURBERS },
+    { length: MAX_BRUSHES },
     () => new Vector4()
   );
   const brushToValues = Array.from(
-    { length: MAX_DISTURBERS },
+    { length: MAX_BRUSHES },
     () => new Vector4()
   );
   const uBrushesFrom = uniformArray(brushFromValues, 'vec4');
@@ -440,24 +451,33 @@ export const createGroundFog = (
         const dist = length(offset);
         // Carve footprint along the bot's capsule segment (guard radius > 0 so smoothstep never divides by zero).
         const r = max(f.z, 1e-4);
+        // `w` holds the brush weight, plus a burst strength above 1 (an impact or a landing clears its disc at once).
+        const weight = min(f.w, 1);
+        const burst = max(f.w.sub(1), 0);
         const carveMask = float(1)
           .sub(smoothstep(r.mul(0.35), r, dist))
-          .mul(f.w);
+          .mul(weight);
 
-        carved.assign(mix(carved, float(1), carveMask.mul(carveK)));
+        carved.assign(mix(carved, float(1), carveMask.mul(max(carveK, burst))));
 
         // Stir velocity around the moving bot (standing bots leave velocity calm).
         const bodySpeed = length(to.zw);
         const pushMask = float(1)
           .sub(smoothstep(r, r.mul(1.6).add(uSimPushReach.mul(0.5)), dist))
-          .mul(f.w)
-          .mul(smoothstep(0, uSimWaveSpeed.max(1e-4), bodySpeed));
+          .mul(weight)
+          .mul(max(smoothstep(0, uSimWaveSpeed.max(1e-4), bodySpeed), burst));
         const outward = offset.div(max(dist, 1e-5));
         const targetVel = to.zw
           .mul(SIM_DRAG)
-          .add(outward.mul(min(bodySpeed, uSimPushSpeed)));
+          .add(
+            outward.mul(
+              min(bodySpeed, uSimPushSpeed).add(
+                burst.mul(uSimPushSpeed).mul(BURST_PUSH)
+              )
+            )
+          );
 
-        v.assign(mix(v, targetVel, pushMask.mul(injectK)));
+        v.assign(mix(v, targetVel, pushMask.mul(max(injectK, burst))));
       });
 
       const maxSpeed = max(uSimPushSpeed.mul(2), 0.05);
@@ -756,11 +776,28 @@ export const createGroundFog = (
   let lastSeconds = Number.NaN;
   let pingPong = 0;
 
-  // Bot disturber tracking: previous world XZ per bot slot (preallocated).
-  const currDisturbers = new Float32Array(MAX_DISTURBERS * 4);
-  const prevDisturbers = new Float32Array(MAX_DISTURBERS * 3);
-  const prevDisturberValid = new Uint8Array(MAX_DISTURBERS);
+  // Mover tracking by entity id (preallocated): last scene position, height above the ground and vanish burst.
+  const currDisturbers = new Float32Array(MAX_DISTURBERS * DISTURBER_STRIDE);
+  const trackId = new Int32Array(MAX_DISTURBERS).fill(-1);
+  const trackPos = new Float32Array(MAX_DISTURBERS * 3);
+  const trackAbove = new Float32Array(MAX_DISTURBERS);
+  const trackVanish = new Float32Array(MAX_DISTURBERS);
+  const trackSeen = new Uint8Array(MAX_DISTURBERS);
   let disturberCount = 0;
+  // Live bursts (an impact, a landing): scene `x, z`, radius (m) and the seconds left.
+  const bursts = new Float32Array(MAX_BURSTS * 4);
+  let nextBurst = 0;
+
+  /** Starts a burst at a scene point; the oldest is reused when every slot is live. */
+  const addBurst = (x: number, z: number, radius: number) => {
+    const base = nextBurst * 4;
+
+    bursts[base] = x;
+    bursts[base + 1] = z;
+    bursts[base + 2] = radius;
+    bursts[base + 3] = BURST_SECONDS;
+    nextBurst = (nextBurst + 1) % MAX_BURSTS;
+  };
 
   const eyeScratch = new Vector3();
 
@@ -919,40 +956,54 @@ export const createGroundFog = (
         const invDt = 1 / Math.max(dt, 0.001);
         const baseRadiusUv = tuning.carveRadius / fogSize;
 
-        for (
-          let i = 0;
-          i < disturberCount && brushCount < MAX_DISTURBERS;
-          i += 1
-        ) {
-          const bx = currDisturbers[i * 4] ?? 0;
-          const by = currDisturbers[i * 4 + 1] ?? 0;
-          const bz = currDisturbers[i * 4 + 2] ?? 0;
-          const bRad = currDisturbers[i * 4 + 3] ?? 1;
+        trackSeen.fill(0);
+
+        for (let i = 0; i < disturberCount; i += 1) {
+          const at = i * DISTURBER_STRIDE;
+          const bx = currDisturbers[at] ?? 0;
+          const by = currDisturbers[at + 1] ?? 0;
+          const bz = currDisturbers[at + 2] ?? 0;
+          const bRad = currDisturbers[at + 3] ?? 1;
+          const id = currDisturbers[at + 4] ?? 0;
+          let slot = trackId.indexOf(id);
+          const known = slot !== -1;
+
+          if (!known) slot = trackId.indexOf(-1);
+          if (slot === -1) continue;
+
+          const above = by - groundHeightAt(bx, bz);
+          const prevX = known ? (trackPos[slot * 3] ?? bx) : bx;
+          const prevY = known ? (trackPos[slot * 3 + 1] ?? by) : by;
+          const prevZ = known ? (trackPos[slot * 3 + 2] ?? bz) : bz;
+          const fallSpeed = (prevY - by) * invDt;
+
+          // Something dropping into the layer (a jump's landing, a falling crate, a shell) throws the fog outward.
+          if (
+            known &&
+            (trackAbove[slot] ?? 0) > LANDING_HEIGHT &&
+            above <= LANDING_HEIGHT &&
+            fallSpeed > LANDING_MIN_SPEED
+          ) {
+            addBurst(bx, bz, landingBurstRadius(fallSpeed) * bRad);
+          }
+
+          trackId[slot] = id;
+          trackPos[slot * 3] = bx;
+          trackPos[slot * 3 + 1] = by;
+          trackPos[slot * 3 + 2] = bz;
+          trackAbove[slot] = above;
+          trackVanish[slot] = currDisturbers[at + 5] ?? 0;
+          trackSeen[slot] = 1;
+
           const toU = (bx - originX) / fogSize + 0.5;
           const toV = (bz - originZ) / fogSize + 0.5;
 
-          if (toU < -0.05 || toU > 1.05 || toV < -0.05 || toV > 1.05) {
-            prevDisturberValid[i] = 0;
-            continue;
-          }
+          if (toU < -0.05 || toU > 1.05 || toV < -0.05 || toV > 1.05) continue;
 
-          let fromU = toU;
-          let fromV = toV;
+          let fromU = (prevX - originX) / fogSize + 0.5;
+          let fromV = (prevZ - originZ) / fogSize + 0.5;
 
-          if (prevDisturberValid[i] === 1) {
-            const px = prevDisturbers[i * 3] ?? bx;
-            const pz = prevDisturbers[i * 3 + 2] ?? bz;
-
-            fromU = (px - originX) / fogSize + 0.5;
-            fromV = (pz - originZ) / fogSize + 0.5;
-          }
-
-          prevDisturbers[i * 3] = bx;
-          prevDisturbers[i * 3 + 1] = by;
-          prevDisturbers[i * 3 + 2] = bz;
-          prevDisturberValid[i] = 1;
-
-          // A slot that changed owner (an entity left the list) would smear a streak across the sheet: start afresh.
+          // A teleport (a respawn) would smear a streak across the sheet: start afresh.
           if (
             Math.abs(toU - fromU) > MAX_BRUSH_STEP_UV ||
             Math.abs(toV - fromV) > MAX_BRUSH_STEP_UV
@@ -962,28 +1013,63 @@ export const createGroundFog = (
           }
 
           // Only what moves inside the layer stirs it: fade the brush out above the fog top.
-          const above = by - groundHeightAt(bx, bz);
           const reach = Math.min(
             Math.max((BRUSH_CEILING - above) / BRUSH_CEILING_FADE, 0),
             1
           );
 
-          if (reach <= 0) continue;
+          if (reach <= 0 || brushCount >= MAX_BRUSHES - MAX_BURSTS) continue;
 
-          const velU = (toU - fromU) * invDt;
-          const velV = (toV - fromV) * invDt;
           const fromVec = brushFromValues[brushCount];
           const toVec = brushToValues[brushCount];
 
           if (fromVec !== undefined && toVec !== undefined) {
             fromVec.set(fromU, fromV, baseRadiusUv * bRad, reach);
-            toVec.set(toU, toV, velU, velV);
+            toVec.set(toU, toV, (toU - fromU) * invDt, (toV - fromV) * invDt);
             brushCount += 1;
           }
         }
 
-        for (let i = disturberCount; i < MAX_DISTURBERS; i += 1) {
-          prevDisturberValid[i] = 0;
+        // A mover that left the list near the ground with a vanish burst (a projectile's impact) blows the fog away.
+        for (let slot = 0; slot < MAX_DISTURBERS; slot += 1) {
+          if (trackId[slot] === -1 || trackSeen[slot] === 1) continue;
+
+          const vanish = trackVanish[slot] ?? 0;
+
+          if (vanish > 0 && (trackAbove[slot] ?? 0) < IMPACT_HEIGHT) {
+            addBurst(
+              trackPos[slot * 3] ?? 0,
+              trackPos[slot * 3 + 2] ?? 0,
+              vanish
+            );
+          }
+
+          trackId[slot] = -1;
+        }
+
+        for (let index = 0; index < MAX_BURSTS; index += 1) {
+          const base = index * 4;
+          const left = bursts[base + 3] ?? 0;
+
+          if (left <= 0) continue;
+
+          bursts[base + 3] = left - dt;
+
+          const u = ((bursts[base] ?? 0) - originX) / fogSize + 0.5;
+          const v = ((bursts[base + 1] ?? 0) - originZ) / fogSize + 0.5;
+          const fromVec = brushFromValues[brushCount];
+          const toVec = brushToValues[brushCount];
+
+          if (fromVec !== undefined && toVec !== undefined) {
+            fromVec.set(
+              u,
+              v,
+              (bursts[base + 2] ?? 0) / fogSize,
+              1 + left / BURST_SECONDS
+            );
+            toVec.set(u, v, 0, 0);
+            brushCount += 1;
+          }
         }
 
         uSimBrushCount.value = brushCount;
@@ -997,18 +1083,22 @@ export const createGroundFog = (
           pingPong = 0;
           uPhase.value = 0;
         }
+      } else if (!runDisturbance) {
+        // A paused sim forgets its movers, so resuming starts no stale burst.
+        trackId.fill(-1);
       }
     },
     /** Number of live GPU resources owned (geometry + material + noise + terrain + optional 2 storage textures). */
     ownedResources: () => (hasDisturbance ? 6 : 4),
     /**
-     * Updates the current frame's bot disturber positions (scene-space `x, y, z, radiusScale` tuples, packed into a
-     * flat `Float32Array`, zero allocation).
+     * Updates the current frame's movers: `DISTURBER_STRIDE` floats each (scene-space `x, y, z`, the brush radius
+     * scale, the entity id, and the radius in metres of the burst it leaves when it vanishes near the ground, 0 for
+     * none), packed into a flat `Float32Array`, zero allocation.
      */
     setDisturbers: (packed: Float32Array, count: number) => {
       const n = Math.min(Math.max(count, 0), MAX_DISTURBERS);
 
-      for (let i = 0; i < n * 4; i += 1) {
+      for (let i = 0; i < n * DISTURBER_STRIDE; i += 1) {
         currDisturbers[i] = packed[i] ?? 0;
       }
 

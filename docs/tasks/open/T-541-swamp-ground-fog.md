@@ -61,3 +61,13 @@ None.
   its slot changes owner.
 - **Not verified in frames:** the real-GPU capture still fails while another job holds the VRAM (browser daemon gave
   no response, `work/t-541/capture.log`).
+
+### Owner feedback 2 (2026-12-02, main loop)
+
+- **Owner (seen in the worktree's dev server):** height 0.4, density 0.5; a smaller bot radius; projectiles, their
+  impacts, jump landings and care packages must displace the fog (any solid).
+- **Changes:** swamp look height 0.4 and density 0.5; `groundFog.carveRadius` 1.6 to 0.9; movers are tracked by entity
+  id (bots, projectiles, items); landing bursts and projectile impact bursts (`fog.md#ground-fog`, "Bursts").
+- **Open:** the owner cannot drag the lever sliders in the Inspector; the `groundFog` binding is the same as the
+  `volumetrics` group's, so the cause is not in this task's code and is not found yet.
+- **Not verified in frames by the main loop** (VRAM still held by another job); unit tests and typecheck pass.
