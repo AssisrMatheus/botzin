@@ -7,6 +7,8 @@ one before starting work.
 
 [Client localization](2026-12-02-client-localization.md) records the English and Portuguese catalog checks and the client surfaces moved to Paraglide.
 
+[Projectile glow shadows](2026-12-02-projectile-shadows.md) covers the NovaGun lens and Modern sun shadow casters.
+
 [Space World sky](2026-12-02-space-world-sky.md) replaces Space World's non-Classic clouds with a fixed orbital sky (stars, illuminated-atmosphere Earth, bare Moon, ringed Saturn) gated on native skybox visibility.
 
 [Rank screen](2026-12-02-rank-screen.md) replaces the Help screen with the ranking: own badge, next badge and a virtualized list opening on the player.

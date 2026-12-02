@@ -14,6 +14,7 @@ import {
   vertexStage
 } from 'three/tsl';
 import {
+  AdditiveBlending,
   AmbientLight,
   Color,
   DataTexture,
@@ -593,10 +594,18 @@ export const createSceneLighting = (
       const mesh = node as Mesh;
       const shadowless = mesh.userData[SHADOWLESS] === true;
 
-      mesh.castShadow = shadows && role.cast && !shadowless;
+      const materials = materialsOf(mesh);
+
+      // DTS glow cards (including NovaGun's lenz quad) add light across a textured rectangle.
+      // Only geometry with a light-blocking material belongs in the sun's depth map.
+      mesh.castShadow =
+        shadows &&
+        role.cast &&
+        !shadowless &&
+        materials.some((material) => material.blending !== AdditiveBlending);
       mesh.receiveShadow = shadows && role.receive && !shadowless;
 
-      for (const material of materialsOf(mesh)) {
+      for (const material of materials) {
         // The shadow nodes are part of the compiled pipeline, so a flag that flips at run time needs a rebuild.
         material.needsUpdate = true;
       }

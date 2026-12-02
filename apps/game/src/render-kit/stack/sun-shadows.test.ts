@@ -8,6 +8,7 @@ import { describe, expect, test } from 'bun:test';
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 import { texture } from 'three/tsl';
 import {
+  AdditiveBlending,
   BoxGeometry,
   DepthTexture,
   HalfFloatType,
@@ -119,6 +120,12 @@ describe('the sun shadow in the pipeline', () => {
   test('each level puts its cascades on the sun; high and ultra add the contact shadows to the lighting seam', () => {
     for (const [level, values] of Object.entries(LEVELS)) {
       const { caster, lighting, pipeline, renderer, settings } = stage();
+      const lens = new Mesh(
+        caster.geometry,
+        new MeshStandardNodeMaterial({ blending: AdditiveBlending })
+      );
+
+      caster.add(lens);
       const report = settings.set('shadowQuality', level);
 
       expect(report instanceof Error).toBe(false);
@@ -136,6 +143,7 @@ describe('the sun shadow in the pipeline', () => {
       expect(renderer.shadowMap.enabled).toBe(true);
       expect(renderer.shadowMap.type).toBe(PCFShadowMap);
       expect(caster.castShadow).toBe(true);
+      expect(lens.castShadow).toBe(false);
       expect(caster.receiveShadow).toBe(true);
       expect(pipeline.ownedResources()['sun-shadows']).toBe(
         values.cascades + (values.contact === null ? 0 : 3)

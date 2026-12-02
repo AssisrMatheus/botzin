@@ -416,6 +416,7 @@ old shadow maps and contact target are freed after the next frame (ADR 0018 Deci
 **Casters and receivers** are the roots registered with `createSceneLighting().register`: the terrain, statics,
 interiors and scene objects cast and receive; bots and items cast and receive; projectiles cast; the foliage casts
 (alpha-tested: r187's shadow pass copies the caster's `alphaTest` and multiplies its map's alpha in, `Renderer.js:3680-3770`).
+Meshes made entirely of additive materials, such as the glow card on a NovaGun projectile, contribute light and cast no sun shadow.
 The terrain casts into the cascades because the static sun shadow is not built (`terrainCastsInCascades`,
 `STATIC_SUN_SHADOW_BUILT`): T-458 sets it, and the terrain then leaves the cascades on levels that ask for it. Water,
 particles and the sky neither cast nor receive (unlit). A mesh flagged `userData.shadowless` (`scene-lighting.ts` `SHADOWLESS`)
