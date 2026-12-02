@@ -1,5 +1,12 @@
 # @botzin/storybook
 
+## 2026.12.2-18.15.1
+
+### Patch Changes
+
+- Updated dependencies [35e0330](https://github.com/AssisrMatheus/botzin/commit/35e03303b4b01b1a598b94fd0d193d7ac2af9ee9)
+  - @botzin/ui@2026.12.2-18.15.1
+
 ## 2026.12.2-14.52.42
 
 ### Patch Changes
