@@ -243,6 +243,17 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
         rows.first().map_or(Ok(0), |row| row.get_i64("n"))
     }
 
+    /// Counts the ranked accounts that sort before `row`: its zero-based index in the ranking.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database or row decoding failures.
+    pub async fn ranked_index(&self, row: &ProgressionRow) -> Result<i64, StoreError> {
+        let (sql, vals) =
+            ledger::count_ranked_before(row.points, row.reached_at, row.created_at, &row.id);
+        let rows = self.executor().query_all(&sql, &vals.0).await?;
+        rows.first().map_or(Ok(0), |first| first.get_i64("n"))
+    }
+
     /// Loads one page of the ranking in rank order (committed points only).
     ///
     /// # Errors

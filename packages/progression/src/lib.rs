@@ -17,6 +17,6 @@ pub use award::{
     gain_multiplier, kill_points, loss_multiplier,
 };
 pub use standing::{
-    CpuDifficulty, MAX_PATENT, RankEntry, cpu_badge, level_for, page_positions, patent, positions,
-    rank_order, room_allowed,
+    CpuDifficulty, MAX_PATENT, RankEntry, cpu_badge, level_for, next_patent, page_positions,
+    patent, positions, rank_order, room_allowed,
 };

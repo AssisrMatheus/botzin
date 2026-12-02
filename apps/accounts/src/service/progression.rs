@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use botzin_progression::{RankEntry, page_positions, patent};
+use botzin_progression::{RankEntry, next_patent, page_positions, patent};
 use serde::{Deserialize, Serialize};
 
 use super::{AccountService, Clock, Entropy, HttpRequest, HttpResponse};
@@ -233,6 +233,39 @@ struct RankingAnswer {
     total: i64,
     /// The page, in rank order.
     entries: Vec<RankingEntryView>,
+    /// The signed-in account's own place, with `?around=me` on a ranked account only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    viewer: Option<RankingViewer>,
+}
+
+/// The patente badge above the viewer's and the committed points where it starts.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NextPatentView {
+    /// Badge 2 to 9.
+    patent: u8,
+    /// Committed points where it starts.
+    points: i64,
+}
+
+/// The viewer's own ranking place (`?around=me`).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RankingViewer {
+    /// Zero-based row index in the full ranking.
+    index: u64,
+    /// Position; tied accounts share one.
+    position: u32,
+    /// Display username.
+    username: String,
+    /// Committed points.
+    points: i64,
+    /// Patente badge.
+    patent: u8,
+    /// Committed level.
+    level: u8,
+    /// The next patente badge, `null` at the top one.
+    next_patent: Option<NextPatentView>,
 }
 
 /// Converts a stored level to `u8` (1 when out of range).
@@ -588,16 +621,41 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
         result.unwrap_or_else(|_| HttpResponse::error(500, "database_error"))
     }
 
-    /// `GET /api/account/ranking?offset=`: one page of committed points, live, with shared positions.
+    /// `GET /api/account/ranking?offset=` or `?around=me`: one page of committed points, live, with shared positions.
+    ///
+    /// `around=me` needs the session. It answers the page that holds the account (pages start at multiples of the
+    /// page size, so lazily loaded neighbours line up) with a `viewer` block; an unranked account gets the first
+    /// page and no `viewer`.
     // spec: docs/specs/networking/accounts.md#progression
     pub(super) async fn handle_ranking(&self, req: &HttpRequest) -> HttpResponse {
+        let around_me = query_param(&req.query, "around").is_some_and(|raw| raw == "me");
+        if query_param(&req.query, "around").is_some() && !around_me {
+            return HttpResponse::error(400, "invalid_around");
+        }
         let offset = query_param(&req.query, "offset")
             .map_or(Some(0), |raw| raw.parse::<u64>().ok())
             .filter(|offset| *offset <= MAX_OFFSET);
-        let Some(offset) = offset else {
+        let Some(mut offset) = offset else {
             return HttpResponse::error(400, "invalid_offset");
         };
+        let mine = if around_me {
+            let Some(auth) = self.authenticate(req).await else {
+                return HttpResponse::error(401, "unauthorized");
+            };
+            Some(auth.account.id)
+        } else {
+            None
+        };
         let result: Result<HttpResponse, StoreError> = async {
+            let mut viewer_seed = None;
+            if let Some(id) = &mine
+                && let Some(row) = self.store.progression(id).await?
+                && row.ranked_matches > 0
+            {
+                let index = u64::try_from(self.store.ranked_index(&row).await?).unwrap_or(0);
+                offset = index - index % RANKING_PAGE_SIZE;
+                viewer_seed = Some((index, row));
+            }
             let rows = self.store.ranking_page(RANKING_PAGE_SIZE, offset).await?;
             let total = self.store.count_ranked(None).await?;
             let first_position = match rows.first() {
@@ -621,6 +679,22 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
                 u32::try_from(offset).unwrap_or(u32::MAX),
                 u32::try_from(first_position).unwrap_or(u32::MAX),
             );
+            let viewer = match viewer_seed {
+                Some((index, row)) => {
+                    let position = self.rank_of(&row).await?.unwrap_or(u32::MAX);
+                    Some(RankingViewer {
+                        index,
+                        position,
+                        patent: patent(row.points),
+                        level: level_u8(row.highest_level),
+                        next_patent: next_patent(row.points)
+                            .map(|(patent, points)| NextPatentView { patent, points }),
+                        points: row.points,
+                        username: row.username_display,
+                    })
+                }
+                None => None,
+            };
             let entries = rows
                 .into_iter()
                 .zip(positions)
@@ -639,6 +713,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
                     page_size: RANKING_PAGE_SIZE,
                     total,
                     entries,
+                    viewer,
                 },
             )
             .with_header("Cache-Control", "no-store".to_owned()))

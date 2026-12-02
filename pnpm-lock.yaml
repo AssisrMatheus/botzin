@@ -1146,6 +1146,9 @@ importers:
       '@botzin/design-system':
         specifier: workspace:*
         version: link:../design-system
+      '@tanstack/virtual-core':
+        specifier: ^3.19.16
+        version: 3.19.16
       '@ui-sdk/core':
         specifier: 0.1.0-beta.10
         version: 0.1.0-beta.10
@@ -4235,6 +4238,9 @@ packages:
   '@tanstack/hotkeys@0.33.0':
     resolution: {integrity: sha512-xZ7A28qJ2YUq+bxhclEquxvM6LpwGMLUK0daiNC2hJ5frXHeGFdyjgG+Onz77ZwQw2XWHK5hLnWhQQ1vCZUkQQ==}
     engines: {node: '>=20'}
+
+  '@tanstack/virtual-core@3.19.16':
+    resolution: {integrity: sha512-bdHBFIYGLvR/yb7slnoR+PdbgxBnLG2emsjxpOrXBbY9scz6hNyCYJqA2oXEF/xOYcy8iyxO413qMgBbwkBjmQ==}
 
   '@testing-library/dom@10.4.2':
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
@@ -10454,6 +10460,8 @@ snapshots:
       vite: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
 
   '@tanstack/hotkeys@0.33.0': {}
+
+  '@tanstack/virtual-core@3.19.16': {}
 
   '@testing-library/dom@10.4.2':
     dependencies:

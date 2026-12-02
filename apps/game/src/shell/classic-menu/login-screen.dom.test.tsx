@@ -276,6 +276,10 @@ const fakeAccount = (user: string | undefined, online: boolean) => {
       setCurrent(undefined);
       return Promise.resolve(true);
     },
+    /** The ranking is out of reach. */
+    ranking: () => Promise.resolve({ kind: 'offline' } as const),
+    /** The ranking is out of reach. */
+    rankingAround: () => Promise.resolve({ kind: 'offline' } as const),
     /** Has no standing to fetch. */
     refreshStanding: () => Promise.resolve(undefined),
     /** Records the registration and accepts it without a session. */

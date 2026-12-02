@@ -22,6 +22,8 @@ import { RoomAddCpu, type RoomAddCpuProps } from './RoomAddCpu.tsx';
 
 /** Pure presentation data for one player card in a team roster column. */
 export type RoomRosterPlayer = {
+  /** Draws the name and the badge only: no ready mark, ranking number or stats (the Rank screen's hover card). */
+  readonly bare?: boolean;
   /** A CPU seat: always ready, shows no stats; the simulation rolls its kit. */
   readonly cpu?: boolean;
   readonly dx: number;
@@ -111,7 +113,7 @@ export function RoomTeamRoster(props: RoomTeamRosterProps) {
                 text={row().host ? '@ ' + row().nickname : row().nickname}
               />
             </span>
-            <Show when={row().ready}>
+            <Show when={row().ready && !row().bare}>
               <img
                 alt=""
                 class={roomReadyRecipe({
@@ -122,16 +124,18 @@ export function RoomTeamRoster(props: RoomTeamRosterProps) {
                 src={props.readyArtSrc}
               />
             </Show>
-            <span
-              class={roomRankingRecipe({
-                preset: props.preset,
-                theme: props.theme
-              })}
-            >
-              {row().ranking}
-            </span>
+            <Show when={!row().bare}>
+              <span
+                class={roomRankingRecipe({
+                  preset: props.preset,
+                  theme: props.theme
+                })}
+              >
+                {row().ranking}
+              </span>
+            </Show>
             <Show
-              when={row().cpu}
+              when={row().cpu === true || row().bare === true}
               fallback={
                 <>
                   <RoomStatSlot

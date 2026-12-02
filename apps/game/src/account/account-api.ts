@@ -49,6 +49,24 @@ export type RankingPage = {
   readonly offset: number;
   readonly pageSize: number;
   readonly total: number;
+  /** Present on a `?around=me` answer for a ranked account. */
+  readonly viewer?: RankingViewer;
+};
+
+/** The signed-in account's own place in the ranking (`?around=me`). */
+export type RankingViewer = {
+  /** Zero-based row in the whole ranking. */
+  readonly index: number;
+  readonly level: number;
+  /** The next patente badge and the committed points where it starts; null at the top badge. */
+  readonly nextPatent: null | {
+    readonly patent: number;
+    readonly points: number;
+  };
+  readonly patent: number;
+  readonly points: number;
+  readonly position: number;
+  readonly username: string;
 };
 
 /**
@@ -111,6 +129,44 @@ export const standing = (
   };
 };
 
+/** Reads the `viewer` block of an `?around=me` answer; a malformed one reads as absent. */
+const rankingViewer = (raw: unknown): RankingViewer | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const row = raw as Record<string, unknown>;
+  const index = integer(row.index);
+  const position = integer(row.position);
+  const points = integer(row.points);
+  const patent = integer(row.patent);
+  const level = integer(row.level);
+  if (
+    index === undefined ||
+    position === undefined ||
+    points === undefined ||
+    patent === undefined ||
+    level === undefined ||
+    typeof row.username !== 'string'
+  )
+    return undefined;
+  const next = row.nextPatent;
+  let nextPatent: RankingViewer['nextPatent'] = null;
+  if (next && typeof next === 'object') {
+    const step = next as Record<string, unknown>;
+    const nextBadge = integer(step.patent);
+    const nextPoints = integer(step.points);
+    if (nextBadge !== undefined && nextPoints !== undefined)
+      nextPatent = { patent: nextBadge, points: nextPoints };
+  }
+  return {
+    index,
+    level,
+    nextPatent,
+    patent,
+    points,
+    position,
+    username: row.username
+  };
+};
+
 /** Reads a `RankingPage` body, dropping malformed rows. */
 const rankingPage = (
   body: Record<string, unknown>
@@ -140,7 +196,10 @@ const rankingPage = (
       ? []
       : [{ level, patent, points, position, username: row.username }];
   });
-  return { entries, offset, pageSize, total };
+  const viewer = rankingViewer(body.viewer);
+  return viewer
+    ? { entries, offset, pageSize, total, viewer }
+    : { entries, offset, pageSize, total };
 };
 
 /** Keeps only string values of a `fields` object. */
@@ -278,6 +337,9 @@ export const createAccountApi = (
         { method: 'GET', timeoutMs },
         rankingPage
       ),
+    /** Reads the page that holds the signed-in account, with its own place (`?around=me`). */
+    rankingAround: (timeoutMs?: number) =>
+      call('ranking?around=me', { method: 'GET', timeoutMs }, rankingPage),
     // spec: docs/specs/networking/accounts.md#e-mail-verification
     /** Creates an unverified account that starts from `fields`; the service answers 202 and mails the link. */
     register: (

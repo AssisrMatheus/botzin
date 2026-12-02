@@ -5,6 +5,8 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Rank screen](2026-12-02-rank-screen.md) replaces the Help screen with the ranking: own badge, next badge and a virtualized list opening on the player.
+
 [Ranked export order](2026-12-01-ranked-export-order.md) records the lint-only correction to the ranked match module.
 
 [Shared workflow](2026-12-01-shared-workflow.md) covers task counts and the first trial of the recurring workflow guidance.

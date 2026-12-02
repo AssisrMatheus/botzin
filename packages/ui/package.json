@@ -1,6 +1,7 @@
 {
   "dependencies": {
     "@botzin/design-system": "workspace:*",
+    "@tanstack/virtual-core": "^3.19.16",
     "@ui-sdk/core": "0.1.0-beta.10",
     "@ui-sdk/solid": "0.1.0-beta.10",
     "animejs": "4.5.0",
@@ -174,6 +175,10 @@
     "./menu/inventory": {
       "import": "./src/menu/inventory/index.ts",
       "types": "./src/menu/inventory/index.ts"
+    },
+    "./menu/rank": {
+      "import": "./src/menu/rank/index.ts",
+      "types": "./src/menu/rank/index.ts"
     },
     "./menu/room": {
       "import": "./src/menu/room/index.ts",

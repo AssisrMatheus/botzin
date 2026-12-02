@@ -26,6 +26,15 @@ pub fn patent(points: i64) -> u8 {
     u8::try_from(reached.saturating_add(1)).unwrap_or(MAX_PATENT)
 }
 
+/// The next patente badge above the committed points and the points where it starts; `None` at the top badge.
+// spec: docs/adr/0062-ranked-points-and-progression.md#3-table
+#[must_use]
+pub fn next_patent(points: i64) -> Option<(u8, i64)> {
+    let current = patent(points);
+    let floor = PATENT_FLOORS.get(usize::from(current).checked_sub(1)?)?;
+    Some((current.saturating_add(1), *floor))
+}
+
 /// Level (room tier) for the committed points: 1 below 500, 2 from 500, 3 from 2000, never below
 /// `previous_level` (the highest ever reached; tanking cannot lower a level).
 // spec: docs/adr/0062-ranked-points-and-progression.md#3-table
@@ -256,5 +265,15 @@ mod tests {
         assert_eq!(page_positions(&rows[2..], 2, 2), [2, 2, 5]);
         assert_eq!(page_positions(&rows[3..], 3, 2), [2, 5]);
         assert_eq!(page_positions(&rows[4..], 4, 5), [5]);
+    }
+
+    /// The next badge starts at the next floor and the top badge has none.
+    #[test]
+    fn next_patent_is_the_next_floor() {
+        assert_eq!(next_patent(-10), Some((2, 100)));
+        assert_eq!(next_patent(99), Some((2, 100)));
+        assert_eq!(next_patent(100), Some((3, 250)));
+        assert_eq!(next_patent(5999), Some((9, 6000)));
+        assert_eq!(next_patent(6000), None);
     }
 }

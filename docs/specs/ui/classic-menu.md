@@ -155,8 +155,35 @@ service's seat ticket and answers `level_restricted`, shown as the generic level
 ([classic directory](../networking/classic-directory.md)). Room cards show each player's patente badge
 (`level_0N.png`) and rank, and CPU cards Novice `level_01`, Advanced `level_05`, Pro `level_09`.
 
+## Rank
+
+The top bar's fifth button is **Rank**, not Help (owner, 2026-12-02): it opens the screen that was the Help screen
+(`helpMenuGui`, same `bg_help` background, the 764 × 358 slot at 21,199, the same Back button) and fills the slot with the
+ranking instead of the help text (`MenuAction::OpenHelp` and `MenuScreen::Help` keep their names in the state machine).
+The original's help list is no longer shown. [ADR 0063](../../adr/0063-rank-screen-virtual-list.md).
+
+- **Left half.** The player's patente badge, enlarged from the room card's 13 × 34 art by whole steps so its pixels stay
+  square, beside the shared position, the name and the points (`max(0, points)`); under it the next patente's badge with
+  the points still missing, absent at the top badge. A guest sees the first badge and a short log-in line, a signed-in
+  player with no committed match the first badge and "Unranked".
+- **Right half.** One full-height listbox of everyone ranked, one 32-unit row each (position, name, points), virtualized
+  with TanStack Virtual's core. It opens with the player's row in the middle; pages of 50 load as rows come into view
+  above and below ([accounts](../networking/accounts.md#progression), `ranking?around=me` then `ranking?offset=`), and a row
+  whose page is on the way is a skeleton, so the scrollbar never moves. The player's own row is in the accent colour.
+  Arrow keys, Home, End and the page keys move the keyboard row; the list takes focus with Tab.
+- **Hover and focus card.** The row under the pointer, or the keyboard row, shows its **room player card**
+  (`RoomTeamRoster`, `bare`): the red team card with the name and the patente badge only, no ready mark, ranking number
+  or stats. It sits in a reserved 163 × 42 slot under the standing, so showing it moves nothing.
+- **States.** Loading shows skeleton rows; a failed first load shows the message and Try again; an empty ranking shows
+  its message. A guest reads the same live ranking from the top. No instruction text is drawn.
+
+The pure board is `RankBoard` (`packages/ui/src/menu/rank/`), fed by `RankContainer`
+(`apps/game/src/shell/classic-menu/`), which owns the account calls and the page cache (`rank-pages.ts`).
+
 ## Covers
 
+- `packages/ui/src/menu/rank/` draws the Rank board; `RankBoard.test.tsx` checks centring, windowing, the hover card, states and server rendering.
+- `apps/game/src/shell/classic-menu/RankContainer.tsx` loads the ranking; `RankContainer.dom.test.tsx` checks the first page, lazy paging, the guest and the failure; `rank-pages.ts` holds the page arithmetic (`rank-pages.test.ts`).
 - `packages/ui/src/menu/LoginScreen.tsx` draws the login and register form; `LoginScreen.test.tsx` checks it.
 - `packages/ui/src/menu/GuestIcon.tsx` draws the guest glyph; `GuestIcon.test.tsx` checks it.
 - `apps/game/src/shell/classic-menu/LoginContainer.tsx` holds the login screen's state.

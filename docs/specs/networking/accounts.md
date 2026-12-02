@@ -220,14 +220,19 @@ It lives 300 seconds. The browser gets its own ticket from the public `GET /api/
 
 **Public routes.** Both answer with `Cache-Control: no-store`.
 
-| Route                  | Answer                                                                                                                                                                                                      |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET progression`      | 200 `{ points, credits, pendingPoints, pendingCredits, patent, level, rank, total }` (committed totals, the pending sum, `rank` null when unranked, `total` ranked accounts, InfoGui's `rank/total`) or 401 |
-| `GET ranking?offset=N` | 200 `{ offset, pageSize: 50, total, entries: [{ position, username, points, patent, level }] }`; committed points only, live; 400 `invalid_offset`                                                          |
+| Route                                  | Answer                                                                                                                                                                                                                                                                                                  |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET progression`                      | 200 `{ points, credits, pendingPoints, pendingCredits, patent, level, rank, total }` (committed totals, the pending sum, `rank` null when unranked, `total` ranked accounts, InfoGui's `rank/total`) or 401                                                                                             |
+| `GET ranking?offset=N` or `?around=me` | 200 `{ offset, pageSize: 50, total, entries: [{ position, username, points, patent, level }], viewer? }`; committed points only, live; 400 `invalid_offset` or `invalid_around`; `around=me` needs the session (401) and answers the page holding the account (`offset` a multiple of 50) with `viewer` |
 
 The ranking lists accounts with a committed match, by points, then `points_reached_at`, then creation time. Accounts
 with equal points share a position (1, 1, 3); a page starting inside a tie repeats it. Points have no floor; the
 client shows `max(0, points)`.
+
+`viewer` is `{ index, position, username, points, patent, level, nextPatent }`: `index` is the zero-based row in the full
+ranking order (the count of ranked accounts sorting before the viewer, exact inside a tie), `nextPatent` is
+`{ patent, points }` for the next badge and where it starts, `null` at the top badge. An account with no committed match
+gets the first page and no `viewer`. The [Rank screen](../ui/classic-menu.md#rank) reads it ([ADR 0063](../../adr/0063-rank-screen-virtual-list.md)).
 
 **Client.** `apps/game/src/account/standing.ts` reads `GET progression` at boot, after a match
 report and on sign-out (which clears it), and caches the last answer per username in `botzin.account.v1.standing`
@@ -241,7 +246,7 @@ and `rank/total` (`InfoGui.gui:311`), and the room buttons grey from that level;
 - `packages/progression/` holds the rules the ledger applies.
 - `apps/accounts/`
 - `packages/email-templates/` authors the reset e-mail and renders it into `apps/accounts/src/email/templates/generated/`.
-- `apps/game/src/account/` holds the account client, the boot sync and the write following;
+- `apps/game/src/account/` holds the account client (`ranking` and `rankingAround` read the ranking), the boot sync and the write following;
   `profile-sync.test.ts` checks the field rule, login replacement, boot and PATCH batching.
 - `apps/game/src/classic-network/player-profile.ts` and `profile-storage.ts` report every profile write.
 - `apps/game/src/engine/player-settings.ts` (`settings`) and `apps/game/src/shell/lobby/profile.ts` (`lobby`) keep

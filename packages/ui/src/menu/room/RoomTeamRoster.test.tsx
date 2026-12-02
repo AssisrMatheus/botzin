@@ -103,3 +103,31 @@ test('a CPU row is a ready player with a remove control for the host only', () =
   ));
   expect(guest.container.querySelector('[data-remove-cpu]')).toBeNull();
 });
+
+test('a bare card shows the name and the badge only (the Rank screen hover card)', () => {
+  const view = renderGame(() => (
+    <RoomTeamRoster
+      cardArtSrc={roomCardArt}
+      readyArtSrc={roomReadyArt}
+      players={[
+        {
+          ...roomFixtureCpu,
+          bare: true,
+          cpu: false,
+          host: true,
+          nickname: 'tester',
+          ranking: '7',
+          remove: undefined
+        }
+      ]}
+    />
+  ));
+  const row = view.container.querySelector('.classic-room-player');
+  expect(row?.querySelector('.classic-room-name')?.textContent).toBe(
+    '@ tester'
+  );
+  expect(row?.querySelector('.classic-room-rank')).not.toBeNull();
+  expect(row?.querySelector('.classic-room-ready')).toBeNull();
+  expect(row?.querySelector('.classic-room-ranking')).toBeNull();
+  expect(row?.querySelector('.classic-room-stat')).toBeNull();
+});

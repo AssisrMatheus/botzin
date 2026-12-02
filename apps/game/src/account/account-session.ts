@@ -204,6 +204,10 @@ export const createAccountSession = (options: {
       void progress.refresh();
       return true;
     },
+    /** Reads one page of the live ranking (50 rows from `offset`). */
+    ranking: (offset: number) => api.ranking(offset),
+    /** Reads the ranking page holding this account, with its place and next badge; 401 for a guest. */
+    rankingAround: () => api.rankingAround(),
     /** Asks the service for the standing again (after a match report); offline keeps the last known value. */
     refreshStanding: progress.refresh,
     /**

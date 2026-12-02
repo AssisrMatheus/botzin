@@ -276,6 +276,28 @@ pub fn count_ranked(above_points: Option<i64>) -> BuiltQuery {
     stmt.build(SqliteQueryBuilder)
 }
 
+/// Builds `SELECT COUNT(*) AS n` of the ranked accounts that sort before `row` in the ranking order.
+#[must_use]
+pub fn count_ranked_before(points: i64, reached_at: i64, created_at: i64, id: &str) -> BuiltQuery {
+    Query::select()
+        .expr_as(Expr::cust("COUNT(*)"), "n")
+        .from(Accounts::Table)
+        .and_where(Expr::col(Progress::RankedMatches).gt(0))
+        .and_where(Expr::cust_with_values(
+            "(committed_points > ? OR (committed_points = ? AND (points_reached_at < ? OR (points_reached_at = ? AND (created_at < ? OR (created_at = ? AND id < ?))))))",
+            [
+                sea_query::Value::from(points),
+                points.into(),
+                reached_at.into(),
+                reached_at.into(),
+                created_at.into(),
+                created_at.into(),
+                id.into(),
+            ],
+        ))
+        .build(SqliteQueryBuilder)
+}
+
 /// Builds the sum of an account's pending bonus and credits.
 #[must_use]
 pub fn select_pending_sum(account_id: &str) -> BuiltQuery {

@@ -97,6 +97,7 @@ import {
 import { type MenuBindings, MenuControls } from './MenuControls.tsx';
 import { OfflineContainer } from './OfflineContainer.tsx';
 import { optionLeverGroups, setOptionLever } from './option-levers.ts';
+import { RankContainer } from './RankContainer.tsx';
 import {
   CreateRoomSandboxToggle,
   renderRoomVisual,
@@ -1176,17 +1177,10 @@ export function MenuContainer(props: {
             scroll={creditsScroll(data.text.creditslist.length)}
           />
         );
+      // spec: docs/specs/ui/classic-menu.md#rank
+      // The Help screen's list slot holds the Rank screen (ADR 0063); the original's help text is no longer shown.
       if (c.name === 'helplist')
-        return (
-          <div
-            class={[
-              menuPart({ part: 'list' }),
-              menuPart({ part: 'transcript' })
-            ]}
-          >
-            {data.text[c.name].join('\n')}
-          </div>
-        );
+        return <RankContainer account={props.account} artRoot={data.artRoot} />;
       if (
         c.id.startsWith('endGameDlg.gui:') &&
         c.type === 'GuiBitmapBorderCtrl'

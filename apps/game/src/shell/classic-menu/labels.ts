@@ -22,7 +22,7 @@ export const buttonLabels: Readonly<Record<string, () => string>> = {
   'common/b02': m.menu_buddies,
   'common/b03': m.menu_options,
   'common/b04': m.menu_credits,
-  'common/b05': m.menu_help,
+  'common/b05': m.menu_rank,
   'common/b06': m.menu_exit,
   'common/popup/b01': m.menu_cancel,
   'common/popup/b02': m.menu_create,

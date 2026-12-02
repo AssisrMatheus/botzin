@@ -488,6 +488,59 @@ fn ranking_order_and_shared_positions() {
     assert_eq!(block_on(svc.handle(&bad)).status, 400);
 }
 
+/// `?around=me` centres the page on the signed-in account and reports its place and next badge.
+#[test]
+fn ranking_around_me_pages_to_the_viewer() {
+    let clock = FakeClock::new(T0);
+    let svc = service(&clock);
+    let mut cookies = Vec::new();
+    for index in 0..60_i64 {
+        let (id, cookie) = account(&svc, &format!("p{index:03}"));
+        clock.advance(1);
+        commit_one(
+            &svc,
+            &format!("m{index}"),
+            T0 + 1000 + index,
+            &id,
+            1000 - index,
+        );
+        cookies.push(cookie);
+    }
+    let around = |cookie: &str| {
+        let mut req = make_req("GET", "/api/account/ranking", Some(cookie.to_owned()), b"");
+        req.query = "around=me".to_owned();
+        block_on(svc.handle(&req))
+    };
+    // p055 holds index 55: points 945, the page starts at 50 and the next badge is patent 6 at 1500.
+    let resp = around(&cookies[55]);
+    assert_eq!(resp.status, 200);
+    let body: Value = serde_json::from_slice(&resp.body).unwrap();
+    assert_eq!(body["offset"], 50);
+    assert_eq!(body["total"], 60);
+    assert_eq!(body["entries"].as_array().unwrap().len(), 10);
+    assert_eq!(body["entries"][5]["username"], "p055");
+    assert_eq!(body["viewer"]["index"], 55);
+    assert_eq!(body["viewer"]["position"], 56);
+    assert_eq!(body["viewer"]["points"], 945);
+    assert_eq!(body["viewer"]["patent"], 4);
+    assert_eq!(body["viewer"]["nextPatent"]["patent"], 5);
+    assert_eq!(body["viewer"]["nextPatent"]["points"], 1000);
+    // Index 59 sits on the same short page; an unranked account gets the first page without a viewer.
+    let last: Value = serde_json::from_slice(&around(&cookies[59]).body).unwrap();
+    assert_eq!(last["offset"], 50);
+    assert_eq!(last["entries"].as_array().unwrap().len(), 10);
+    let (_id, newcomer) = account(&svc, "zeta");
+    let first: Value = serde_json::from_slice(&around(&newcomer).body).unwrap();
+    assert_eq!(first["offset"], 0);
+    assert!(first.get("viewer").is_none());
+    // Signed out and a bad value are refused.
+    let mut anonymous = make_req("GET", "/api/account/ranking", None, b"");
+    anonymous.query = "around=me".to_owned();
+    assert_eq!(block_on(svc.handle(&anonymous)).status, 401);
+    anonymous.query = "around=you".to_owned();
+    assert_eq!(block_on(svc.handle(&anonymous)).status, 400);
+}
+
 /// A seat ticket verifies with the secret, carries the committed standing and expires.
 #[test]
 fn seat_ticket_verifies_and_expires() {
