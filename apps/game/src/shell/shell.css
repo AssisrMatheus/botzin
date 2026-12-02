@@ -97,6 +97,30 @@ body {
   background: #3c6e47;
 }
 
+.hud[data-blocking] {
+  z-index: calc(var(--game-touch-z-cover, 10) + 1);
+}
+
+.hud[data-blocking] ~ .classic-hud,
+.hud[data-blocking] ~ .match-hud [data-hud-element='MOTDArea'] {
+  visibility: hidden;
+}
+
+.match-status-ok {
+  position: absolute;
+  top: 84.27%;
+  left: 71.25%;
+  width: 22.25%;
+  height: 10.67%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  line-height: 1;
+  font: inherit;
+  cursor: pointer;
+}
+
 .overlay {
   position: absolute;
   inset: 0;

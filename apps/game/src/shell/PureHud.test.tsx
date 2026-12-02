@@ -30,6 +30,7 @@ const renderStatus = (status: GameStatus, loading?: number) =>
       match={null}
       message="detail"
       net={null}
+      onReturnHome={noop}
       onReset={noop}
       onStepScale={noop}
       onToggleLabels={noop}
@@ -67,6 +68,7 @@ describe('the status overlays', () => {
       const html = renderStatus(status);
 
       expect(html).toContain('data-testid="hud-overlay"');
+      expect(html).not.toContain('data-testid="hud-panel"');
       expect(html).toContain(portuguese);
       expect(html).not.toContain(english);
     }
@@ -92,11 +94,12 @@ describe('the status overlays', () => {
     expect(bar?.[0]).not.toContain('aria-valuenow');
   });
 
-  test('an error overlay shows localized copy without raw diagnostic text', () => {
+  test('an error overlay shows the failure reason and recovery action', () => {
     const message = m.port_status_error({}, { locale: 'en' });
 
     expect(renderStatus('error')).toContain(message);
-    expect(renderStatus('error')).not.toContain(message.concat(' detail'));
+    expect(renderStatus('error')).toContain('detail');
+    expect(renderStatus('error')).toContain(m.menu_ok());
   });
 
   test('ready shows no overlay', () => {
@@ -142,6 +145,7 @@ const renderMatch = (debugControls?: boolean) =>
       match={MATCH}
       message=""
       net={null}
+      onReturnHome={noop}
       onReset={noop}
       onStepScale={noop}
       onToggleLabels={noop}

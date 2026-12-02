@@ -43,6 +43,7 @@ export type PureHudProps = {
   /** The boot check's notice to the player, empty when none. */
   readonly notice?: string;
   readonly onReset: () => void;
+  readonly onReturnHome: () => void;
   readonly onStepScale: (direction: -1 | 1) => void;
   readonly onToggleLabels: () => void;
   readonly onTogglePaused: () => void;
@@ -447,11 +448,14 @@ export const PureHud = (props: PureHudProps) => {
   return (
     <div
       class={props.match === null ? 'hud' : 'hud in-match'}
+      data-blocking={overlay() ? '' : undefined}
       data-scale={props.scale}
       data-testid="hud"
       style={{ '--ui-scale': props.scale }}
     >
-      <DebugPanels {...props} />
+      <Show when={props.status === 'ready'}>
+        <DebugPanels {...props} />
+      </Show>
       <Show when={props.notice !== undefined && props.notice !== ''}>
         <p class="notice" data-testid="versions-notice" role="status">
           {props.notice}
@@ -469,10 +473,23 @@ export const PureHud = (props: PureHudProps) => {
             >
               <span>
                 {shown().text()}
+                <Show when={shown().role === 'alert' && props.message}>
+                  <br />
+                  {props.message}
+                </Show>
                 <Show when={shown().role === 'status'}>
                   <LoadingActivity />
                 </Show>
               </span>
+              <Show when={shown().role === 'alert'}>
+                <button
+                  class="match-status-ok"
+                  onClick={props.onReturnHome}
+                  type="button"
+                >
+                  {m.menu_ok()}
+                </button>
+              </Show>
               <Show when={props.status === 'loading'}>
                 <div
                   aria-label={m.port_status_loading()}

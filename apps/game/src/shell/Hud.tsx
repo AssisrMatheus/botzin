@@ -6,6 +6,7 @@ import { createMemo, untrack } from 'solid-js';
 
 import type { GameBus } from './game-bus.ts';
 
+import { SITE_ROOT } from '../pwa/browser.ts';
 import {
   createBusSignal,
   createBusSignalWhere,
@@ -14,6 +15,7 @@ import {
 import { selectHudScale } from './game-bus.ts';
 import { panelSame } from './hud-same.ts';
 import { ClassicHud } from './hud/ClassicHud.tsx';
+import { replaceLocation } from './leave-guard.ts';
 import { createLiveText } from './live-text.ts';
 import { MatchHud } from './match-hud/MatchHud.tsx';
 import { PureHud } from './PureHud.tsx';
@@ -66,6 +68,9 @@ export const Hud = (props: {
         message={message()}
         net={net()}
         notice={notice()}
+        onReturnHome={() => {
+          replaceLocation(SITE_ROOT);
+        }}
         onReset={() => {
           bus.emit({ type: 'scene/reset' });
         }}

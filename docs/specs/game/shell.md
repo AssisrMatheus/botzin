@@ -57,6 +57,8 @@ parser.
 
 ## Layers
 
+During startup the status overlay dims the stage and keeps its dialog readable. Debug panels, wind indicators and the MOTD stay hidden until ready. Startup failures show the reported cause and an OK button that returns to the public site root for the latest release.
+
 ```text
 <main class="stage">            fixed, fills the window; measured by the viewport tracker
   <canvas>                      WebGPU surface; never scaled, never a child of the HUD
