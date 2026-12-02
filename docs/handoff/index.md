@@ -5,6 +5,8 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Anonymous feedback](2026-12-02-feedback.md) covers the form, local draft and admin access.
+
 [Match rendering, relay delivery and LAN play](2026-12-02-skate-techniques.md) records GPU readbacks, mixed-transport checks and isolated LAN discovery.
 
 [Spectator End game](2026-12-02-spectator-end-game.md) gives live spectators the players' End game card after a verdict or when the last player leaves, with Back and an automatic return home.

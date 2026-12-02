@@ -61,6 +61,7 @@ import {
   setGuestNickname
 } from '../../classic-network/player-profile.ts';
 import { launchStandaloneMatch } from '../../pages/_match-navigation.ts';
+import { FeedbackButton } from '../FeedbackButton.tsx';
 import { Game } from '../Game.tsx';
 import { useInputMode } from '../input/input-mode.ts';
 import { leaveTab } from '../leave-guard.ts';
@@ -1441,6 +1442,17 @@ export function MenuContainer(props: {
               </Show>
               <Show when={!match() && state().topBar.visible}>
                 {renderFile('InfoGui.gui')}
+              </Show>
+              <Show when={!match() && !state().overlay && !dialog()}>
+                <div
+                  class={
+                    state().topBar.visible
+                      ? 'absolute top-14 right-522'
+                      : 'absolute top-8 right-8'
+                  }
+                >
+                  <FeedbackButton />
+                </div>
               </Show>
               <Show when={state().overlay}>
                 {/* An overlay is a pad focus scope: the screen behind it is out of the pad's reach. */}

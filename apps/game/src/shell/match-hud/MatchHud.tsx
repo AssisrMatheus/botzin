@@ -26,6 +26,7 @@ import { m } from '../../../__generated__/paraglide/messages.js';
 import { getLocale } from '../../../__generated__/paraglide/runtime.js';
 import { createBusSignal } from '../bus-signals.ts';
 import { ClassicMatchContext } from '../classic-menu/match-context.ts';
+import { FeedbackButton } from '../FeedbackButton.tsx';
 import { appHotkeys } from '../shortcuts/app-hotkeys.ts';
 import { loadCustomHotkeys, saveCustomHotkeys } from '../shortcuts/bindings.ts';
 import { HotkeysProvider } from '../shortcuts/HotkeysProvider.tsx';
@@ -181,6 +182,9 @@ export const MatchHud = (props: {
                 >
                   <Show when={inMatch()}>
                     <SideFills barHidden={barHidden()} />
+                    <div class="match-feedback-trigger pointer-events-auto absolute z-1">
+                      <FeedbackButton />
+                    </div>
                     <Anchored name="Score">
                       <ScoreContainer bus={bus} />
                     </Anchored>

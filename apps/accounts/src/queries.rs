@@ -10,6 +10,28 @@ use sea_query::{Expr, ExprTrait as _, Iden, OnConflict, Query, SqliteQueryBuilde
 /// A built parameterized SQL statement (`?` placeholders in order).
 pub type BuiltQuery = (String, Values);
 
+/// Builds an anonymous report insert shared by native SQLite and production D1.
+#[must_use]
+pub fn insert_feedback(
+    subject: &str,
+    text: &str,
+    now: i64,
+    settings: Option<&str>,
+    levers: Option<&str>,
+) -> BuiltQuery {
+    Query::insert()
+        .into_table("feedback")
+        .columns(["subject", "text", "created_at", "settings", "levers"])
+        .values_panic([
+            subject.into(),
+            text.into(),
+            now.into(),
+            settings.into(),
+            levers.into(),
+        ])
+        .build(SqliteQueryBuilder)
+}
+
 /// Table and column identifiers for `accounts`.
 #[derive(Debug, Clone, Copy)]
 pub enum Accounts {

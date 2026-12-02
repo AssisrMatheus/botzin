@@ -262,6 +262,27 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
         &self.executor
     }
 
+    /// Inserts one anonymous report and its receipt time.
+    ///
+    /// # Errors
+    /// Returns the database error if the insert fails.
+    pub async fn save_feedback(
+        &self,
+        subject: &str,
+        text: &str,
+        now: i64,
+        settings: Option<&str>,
+        levers: Option<&str>,
+    ) -> Result<(), StoreError> {
+        let (sql, vals) = queries::insert_feedback(subject, text, now, settings, levers);
+        match self.executor.execute(&sql, &vals.0).await? {
+            1 => Ok(()),
+            _ => Err(StoreError::Backend(
+                "feedback insert was not confirmed".into(),
+            )),
+        }
+    }
+
     /// Atomically inserts a new unverified account, its initial profile fields, and its verification link.
     ///
     /// # Errors

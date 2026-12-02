@@ -146,6 +146,19 @@ pub struct HttpRequest {
     pub body: Vec<u8>,
 }
 
+/// Anonymous player feedback submitted by the game shell.
+#[derive(Deserialize)]
+struct FeedbackRequest {
+    /// Short subject displayed to administrators.
+    subject: String,
+    /// Player-authored Markdown, preserved verbatim.
+    text: String,
+    /// Optional player-supplied game settings, restricted to JSON objects.
+    settings: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Independently attached developer lever values.
+    levers: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
 /// Framework-agnostic HTTP response returned by [`AccountService::handle`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpResponse {
@@ -287,6 +300,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             }
             ("GET", "/api/account/health") => HttpResponse::json(200, &HealthResponse { ok: true }),
             ("GET", "/api/account/session") => self.handle_session(req).await,
+            ("POST", "/api/account/feedback") => self.handle_feedback(&req.body).await,
             ("POST", "/api/account/register") => self.handle_register(req).await,
             ("POST", "/api/account/login") => self.handle_login(req).await,
             ("POST", "/api/account/verify") => self.handle_verify(req).await,
@@ -301,6 +315,37 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             ("GET", "/api/account/seat-ticket") => self.handle_seat_ticket(req).await,
             ("GET", "/api/account/ranking") => self.handle_ranking(req).await,
             _ => HttpResponse::error(404, "not_found"),
+        }
+    }
+
+    /// Stores the anonymous report independently of account sessions.
+    async fn handle_feedback(&self, body: &[u8]) -> HttpResponse {
+        let Ok(feedback) = serde_json::from_slice::<FeedbackRequest>(body) else {
+            return HttpResponse::error(400, "invalid_feedback");
+        };
+        if feedback.subject.trim().is_empty()
+            || feedback.subject.chars().count() > 160
+            || feedback.text.trim().is_empty()
+            || feedback.text.chars().count() > 8000
+        {
+            return HttpResponse::error(400, "invalid_feedback");
+        }
+        let serialize = |object| serde_json::Value::Object(object).to_string();
+        let settings = feedback.settings.map(serialize);
+        let levers = feedback.levers.map(serialize);
+        match self
+            .store
+            .save_feedback(
+                &feedback.subject,
+                &feedback.text,
+                self.clock.now_unix(),
+                settings.as_deref(),
+                levers.as_deref(),
+            )
+            .await
+        {
+            Ok(()) => HttpResponse::json(201, &HealthResponse { ok: true }),
+            Err(_) => HttpResponse::error(503, "storage_unavailable"),
         }
     }
 
@@ -2123,6 +2168,60 @@ mod tests {
         email.sent.borrow_mut().clear();
         assert_eq!(post_forgot(&svc, "Mail_1", "en", None).status, 202);
         assert!(email.sent.borrow().is_empty());
+    }
+
+    /// Guests can store Markdown verbatim, and invalid feedback leaves the inbox untouched.
+    #[test]
+    fn anonymous_feedback() {
+        let clock = FakeClock::new(42);
+        let svc = make_service(&clock).unwrap();
+        let send = |body: &[u8]| {
+            block_on(svc.handle(&make_req("POST", "/api/account/feedback", None, body))).status
+        };
+        assert_eq!(send(br#"{"subject":"menu","text":"  *hello*"}"#), 201);
+        assert_eq!(send(br#"{"subject":" ","text":"hello"}"#), 400);
+        assert_eq!(send(br#"{"subject":"menu"}"#), 400);
+        assert_eq!(
+            send(br#"{"subject":"menu","text":"hello","settings":[]}"#),
+            400
+        );
+        assert_eq!(
+            send(br#"{"subject":"menu","text":"hello","settings":{"audio":{"volume":0}}}"#),
+            201
+        );
+        assert_eq!(
+            send(br#"{"subject":"menu","text":"hello","levers":false}"#),
+            400
+        );
+        assert_eq!(
+            send(br#"{"subject":"menu","text":"hello","levers":{"light":2}}"#),
+            201
+        );
+        assert_eq!(
+            send(br#"{"subject":"menu","text":"hello","settings":{},"levers":{}}"#),
+            201
+        );
+        let rows = block_on(
+            svc.store()
+                .executor()
+                .query_all("SELECT * FROM feedback ORDER BY id", &[]),
+        )
+        .unwrap();
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0].get_text("text").unwrap(), "  *hello*");
+        assert_eq!(rows[0].get_i64("created_at").unwrap(), 42);
+        assert_eq!(rows[0].get_optional_text("settings").unwrap(), None);
+        assert_eq!(
+            rows[1].get_text("settings").unwrap(),
+            r#"{"audio":{"volume":0}}"#
+        );
+        assert_eq!(rows[0].get_optional_text("levers").unwrap(), None);
+        assert_eq!(rows[1].get_optional_text("levers").unwrap(), None);
+        assert_eq!(rows[2].get_optional_text("settings").unwrap(), None);
+        assert_eq!(rows[2].get_text("levers").unwrap(), r#"{"light":2}"#);
+        assert_eq!(rows[3].get_text("settings").unwrap(), "{}");
+        assert_eq!(rows[3].get_text("levers").unwrap(), "{}");
+        assert_eq!(rows[0].columns.len(), 6);
     }
 
     /// Larger profile-bearing requests are bounded separately from ordinary login bodies.

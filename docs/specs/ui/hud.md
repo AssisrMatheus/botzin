@@ -68,6 +68,10 @@ team 1's colour over team 2's, striped (`Gauge` `stripes`), under the embossed l
 
 Container: `TeamBalanceContainer` (`hud-rules.ts` `teamBalance`).
 
+### Anonymous feedback
+
+The lower-right match button and the menu header button open the same Classic modal. On narrow stages the match button sits above the inventory. The dialog takes keyboard focus while the match continues. Each edit saves the subject and Markdown source together in browser storage, shared across both languages. Closing, offline play and submission errors preserve the draft. A confirmed submission clears the submitted draft. The [accounts worker](../networking/accounts.md#routes) stores the anonymous report with separate JSON objects for settings and effective lever values in every build. Debug sessions include live overrides. The localized Give feedback title sits in the metal header above the Subject and Message fields.
+
 ### MOTDArea
 
 `top.png` 319..685 x 0..39. The broadcast display: the `infoInGameBroadCastList` text list (`GuiMLTextCtrl` in a
@@ -369,6 +373,8 @@ Pressing a binding in the editor starts the recorder. Enter commits a chord or s
 The [keyboard decision](../../adr/0058-match-keyboard-shortcuts.md) describes the Solid integration. The [control inventory](../../research/controls.md) lists the shipped defaults.
 
 ## Covers
+
+- `apps/game/src/shell/FeedbackButton.tsx` and its DOM regression test cover the shared feedback dialog
 
 - `packages/ui/src/hud/` the eleven elements, their recipes, geometry (per locale), tests and cases
 - `packages/ui/src/lib/locale.ts` the locale context the elements place themselves by

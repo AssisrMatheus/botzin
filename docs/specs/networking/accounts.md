@@ -44,6 +44,7 @@ All bodies are JSON. Paths are under `/api/account/`.
 | --------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
 | `GET health`    |                                                  | 200 `{ "ok": true }`                                                                                           |
 | `GET session`   |                                                  | 200 `{ "username" }` or 401                                                                                    |
+| `POST feedback` | `{ "subject", "text", "settings"?, "levers"? }`  | 201 `{ "ok": true }`, 400 `invalid_feedback` or 503 `storage_unavailable`                                      |
 | `POST register` | see [E-mail verification](#e-mail-verification)  | 202 `{ "username" }`, no cookie; 409 taken                                                                     |
 | `POST login`    | `{ "username", "key", "remember", "locale"? }`   | 200 `{ "username", "fields", "revision" }` and the cookie; 401; 403 `email_unverified`; 429 `{ "retryAfter" }` |
 | `POST verify`   | `{ "token" }`                                    | 200 `{ "username", "fields", "revision" }` and the cookie; 410 `verify_expired`                                |
@@ -55,6 +56,13 @@ All bodies are JSON. Paths are under `/api/account/`.
 Bodies are capped at 64 KiB, except `register`, `profile` and `/internal/progression/*` (1 MiB). The worker
 checks both the declared length and the streamed byte count before copying a chunk; excess returns 413. The service
 also checks its received body, returning `request_too_large`.
+
+Players can submit anonymous feedback without signing in. Both fields must contain non-whitespace text.
+The subject accepts 160 Unicode scalar values and the Markdown text accepts 8,000. Administrators can
+read reports in the accounts D1 console with `SELECT subject, text, settings, levers, created_at FROM feedback ORDER BY id DESC`.
+Each row stores the original text, a generated ID and the server receipt time in Unix seconds. The optional
+`settings` and `levers` fields independently accept JSON objects. D1 stores each serialized object in its own
+column, or SQL NULL when omitted.
 
 ## Bot protection
 

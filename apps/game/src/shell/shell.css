@@ -344,3 +344,70 @@ body {
 .spectator-status a {
   color: inherit;
 }
+
+/* Use the metal extension beside the inventory on wide stages. Lift the button above
+   the chat strip when the extension is too narrow for the localized label. */
+.match-feedback-trigger {
+  right: calc(0px - var(--classic-side-extension, 0px));
+  width: max(108px, var(--classic-side-extension, 0px));
+  text-align: center;
+  bottom: clamp(16px, (108px - var(--classic-side-extension, 0px)) * 100, 84px);
+}
+
+.feedback-field {
+  box-sizing: border-box;
+  border: 1px solid;
+  border-color: #133957 #71b4dd #71b4dd #133957;
+  background: #163e5c;
+  box-shadow: inset 0 1px 2px #0b263c;
+  padding: 2px 5px;
+  color: #edf7ff;
+  caret-color: currentColor;
+  font-weight: normal;
+}
+
+.feedback-field:focus-visible {
+  outline: 1px solid #b1e9ff;
+  outline-offset: -1px;
+}
+
+/* The single-action artwork already paints the button at (285,150), 89 × 19. */
+.feedback-dialog [data-notice-primary] {
+  width: 89px;
+  height: 19px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  line-height: 1;
+}
+
+.feedback-dialog [data-notice-primary]:active {
+  box-shadow: inset 0 1px 2px var(--game-color-metal-shadow);
+}
+
+.feedback-trigger {
+  appearance: none;
+  border: 0;
+  border-radius: 2px;
+  padding: 4px 6px;
+  background: transparent;
+  color: #101318;
+  font-size: 16px;
+  line-height: 1;
+  text-shadow: 0 1px rgb(255 255 255 / 38%);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.feedback-trigger:hover {
+  background: rgb(255 255 255 / 10%);
+}
+
+.feedback-trigger:focus-visible {
+  outline: 2px solid currentColor;
+}
+
+.feedback-trigger:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 22%);
+}
