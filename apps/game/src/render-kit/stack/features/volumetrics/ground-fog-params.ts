@@ -66,8 +66,8 @@ export const groundFogLevers = defineLevers(
       number: [1.2, 0, 12, 0.1]
     },
     carveRadius: {
-      cite: 'base radius (m) of each bot trail brush in the disturbance simulation',
-      number: [0.85, 0.3, 5, 0.05]
+      cite: 'base radius (m) of each bot trail brush in the disturbance simulation (a projectile uses 0.6 of it)',
+      number: [1.6, 0.3, 5, 0.05]
     },
     carveSpeed: {
       cite: 'rate (1/s) at which a moving bot carves through the ground fog',
@@ -90,7 +90,7 @@ export const groundFogLevers = defineLevers(
       number: [0.85, 0, 1, 0.02]
     },
     disturbance: {
-      cite: 'enable the GPU ping-pong disturbance trail simulation on tiers that support it (high/ultra)',
+      cite: 'enable the GPU ping-pong disturbance trail simulation on tiers that support it (medium and up)',
       flag: true
     },
     edgeSoftness: {

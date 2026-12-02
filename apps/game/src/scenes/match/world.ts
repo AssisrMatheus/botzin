@@ -863,6 +863,8 @@ export const createMatchWorld = async (
   }
   /** The sky's wind velocity this frame, Torque axes (one array for the match). */
   const skyWind: [number, number, number] = [0, 0, 0];
+  /** A projectile's ground fog brush radius, as a share of a bot's (T-541). */
+  const PROJECTILE_FOG_BRUSH = 0.6;
   /** Packed bot render positions (`x, y, z, radiusScale` in scene axes) for ground fog disturbance trails (T-541). */
   const groundFogDisturbers = new Float32Array(MAX_DISTURBERS * 4);
   /** The map world's view cells (`WORLD_*`), refilled each frame. */
@@ -898,7 +900,7 @@ export const createMatchWorld = async (
       skyWind[2] = windDirection[2] * 0;
     }
     const snowTravel = snowWind?.draw(snapshot);
-    // T-541: pack live bot render positions (Torque -> scene) for the ground fog disturbance pass, zero allocation.
+    // T-541: pack live bot and projectile render positions (Torque -> scene) for the ground fog disturbance pass, zero allocation.
     const entities = snapshot.entities;
     const alpha = snapshot.alpha;
     let disturberCount = 0;
@@ -910,7 +912,11 @@ export const createMatchWorld = async (
     ) {
       const entity = entities[index];
 
-      if (entity?.kind !== 'bot' || entity.life !== 'alive') continue;
+      if (entity === undefined) continue;
+
+      const isBot = entity.kind === 'bot' && entity.life === 'alive';
+
+      if (!isBot && entity.kind !== 'projectile') continue;
 
       const [px, py, pz] = entity.prev.position;
       const [cx, cy, cz] = entity.curr.position;
@@ -923,7 +929,7 @@ export const createMatchWorld = async (
       groundFogDisturbers[base] = tx;
       groundFogDisturbers[base + 1] = tz;
       groundFogDisturbers[base + 2] = -ty;
-      groundFogDisturbers[base + 3] = 1;
+      groundFogDisturbers[base + 3] = isBot ? 1 : PROJECTILE_FOG_BRUSH;
       disturberCount += 1;
     }
 

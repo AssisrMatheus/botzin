@@ -575,18 +575,19 @@ quality (`volumetricsQuality.json` `fog.groundFog`): off on `classic` and `low`,
   drape and two morphing seamless-noise hill layers drifting with the mission wind, modulated by slow coverage patches.
 - **Fake volume against scene depth**: per fragment, a 4-tap finite difference computes the smooth surface normal and
   layer depth; the view-ray length between the fog top and the pre-pass scene depth (`prePassDepth`, derived at 0.5
-  scale whenever `fog.groundFog` is true) feeds a top-to-base density ramp (`ray^2 * descent / slab` inside the slab,
-  `ray` past the base), dual-phase flow-map wisps, soft ground fade and camera-near fade. The material is a
+  scale whenever `fog.groundFog` is true) feeds a top-to-base density ramp (`ray^2 * descent / ( 2 * slab )`, the ray
+  clamped to the slab so an island's edge does not turn opaque against far water), dual-phase flow-map wisps, soft ground fade and camera-near fade. The material is a
   `MeshLambertNodeMaterial` with `fog: true`, tinted by the scene's existing fog ambient so it sits inside the storm
   lighting.
 - **Water boundary and draw order**: the terrain texture's G channel stores `height - waterSurfaceY` (negative under water,
   positive on dry land). The sheet fades smoothly to 0 over `groundFog.waterFade` metres above the water surface so no
   fog draws under or through the swamp water, and `groundFogRenderOrder` (`translucent-order.ts`) orders the sheet after
   water when the eye is above water and before water when submerged.
-- **Disturbance trails (`high` and `ultra`)**: when `fog.groundFogDisturbance` is true and the `groundFog.disturbance`
+- **Disturbance trails (`medium` and up)**: when `fog.groundFogDisturbance` is true and the `groundFog.disturbance`
   lever is on, a 128×128 GPU ping-pong compute simulation (`StorageTexture` A↔B, shallow-water continuity + pressure +
-  vorticity confinement + exponential refill) carves trails and wakes from live bot render positions (up to 16 bots,
-  zero per-frame CPU allocation).
+  vorticity confinement + exponential refill) carves trails and wakes from the render positions of live bots and
+  projectiles (up to 16 movers, zero per-frame CPU allocation). A mover stirs the fog only near the ground: its brush
+  fades out between 1.5 m and 3 m above the terrain. A device without compute draws the sheet without trails.
 - **Levers**: `groundFog` group (`ground-fog-params.ts`), dev/debug builds only.
 
 ## Covers

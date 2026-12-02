@@ -104,6 +104,20 @@ const DRAPE_DIRS: readonly (readonly [number, number])[] = [
 ];
 
 /** Maximum delta-time (s) fed to the disturbance simulation per frame. */
+/** A brush moving further than this in one step (sheet UV) changed owner: its trail restarts. */
+const MAX_BRUSH_STEP_UV = 0.08;
+
+/** Height (m) above the ground at which a mover no longer stirs the fog, and the fade below it. */
+const BRUSH_CEILING = 3;
+/** The fade (m) under `BRUSH_CEILING`. */
+const BRUSH_CEILING_FADE = 1.5;
+
+/** Raw Torque terrain heights are 11.5 fixed point (`fixedToFloat`, `terrData.h`). */
+const HEIGHT_SCALE = 0.03125;
+
+/** Mask of a terrain block's square index (the block repeats). */
+const TERRAIN_SIDE_MASK = TERRAIN_BLOCK_SQUARES - 1;
+
 const MAX_SIM_DT = 0.05;
 
 /** Velocity damping rate (1/s) in the disturbance fluid simulation. */
@@ -558,7 +572,7 @@ export const createGroundFog = (
 
     return uFogHeight
       .mul(amount)
-      .mul(mix(float(0.45), float(1.25), hills).add(grad.mul(uWakeLift)));
+      .mul(mix(float(0.25), float(1.3), hills).add(grad.mul(uWakeLift)));
   };
 
   // Varyings computed from raw `positionGeometry` (never `positionLocal`, which aliases `positionNode` after scaling).
@@ -720,6 +734,19 @@ export const createGroundFog = (
 
   // Persistent per-frame state (zero allocations in `frame`).
   let hasTerrain = false;
+  /** The terrain the brushes test their height against (the same heights the sheet's texture holds). */
+  let brushTerrain: GroundFogTerrain | undefined;
+
+  /** Terrain height (m) under a scene-space point: the nearest square of the repeating block. */
+  const groundHeightAt = (x: number, z: number) => {
+    if (brushTerrain === undefined) return Number.NEGATIVE_INFINITY;
+
+    const { heights, origin, squareSize } = brushTerrain;
+    const col = Math.round((x - origin[0]) / squareSize) & TERRAIN_SIDE_MASK;
+    const row = Math.round((-z - origin[1]) / squareSize) & TERRAIN_SIDE_MASK;
+
+    return (heights[row * TERRAIN_BLOCK_SQUARES + col] ?? 0) * HEIGHT_SCALE;
+  };
   let waterTree: TranslucentTree = undefined;
   let waterCount = 0;
   let waterSurfaceY = 0;
@@ -925,13 +952,31 @@ export const createGroundFog = (
           prevDisturbers[i * 3 + 2] = bz;
           prevDisturberValid[i] = 1;
 
+          // A slot that changed owner (an entity left the list) would smear a streak across the sheet: start afresh.
+          if (
+            Math.abs(toU - fromU) > MAX_BRUSH_STEP_UV ||
+            Math.abs(toV - fromV) > MAX_BRUSH_STEP_UV
+          ) {
+            fromU = toU;
+            fromV = toV;
+          }
+
+          // Only what moves inside the layer stirs it: fade the brush out above the fog top.
+          const above = by - groundHeightAt(bx, bz);
+          const reach = Math.min(
+            Math.max((BRUSH_CEILING - above) / BRUSH_CEILING_FADE, 0),
+            1
+          );
+
+          if (reach <= 0) continue;
+
           const velU = (toU - fromU) * invDt;
           const velV = (toV - fromV) * invDt;
           const fromVec = brushFromValues[brushCount];
           const toVec = brushToValues[brushCount];
 
           if (fromVec !== undefined && toVec !== undefined) {
-            fromVec.set(fromU, fromV, baseRadiusUv * bRad, 1);
+            fromVec.set(fromU, fromV, baseRadiusUv * bRad, reach);
             toVec.set(toU, toV, velU, velV);
             brushCount += 1;
           }
@@ -972,6 +1017,7 @@ export const createGroundFog = (
     /** Installs or clears the map's terrain heightfield and water regions. */
     setTerrain: (terrain: GroundFogTerrain | undefined) => {
       writeTerrainHeightTex(terrainHalf, terrainTex, terrain);
+      brushTerrain = terrain;
       if (terrain === undefined) {
         hasTerrain = false;
         waterTree = undefined;

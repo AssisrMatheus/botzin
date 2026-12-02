@@ -344,14 +344,14 @@ export const MAP_LOOKS: Readonly<
     },
     // T-541: low-lying marsh mist hugging dry ground above the swamp water surface (`fog.md#ground-fog`).
     groundFog: {
-      colour: [1.1, 1.15, 1.25],
-      coverageCutoff: 0.3,
-      coverageScale: 0.015,
-      coverageSoftness: 0.35,
-      density: 1.3,
-      height: 0.5,
-      hillScale: 0.025,
-      lighting: 0.65,
+      colour: [1.8, 1.88, 2.05],
+      coverageCutoff: 0.12,
+      coverageScale: 0.012,
+      coverageSoftness: 0.45,
+      density: 1.6,
+      height: 1,
+      hillScale: 0.035,
+      lighting: 0.7,
       windScale: 0.03
     },
     liquids: { openWaterFoam: 0, shoreFoam: 0.48, shoreWaveHeight: 0.06 },

@@ -50,3 +50,14 @@ None.
   then adapter `none`) while another job held 7.7 of 8 GB of VRAM, and the SwiftShader run timed out
   (`work/t-541/capture-gpu-oom.log`, `capture-swift.log`). The task stays open until a real-GPU capture of the retuned
   look is viewed and the validator passes.
+
+### Owner feedback (2026-12-02, main loop)
+
+- **Owner:** the pushed fog is very faint and shows no interaction with the player or projectiles; it should look like
+  the reference.
+- **Changes:** swamp look colour `1.8, 1.88, 2.05`, density 1.6 (the reference's), height 1, coverage cutoff 0.12 and
+  softness 0.45, hill scale 0.035, hill range 0.25 to 1.3 of the height; trails on from `medium`; projectiles stir the
+  fog as well as bots; brush radius 1.6 m; a brush fades out between 1.5 m and 3 m above the terrain and restarts when
+  its slot changes owner.
+- **Not verified in frames:** the real-GPU capture still fails while another job holds the VRAM (browser daemon gave
+  no response, `work/t-541/capture.log`).

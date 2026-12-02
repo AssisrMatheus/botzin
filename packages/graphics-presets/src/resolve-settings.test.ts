@@ -346,7 +346,7 @@ describe('the dependency rules (oracle addition 1: each conflicting combination,
       resolved({ volumetricsQuality: 'medium' }).params[
         'fog.groundFogDisturbance'
       ]
-    ).toBe(false);
+    ).toBe(true);
     expect(
       resolved({ volumetricsQuality: 'medium' }).params['prePass.scale']
     ).toBe(0.5);
