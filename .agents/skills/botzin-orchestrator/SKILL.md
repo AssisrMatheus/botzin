@@ -69,6 +69,10 @@ What the hooks cannot do is yours: run records instead of re-runs, and the real 
 6. **Pace.** Never poll. Agents and background jobs notify you when they end; schedule only a fallback wakeup of
    1800 s. If nothing can run and only the owner's answers are missing, write the handoff and stop the loop.
 
+When a chore recurs, try a change against an actual attempt and inspect its output before widening its use.
+For the Record step, generate the totals with `pnpm --filter @botzin/doc-links start task-counts`.
+If the next attempt still needs a manual correction, record what caused it. [Improving a recurring workflow](../../../docs/architecture/agent-loop.md#improving-a-recurring-workflow).
+
 ## Dispatch
 
 For each needed T3 Code subagent, including a fresh validator:

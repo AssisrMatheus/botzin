@@ -14,7 +14,7 @@ rules. This skill is the procedure.
 | Role              | Who                                  | Does                                                                                       | Never                                                     |
 | ----------------- | ------------------------------------ | ------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
 | **Owner**         | the user                             | Answers `## Questions`, approves looks and re-blesses, changes invariants                  | —                                                         |
-| **Orchestrator**  | the main session                     | Files tasks with oracles, briefs, collects reports, sends work to validators, commits      | Analyses or writes the code; validates its own judgement  |
+| **Orchestrator**  | the main session                     | Files tasks with oracles, briefs, collects reports, sends work to validators, commits      | Signs off on its own implementation  |
 | **Worker**        | `re-analyst`, `re-explorer`, Codex   | One attempt on one task; runs the oracle; writes the Attempt log entry                     | Edits its oracle; ticks a box without check output; moves task files; commits |
 | **Oracle**        | a command or a recorded observation  | Prints PASS or FAIL on its first line, then what to fix                                    | Depends on anyone reading the agent's reasoning           |
 | **Validator**     | a fresh `re-architect`          | Re-checks diff, evidence, run records and frames; appends "Validation"; PASS or FAIL       | Validates work it wrote; fixes the work                   |

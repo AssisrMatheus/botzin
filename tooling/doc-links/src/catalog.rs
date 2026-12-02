@@ -2,6 +2,7 @@
 //! invariant ids they define.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use crate::markdown::{CoverEntry, Heading, Mention, code_mentions, covers, headings};
 
@@ -103,6 +104,38 @@ impl Catalog {
             .get(doc)
             .is_some_and(|info| info.headings.iter().any(|h| h.slug == anchor))
     }
+}
+
+/// Prints the progress table from the working tree, including tasks created or moved before staging.
+/// spec: docs/architecture/doc-links.md#task-counts
+///
+/// # Errors
+///
+/// Returns the directory or entry that could not be read.
+pub fn task_counts(root: &std::path::Path) -> Result<String, crate::Error> {
+    let mut table = String::from("| State | Count |\n| --- | --- |\n");
+    for state in ["Open", "Blocked", "Done"] {
+        let dir = root.join("docs/tasks").join(state.to_ascii_lowercase());
+        let entries = std::fs::read_dir(&dir).map_err(|e| crate::Error::io(&dir, e))?;
+        let mut count = 0;
+        for entry in entries {
+            let entry = entry.map_err(|e| crate::Error::io(&dir, e))?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.ends_with(".md")
+                && number_after(&name, "T-", 3).is_some()
+                && entry
+                    .file_type()
+                    .map_err(|e| crate::Error::io(entry.path(), e))?
+                    .is_file()
+            {
+                count += 1;
+            }
+        }
+        let _ = writeln!(table, "| {state} | {count} |");
+    }
+    table.push_str("\nPASS task-counts\n");
+    Ok(table)
 }
 
 /// The number of at least `min` digits that follows `prefix` at the start of a file name and ends at `-` or `.`.

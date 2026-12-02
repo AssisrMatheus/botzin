@@ -44,7 +44,7 @@ EACH ITERATION
    reserve high or higher for highly complex tasks with a concrete reason in the brief. Use re-explorer for
    read-only lookups, re-analyst for focused analysis and ports, and re-architect for validators, ADRs and tasks
    at 3/3. Every return uses the shared shape in agent-loop.md.
-5. Record. Update docs/progress.md (Running table, counts, one short bullet per change) and docs/tasks/index.md.
+5. Record. Generate the task counts with pnpm --filter @botzin/doc-links start task-counts. Update docs/progress.md (Running table, counts, one short bullet per change) and docs/tasks/index.md.
    Route or answer docs/mail/orchestrator.md, then delete what you handled.
 6. Pace. Never poll. Agents and background jobs notify you when they end; schedule only a fallback wakeup of 1800 s.
    If nothing can run and only my answers are missing, write the handoff and stop the loop.

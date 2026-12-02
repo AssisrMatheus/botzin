@@ -4,7 +4,7 @@
 
 Update this file whenever a task changes state. Figures come from `tasks/`, never from estimates.
 
-_Last updated: 2026-11-30_
+_Last updated: 2026-12-01_
 
 T-518 adds CPU players: seats the simulation plays through a deterministic behaviour tree, at Novice, Advanced and Pro, added by the room host while a team has a free slot (ADR 0061, T-519 to T-522). [CPU players](handoff/2026-11-30-cpu-players.md).
 
@@ -59,9 +59,9 @@ T-482 passed independent feature validation on the shoreline worktree. Repositor
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 92    |
+| Open    | 101   |
 | Blocked | 0     |
-| Done    | 370   |
+| Done    | 385   |
 
 ## Queued
 

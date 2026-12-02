@@ -46,7 +46,7 @@ description: Write Botzin project docs in the right place and shape. Covers fili
 - **States:** `open/` (ready or in progress), `blocked/` (3 failed attempts, waiting for `re-architect`), `done/`
   (its validator passed). The orchestrator moves the file with `git mv` (workers report the state and never move
   files) and updates the counts in `docs/progress.md`:
-  `for s in open blocked done; do printf '%s ' $s; ls docs/tasks/$s | grep -c '^T-'; done`.
+  `pnpm --filter @botzin/doc-links start task-counts` prints the table from this checkout.
 - **Done when** boxes are ticked only from oracle output. Durable findings go to `docs/research/` when the task
   closes.
 
@@ -99,7 +99,7 @@ task and in `open-questions.md`. Never resolve it by assuming. An approved invar
 
 ## progress.md
 
-Figures come from the task folders, never from estimates. Keep the Running table current, update the counts, and add
+A new session should be able to reproduce the summary. Use the task-counts table above after a task move. Keep the Running table current, update the counts, and add
 one short bullet per change with the task id and commit. Update `_Last updated:_`.
 
 ## Handoff

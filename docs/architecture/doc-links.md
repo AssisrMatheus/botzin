@@ -180,6 +180,12 @@ What Botzin takes from it: specs written for agents, "code wins", code comments 
 cited in code and tests, a traceability matrix. What differs: the links are checked on every commit and recomputed
 from the code, so the matrix is never a stale snapshot.
 
+## Task counts
+
+After filing or moving a task, run `pnpm --filter @botzin/doc-links start task-counts` from the checkout.
+The command prints the Markdown table for [progress](../progress.md#tasks). It counts numbered task files directly
+inside each state folder, including unstaged moves. A missing folder is an error. Review the table before updating progress.
+
 ## Covers
 
 - `tooling/doc-links/` the tool

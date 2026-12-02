@@ -19,6 +19,24 @@ file it reads.
 
 The task file is the main channel. A subagent's final report is a draft. What counts is what lands in the task file.
 
+## Improving a recurring workflow
+
+Botzin keeps the shared context for a porting task in Git. A maintainer can start from its ID, find the evidence
+that justified the change and see which check would catch a regression. Keep the observation in the attempt log.
+Once verified, put the conclusion on the page that owns it and link there from the handoff. This applies the shared
+workflow model in Notion’s [A new shape for work](https://www.notion.com/a-new-shape-for-work).
+
+When the same chore comes back, pick one past case and identify who needed the result, what triggered the work
+and how they checked it. Try the smallest improvement on that case. For example, moving a task changes the
+progress totals. The orchestrator can preview the [task counts](doc-links.md#task-counts) from the checkout
+and compare the proposed table with the folders before publishing it. Another agent can repeat the check from
+the same revision.
+
+Use the next comparable task to judge the change. Did someone still have to correct the result, repeat the check
+or explain the inputs? Fix the step where that happened. A new reminder in every brief has a continuing cost.
+Expand automation when the saved work justifies maintaining it. Decisions about parity, exceptions and acceptable
+appearance still go to the people and checks named in [validation](validation.md).
+
 ## Roles
 
 - **Orchestrator:** the main session. It picks the task, runs or checks the oracle, records the result and moves the

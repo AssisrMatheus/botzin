@@ -5,6 +5,8 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Shared workflow](2026-12-01-shared-workflow.md) covers task counts and the first trial of the recurring workflow guidance.
+
 [Turn ready stage](2026-11-30-turn-ready-stage.md) covers the turn-start prints in released builds and the locked, level camera before a turn.
 
 [Modern look pass](2026-11-29-modern-look-pass.md) covers T-517: bloom, particles, shading, liquids and per-map grades of the Modern preset, and what still differs from Classic.

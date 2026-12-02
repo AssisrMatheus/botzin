@@ -14,6 +14,9 @@ Project memory for people and agents. Code says _how_; these pages say _what_ an
 5. **One subject per page**, named after the area an agent touches. Split a page when its routing row needs "and".
 6. **Every folder has an `index.md`** that routes to its files, and this page routes to every folder.
 
+If a later session would have to ask the owner for the same context, give it a route from the task to the evidence
+and decision. Correct stale guidance on its owning page when you find it. [How a recurring workflow improves](architecture/agent-loop.md#improving-a-recurring-workflow).
+
 ## Where to read
 
 | You are…                                                              | Read first                                                                                                                         |

@@ -16,6 +16,7 @@ const HELP: &str = "\
 
 synopsis:
   doc-links check [--orphans] [--limit <n> | --all] [--root <dir>]
+  doc-links task-counts [--root <dir>]
   doc-links matrix [--limit <n> | --all] [--root <dir>]
   doc-links refs <code path | docs/<path>.md[#heading] | T-NNN | INV-<DOMAIN>-NNN | ADR NNNN> [--limit <n> | --all]
   doc-links commit <commit message file> [--root <dir>]
@@ -24,6 +25,7 @@ synopsis:
 - check   every citation in code (docs/<path>.md#<heading>, T-NNN, INV-<DOMAIN>-NNN, ADR NNNN) resolves to an
           existing doc, heading or id, and every `## Covers` entry is existing code; --orphans lists the pages under
           docs/specs/ and docs/architecture/ no code cites and with no Covers section
+- task-counts  prints the progress table from the task files in each state directory
 - matrix  for every invariant, spec, requirements section and ADR: how many citations come from code, unit tests
           (*.test.ts, tests/, Rust #[cfg(test)] modules) and e2e tests (e2e/); lists invariants no test cites
 - refs    both directions: for a code path (file, or directory ending in /), what it cites and which docs cover
@@ -51,6 +53,8 @@ enum Request {
         /// List uncited spec pages too.
         orphans: bool,
     },
+    /// Count the task files in each state.
+    TaskCounts,
     /// Show what code and tests cite each rule.
     Matrix,
     /// Show both directions for one code path or citation.
@@ -116,6 +120,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Args, String> {
     }
     let request = match (command.as_deref(), positional) {
         (Some("check"), None) => Request::Check { orphans },
+        (Some("task-counts"), None) => Request::TaskCounts,
         (Some("matrix"), None) => Request::Matrix,
         (Some("refs"), Some(query)) => Request::Refs { query },
         (Some("commit"), Some(message)) => Request::Commit {
@@ -137,6 +142,7 @@ fn execute(request: Request, limit: usize, root: &Path) -> Result<(String, bool)
     match request {
         Request::Help => Ok((HELP.to_owned(), true)),
         Request::Check { orphans } => Ok(report::check(&Snapshot::load(root)?, limit, orphans)),
+        Request::TaskCounts => Ok((doc_links::catalog::task_counts(root)?, true)),
         Request::Matrix => Ok((report::matrix(&Snapshot::load(root)?, limit), true)),
         Request::Refs { query } => Ok((report::refs(&Snapshot::load(root)?, &query, limit), true)),
         Request::Commit { message } => {
