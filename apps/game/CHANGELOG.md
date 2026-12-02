@@ -1,5 +1,15 @@
 # @botzin/game
 
+## 2026.12.2-14.8.55
+
+### Minor Changes
+
+- 70b15b5: CPU players look for safe walking routes and can teleport to reposition at every difficulty. Spectators following a CPU can read its inventory and aim.
+
+### Patch Changes
+
+- Publish main commit `70b15b5fd86d3a8c4ad22cfb74555ffe37737267`.
+
 ## 2026.12.2-13.23.11
 
 ### Minor Changes
