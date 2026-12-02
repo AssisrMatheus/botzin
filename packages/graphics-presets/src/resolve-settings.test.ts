@@ -332,6 +332,29 @@ describe('the dependency rules (oracle addition 1: each conflicting combination,
     expect(resolved({ liquidQuality: 'medium' }).params['prePass.scale']).toBe(
       0.5
     );
+    // spec: docs/modern-rendering/fog.md#ground-fog
+    expect(
+      resolved({ volumetricsQuality: 'low' }).params['fog.groundFog']
+    ).toBe(false);
+    expect(
+      resolved({ volumetricsQuality: 'low' }).params['prePass.scale']
+    ).toBeNull();
+    expect(
+      resolved({ volumetricsQuality: 'medium' }).params['fog.groundFog']
+    ).toBe(true);
+    expect(
+      resolved({ volumetricsQuality: 'medium' }).params[
+        'fog.groundFogDisturbance'
+      ]
+    ).toBe(false);
+    expect(
+      resolved({ volumetricsQuality: 'medium' }).params['prePass.scale']
+    ).toBe(0.5);
+    expect(
+      resolved({ volumetricsQuality: 'high' }).params[
+        'fog.groundFogDisturbance'
+      ]
+    ).toBe(true);
     expect(
       resolved({ liquidQuality: 'ultra', shadowQuality: 'high' }).params[
         'prePass.scale'

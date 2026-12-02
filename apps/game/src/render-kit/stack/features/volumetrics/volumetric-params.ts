@@ -21,6 +21,10 @@ export type VolumetricsSetup = Readonly<{
   flashes: boolean;
   /** `fog.volumeGrid`: the froxel grid `[ X, Y, Z ]`, or `null` without the volume. */
   grid: null | readonly [number, number, number];
+  /** `fog.groundFog`: low-lying ground fog sheet on opt-in maps (`medium`, `high`, `ultra`; T-541). */
+  groundFog: boolean;
+  /** `fog.groundFogDisturbance`: GPU ping-pong bot disturbance trail on the ground fog (`high`, `ultra`; T-541). */
+  groundFogDisturbance: boolean;
   /** `fog.volumeHistory`: the temporal weight of the reprojected history (0 without the volume). */
   history: number;
   /** `fog.volumeLamps`: placed lamps flagged volumetric are injected (the local-light input, the local-lights phase). */
@@ -43,6 +47,8 @@ export type VolumetricsSetup = Readonly<{
 export const NO_VOLUMETRICS: VolumetricsSetup = {
   flashes: false,
   grid: null,
+  groundFog: false,
+  groundFogDisturbance: false,
   history: 0,
   lamps: false,
   layers: 1,
@@ -97,9 +103,14 @@ export const volumetricsSetupOf = (
   const steps = params['shafts.steps'];
   const cap = params['fog.maxLayers'];
 
+  const groundFog = params['fog.groundFog'] === true;
+
   return {
     flashes: grid !== null && params['weather.flashInFogVolume'] === true,
     grid,
+    groundFog,
+    groundFogDisturbance:
+      groundFog && params['fog.groundFogDisturbance'] === true,
     history:
       grid !== null && typeof history === 'number'
         ? Math.min(0.98, Math.max(0, history))
@@ -129,6 +140,8 @@ export const sameVolumetrics = (
   right: VolumetricsSetup
 ) =>
   left.grid?.join() === right.grid?.join() &&
+  left.groundFog === right.groundFog &&
+  left.groundFogDisturbance === right.groundFogDisturbance &&
   left.history === right.history &&
   left.lamps === right.lamps &&
   left.flashes === right.flashes &&

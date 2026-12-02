@@ -53,6 +53,11 @@ import {
   type ShadowTuning
 } from './features/sun-shadow-params.ts';
 import {
+  groundFogLevers,
+  type GroundFogTuning,
+  groundFogTuning
+} from './features/volumetrics/ground-fog-params.ts';
+import {
   volumetricLevers,
   type VolumetricTuning,
   volumetricTuning
@@ -373,6 +378,30 @@ export const bindGraphicsLevers = (
     ) as Parameters<typeof binder.bind<typeof volumetricLevers.spec>>[1]
   );
 
+  // The `groundFog` group (T-541): low-lying ground fog sheet and disturbance trail tunables, read once a frame.
+  const unbindGroundFog = binder.bind(
+    groundFogLevers,
+    Object.fromEntries(
+      Object.keys(groundFogLevers.spec).map((key) => [
+        key,
+        {
+          /** The value now. */
+          read: () => groundFogTuning[key as keyof GroundFogTuning],
+          /** Writes the value; the next frame reads it. */
+          write: (value: unknown) => {
+            const tuning = groundFogTuning as Record<string, boolean | number>;
+
+            tuning[key] =
+              typeof groundFogLevers.defaults[key as keyof GroundFogTuning] ===
+              'boolean'
+                ? value === true || value === 'true'
+                : Number(value);
+          }
+        }
+      ])
+    ) as Parameters<typeof binder.bind<typeof groundFogLevers.spec>>[1]
+  );
+
   // The `liquids` group (T-461): the water, acid and lava look values, read once a frame by the built level (a spectrum
   // key rebuilds the waves' h0).
   const unbindLiquids = binder.bind(
@@ -584,6 +613,8 @@ export const bindGraphicsLevers = (
     Object.assign(localLightTuning, localLightLevers.defaults);
     unbindReflections();
     unbindLiquids();
+    unbindGroundFog();
+    Object.assign(groundFogTuning, groundFogLevers.defaults);
     unbindVolumetrics();
     unbindAmbient?.();
     unbindGi?.();

@@ -18,6 +18,7 @@ import {
   type PerspectiveCamera,
   RenderPipeline,
   type Scene,
+  type TextureNode,
   type ToneMapping,
   UnsignedByteType,
   type WebGPURenderer
@@ -283,6 +284,8 @@ export const createPipeline = ({
       clock: () => skyFrame,
       /** The fog's layer uniforms. */
       fog: () => fogUniforms,
+      /** The pre-pass depth texture node (`prePassDepth`), when mounted (T-541 ground fog). */
+      prePassDepth: () => inputs.get('prePassDepth') as TextureNode | undefined,
       /** Rebuilds the graph: the scene stage composites the shafts. */
       rebuild: () => {
         rebuild();
@@ -1483,7 +1486,9 @@ export const createPipeline = ({
      */
     volumetrics: {
       describe: volumetrics.describe,
+      setDisturbers: volumetrics.setDisturbers,
       setFlashes: volumetrics.setFlashes,
+      setGroundFogTerrain: volumetrics.setGroundFogTerrain,
       setLamps: volumetrics.setLamps,
       setLocalVolumes: volumetrics.setLocalVolumes,
       setup: volumetrics.setup,

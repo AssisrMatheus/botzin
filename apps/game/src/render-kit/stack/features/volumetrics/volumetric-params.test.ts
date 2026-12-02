@@ -151,6 +151,42 @@ describe('the level parameters (quality-tiers.md "Volumetrics")', () => {
     expect(setup.shafts).toBeNull();
     expect(setup.shadowMapSize).toBeNull();
   });
+
+  // spec: docs/modern-rendering/fog.md#ground-fog
+  test('ground fog turns on from medium and disturbance from high, never on classic or low', () => {
+    expect(
+      volumetricsSetupOf({
+        'fog.groundFog': true,
+        'fog.groundFogDisturbance': true,
+        'fog.model': 'original'
+      })
+    ).toEqual(NO_VOLUMETRICS);
+    expect(
+      volumetricsSetupOf(
+        level('closed-form', {
+          'fog.groundFog': false,
+          'fog.groundFogDisturbance': false
+        })
+      )
+    ).toMatchObject({ groundFog: false, groundFogDisturbance: false });
+    expect(
+      volumetricsSetupOf(
+        level('march', {
+          'fog.groundFog': true,
+          'fog.groundFogDisturbance': false
+        })
+      )
+    ).toMatchObject({ groundFog: true, groundFogDisturbance: false });
+    expect(
+      volumetricsSetupOf(
+        level('volume', {
+          'fog.groundFog': true,
+          'fog.groundFogDisturbance': true,
+          'fog.volumeGrid': [96, 54, 64]
+        })
+      )
+    ).toMatchObject({ groundFog: true, groundFogDisturbance: true });
+  });
 });
 
 describe('lamps', () => {

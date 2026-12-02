@@ -564,6 +564,31 @@ Beyond the shared oracles in [`frame.md`](frame.md):
 8. **Classic untouched.** With Classic selected, `describe()` reports `fog.model: original`, and the fog unit tests
    (`world-fog.test.ts`) pass unchanged.
 
+## Ground fog
+
+Low-lying ground fog ("floor fog", T-541) is an opt-in Modern presentation layer drawn on maps whose `modern-look.ts`
+entry sets `groundFog` (shipped on `swamp`; `null` on all other maps unless they opt in). It is gated by Volumetrics
+quality (`volumetricsQuality.json` `fog.groundFog`): off on `classic` and `low`, on at `medium`, `high` and `ultra`.
+
+- **Single-draw displaced sheet** (`features/volumetrics/ground-fog.ts`): a 128×128 camera-following XZ grid snapped to
+  integer texel cells (no vertex swimming), displaced in TSL to the map's 256×256 terrain heightfield plus an 8-tap ledge
+  drape and two morphing seamless-noise hill layers drifting with the mission wind, modulated by slow coverage patches.
+- **Fake volume against scene depth**: per fragment, a 4-tap finite difference computes the smooth surface normal and
+  layer depth; the view-ray length between the fog top and the pre-pass scene depth (`prePassDepth`, derived at 0.5
+  scale whenever `fog.groundFog` is true) feeds a top-to-base density ramp (`ray^2 * descent / slab` inside the slab,
+  `ray` past the base), dual-phase flow-map wisps, soft ground fade and camera-near fade. The material is a
+  `MeshLambertNodeMaterial` with `fog: true`, tinted by the scene's existing fog ambient so it sits inside the storm
+  lighting.
+- **Water boundary and draw order**: the terrain texture's G channel stores `height - waterSurfaceY` (negative under water,
+  positive on dry land). The sheet fades smoothly to 0 over `groundFog.waterFade` metres above the water surface so no
+  fog draws under or through the swamp water, and `groundFogRenderOrder` (`translucent-order.ts`) orders the sheet after
+  water when the eye is above water and before water when submerged.
+- **Disturbance trails (`high` and `ultra`)**: when `fog.groundFogDisturbance` is true and the `groundFog.disturbance`
+  lever is on, a 128×128 GPU ping-pong compute simulation (`StorageTexture` A↔B, shallow-water continuity + pressure +
+  vorticity confinement + exponential refill) carves trails and wakes from live bot render positions (up to 16 bots,
+  zero per-frame CPU allocation).
+- **Levers**: `groundFog` group (`ground-fog-params.ts`), dev/debug builds only.
+
 ## Covers
 
 - `apps/game/src/render-kit/stack/world-fog-layers.ts` the layer model, the seed, the evaluators on numbers, the levels
@@ -571,5 +596,7 @@ Beyond the shared oracles in [`frame.md`](frame.md):
 - `apps/game/src/render-kit/stack/world-fog-modern.ts` the Modern half of the fog model
 - `apps/game/src/render-kit/stack/horizon-layer.ts` the horizon layer: the original's bans and fog ramp over the Modern sky, clouds and far fog (T-517 Part I)
 - `apps/game/src/render-kit/stack/features/fog.ts` drawing Classic's fog or the layers per level
+- `apps/game/src/render-kit/stack/features/volumetrics/ground-fog.ts` the low-lying ground fog sheet and GPU disturbance simulation (T-541)
+- `apps/game/src/render-kit/stack/features/volumetrics/ground-fog-params.ts` ground fog levers, fake-volume thickness math, terrain+water packing and draw order (T-541)
 - `apps/game/src/render-kit/world/underwater-filter.ts` the underwater medium in place of the water filter
 - `apps/game/src/scenes/match/validation/features/fog.ts` the fog feature scene and its frame check

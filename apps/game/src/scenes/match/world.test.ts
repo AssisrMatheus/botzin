@@ -262,7 +262,14 @@ const rig = (events: Events, failing?: Failing) => {
           /** Fake: setSkyHost (T-460). */
           setSkyHost: () => undefined,
           /** Fake: setStaticWorld (T-458). */
-          setStaticWorld: () => undefined
+          setStaticWorld: () => undefined,
+          /** Fake: the volumetrics feature's ground fog inputs (T-541). */
+          volumetrics: {
+            /** Fake: setDisturbers. */
+            setDisturbers: () => undefined,
+            /** Fake: setGroundFogTerrain. */
+            setGroundFogTerrain: () => undefined
+          }
         },
         /** Fake: scaleWithView (T-465), returning its detach. */
         scaleWithView: () => () => undefined
@@ -424,6 +431,8 @@ const inputsOf = (
 
 /** A snapshot of the parts the world reads. */
 const SNAPSHOT = {
+  alpha: 1,
+  entities: [],
   hud: { windDirection: [1, 0, 0], windSpeed: 4 }
 } as never;
 
@@ -872,7 +881,11 @@ describe('the world part of a frame', () => {
     const viewport = { deviceHeight: 600, deviceWidth: 800 };
 
     built.update(
-      { hud: { windDirection: [1, 2, 3], windSpeed: 4 } } as never,
+      {
+        alpha: 1,
+        entities: [],
+        hud: { windDirection: [1, 2, 3], windSpeed: 4 }
+      } as never,
       view,
       viewport,
       90
@@ -883,7 +896,11 @@ describe('the world part of a frame', () => {
     ]);
     winds.length = 0;
     built.update(
-      { hud: { windDirection: [1, 2, 3], windSpeed: 0 } } as never,
+      {
+        alpha: 1,
+        entities: [],
+        hud: { windDirection: [1, 2, 3], windSpeed: 0 }
+      } as never,
       view,
       viewport,
       90

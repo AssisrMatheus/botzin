@@ -40,6 +40,7 @@ import {
 import { DETAIL_VIEWPORT_WIDTH } from '../../render-kit/shapes/static-detail.ts';
 import { mapEmittersOf } from '../../render-kit/stack/features/local-lights/static-emitters.ts';
 import { modernRainRule } from '../../render-kit/stack/features/particles/particle-params.ts';
+import { MAX_DISTURBERS } from '../../render-kit/stack/features/volumetrics/ground-fog-params.ts';
 import {
   createGraphicsSettings,
   type GraphicsSettings,
@@ -784,6 +785,19 @@ export const createMatchWorld = async (
   scope.add(() => {
     pipeline.setStaticWorld(undefined);
   });
+  // T-541: terrain heightfield and water regions for the low-lying ground fog sheet on opt-in maps.
+  if (terrainData !== undefined && placement !== undefined) {
+    pipeline.volumetrics.setGroundFogTerrain({
+      emptySquares: placement.emptySquares,
+      heights: terrainData.heights,
+      origin: placement.position,
+      squareSize: placement.squareSize,
+      waters: mapEnvironment.waters
+    });
+    scope.add(() => {
+      pipeline.volumetrics.setGroundFogTerrain(undefined);
+    });
+  }
   // T-463: the map's static emitters (lava blocks, hot rock), placed once from the emissive decisions; read every frame
   // by the Modern local lights from Shadow quality `low` up, never in Classic (lighting-shadows.md "Local lights as built").
   // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
@@ -849,6 +863,8 @@ export const createMatchWorld = async (
   }
   /** The sky's wind velocity this frame, Torque axes (one array for the match). */
   const skyWind: [number, number, number] = [0, 0, 0];
+  /** Packed bot render positions (`x, y, z, radiusScale` in scene axes) for ground fog disturbance trails (T-541). */
+  const groundFogDisturbers = new Float32Array(MAX_DISTURBERS * 4);
   /** The map world's view cells (`WORLD_*`), refilled each frame. */
   const view = new Float64Array(WORLD_VIEW_CELLS);
 
@@ -882,6 +898,36 @@ export const createMatchWorld = async (
       skyWind[2] = windDirection[2] * 0;
     }
     const snowTravel = snowWind?.draw(snapshot);
+    // T-541: pack live bot render positions (Torque -> scene) for the ground fog disturbance pass, zero allocation.
+    const entities = snapshot.entities;
+    const alpha = snapshot.alpha;
+    let disturberCount = 0;
+
+    for (
+      let index = 0;
+      index < entities.length && disturberCount < MAX_DISTURBERS;
+      index += 1
+    ) {
+      const entity = entities[index];
+
+      if (entity?.kind !== 'bot' || entity.life !== 'alive') continue;
+
+      const [px, py, pz] = entity.prev.position;
+      const [cx, cy, cz] = entity.curr.position;
+      const tx = px + (cx - px) * alpha;
+      const ty = py + (cy - py) * alpha;
+      const tz = pz + (cz - pz) * alpha;
+      const base = disturberCount * 4;
+
+      // Torque `(x, y, z)` -> scene `(x, z, -y)`.
+      groundFogDisturbers[base] = tx;
+      groundFogDisturbers[base + 1] = tz;
+      groundFogDisturbers[base + 2] = -ty;
+      groundFogDisturbers[base + 3] = 1;
+      disturberCount += 1;
+    }
+
+    pipeline.volumetrics.setDisturbers(groundFogDisturbers, disturberCount);
     // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
     for (let index = 0; index < drawnPrecipitation.length; index += 1) {
       drawnPrecipitation[index]?.update(

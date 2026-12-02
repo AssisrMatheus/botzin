@@ -189,6 +189,10 @@ export const RULES: readonly Rule[] = [
         for (const param of FOG_VOLUME_PARAMS) set(param, fogVolumeOff(param));
       }
 
+      if (params.get('fog.groundFogDisturbance') === true) {
+        set('fog.groundFogDisturbance', false);
+      }
+
       if (params.get('shafts.kind') === 'volume') {
         set('shafts.kind', 'march');
         set('shafts.scale', 0.25);
@@ -211,6 +215,7 @@ export const RULES: readonly Rule[] = [
       ...GI_PROBE_PARAMS,
       'fog.evaluator',
       ...FOG_VOLUME_PARAMS,
+      'fog.groundFogDisturbance',
       'shafts.kind',
       'shafts.scale',
       'shafts.steps',
@@ -359,7 +364,12 @@ export const derive = (
     DEPTH_LIQUIDS.has(params.get('water.level') ?? null) ? 0.5 : 0,
     // spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
     // Soft particles fade against the scene depth, and the rain's splashes land on it (T-465).
-    numberOf('particles.soft') > 0 || numberOf('weather.splashes') > 0 ? 0.5 : 0
+    numberOf('particles.soft') > 0 || numberOf('weather.splashes') > 0
+      ? 0.5
+      : 0,
+    // spec: docs/modern-rendering/fog.md#ground-fog
+    // The ground fog sheet's fake-volume ray length reads the pre-pass scene depth from `medium` up (T-541).
+    params.get('fog.groundFog') === true ? 0.5 : 0
   );
 
   return {

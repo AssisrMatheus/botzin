@@ -53,6 +53,10 @@ test("a map without a row takes the default; a row's fog and grade merge field b
   expect(mapLookOf('iceland').fog.valleyDensity).toBe(
     DEFAULT_MAP_LOOK.fog.valleyDensity
   );
+  // spec: docs/modern-rendering/fog.md#ground-fog
+  expect(mapLookOf('swamp').groundFog).not.toBeNull();
+  expect(mapLookOf('world_1').groundFog).toBeNull();
+  expect(mapLookOf('iceland').groundFog).toBeNull();
 
   // Every shipped map has an authored row whose procedural grade sits inside ADR 0051 Amendment 2's guardrails.
   for (const map of [

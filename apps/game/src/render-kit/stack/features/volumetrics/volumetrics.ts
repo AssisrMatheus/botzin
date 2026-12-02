@@ -11,6 +11,7 @@ import type {
   DirectionalLight,
   Node,
   Scene,
+  TextureNode,
   WebGPURenderer
 } from 'three/webgpu';
 
@@ -27,6 +28,8 @@ import {
   type VisibilityAt
 } from './fog-volume.ts';
 import { createGodRays, type GodRays } from './god-rays.ts';
+import { type GroundFogTerrain, groundFogTuning } from './ground-fog-params.ts';
+import { createGroundFog, type GroundFog } from './ground-fog.ts';
 import { createLightShafts, type LightShafts } from './light-shafts.ts';
 import {
   type LocalFogVolume,
@@ -55,6 +58,8 @@ export type VolumetricsContext = Readonly<{
   }>;
   /** The fog's layer uniforms (the render stack's fog model). */
   fog: () => LayerFogUniforms | undefined;
+  /** The pre-pass depth texture node (`prePassDepth`), when a pre-pass is mounted (for ground fog ray thickness). */
+  prePassDepth?: () => TextureNode | undefined;
   /** Rebuilds the pipeline's graph (the scene stage composites the shafts through {@link composite}). */
   rebuild: () => void;
   renderer: WebGPURenderer;
@@ -69,6 +74,8 @@ const FLASH_LIFT = 60;
 type Built = {
   /** The screen-space god rays (T-467 round 4), at `medium` and above. */
   godRays: GodRays | undefined;
+  /** Low-lying ground fog sheet on opt-in maps (T-541), at `medium` and above. */
+  groundFog: GroundFog | undefined;
   /** The tiling noise volume of `fog.volumeNoise` (`ultra`), baked once. */
   noise: ReturnType<typeof createNoiseVolume> | undefined;
   shadow: undefined | VolumetricShadow;
@@ -85,11 +92,13 @@ export const createVolumetrics = (
   let setup: VolumetricsSetup = NO_VOLUMETRICS;
   let built: Built = {
     godRays: undefined,
+    groundFog: undefined,
     noise: undefined,
     shadow: undefined,
     shafts: undefined,
     volume: undefined
   };
+  let groundFogTerrain: GroundFogTerrain | undefined;
   let cloudShadow: undefined | VisibilityAt;
   let lamps: readonly VolumeLamp[] = [];
   /** Whether the built volume holds the lamps now. */
@@ -172,11 +181,13 @@ export const createVolumetrics = (
       retire(built.godRays);
       context.rebuild();
     }
+    if (built.groundFog !== undefined) retire(built.groundFog);
     if (built.volume !== undefined) retire(built.volume);
     if (built.noise !== undefined) retire(built.noise);
     if (built.shadow !== undefined) retire(built.shadow);
     built = {
       godRays: undefined,
+      groundFog: undefined,
       noise: undefined,
       shadow: undefined,
       shafts: undefined,
@@ -186,7 +197,10 @@ export const createVolumetrics = (
 
   return {
     /** Whether anything is built. */
-    active: () => built.shadow !== undefined || built.volume !== undefined,
+    active: () =>
+      built.shadow !== undefined ||
+      built.volume !== undefined ||
+      built.groundFog !== undefined,
     /**
      * The `medium` shafts over the scene pass's colour (the scene stage calls it before the additive particles and the
      * resolve); the colour unchanged when no shafts are built.
@@ -206,6 +220,7 @@ export const createVolumetrics = (
     describe: () => ({
       flashes: flashes.length,
       godRays: built.godRays?.describe() ?? null,
+      groundFog: built.groundFog?.describe() ?? null,
       lamps: setup.lamps ? Math.min(lamps.length, 16) : 0,
       localVolumes: localVolumes.length,
       noise: built.noise !== undefined,
@@ -217,12 +232,14 @@ export const createVolumetrics = (
     /** Frees everything now (the pipeline's teardown). */
     dispose: () => {
       built.godRays?.dispose();
+      built.groundFog?.dispose();
       built.shafts?.dispose();
       built.volume?.dispose();
       built.noise?.dispose();
       built.shadow?.dispose();
       built = {
         godRays: undefined,
+        groundFog: undefined,
         noise: undefined,
         shadow: undefined,
         shafts: undefined,
@@ -230,9 +247,14 @@ export const createVolumetrics = (
       };
       setup = NO_VOLUMETRICS;
     },
-    /** Before the scene pass: the shadow map when due, the volume's passes, the shafts' uniforms. */
+    /** Before the scene pass: the shadow map when due, the volume's passes, the shafts' uniforms and ground fog. */
     frame: () => {
-      if (built.shadow === undefined && built.volume === undefined) return;
+      if (
+        built.shadow === undefined &&
+        built.volume === undefined &&
+        built.groundFog === undefined
+      )
+        return;
       built.shadow?.frame();
       // Placed lamps reach the volume only at `ultra` (`fog.volumeLamps`) and while the debug switch allows.
       const lampsOn = setup.lamps && volumetricTuning.lamps;
@@ -242,7 +264,10 @@ export const createVolumetrics = (
         built.volume?.setLamps(lampsOn ? lamps : []);
       }
 
-      built.volume?.frame(context.clock?.());
+      const clock = context.clock?.();
+
+      built.volume?.frame(clock);
+      built.groundFog?.frame(clock);
       built.shafts?.frame(frameIndex);
       built.godRays?.frame(frameIndex);
       frameIndex += 1;
@@ -252,7 +277,8 @@ export const createVolumetrics = (
       (built.shadow === undefined ? 0 : 2) +
       (built.volume === undefined ? 0 : 3) +
       (built.shafts === undefined ? 0 : 1) +
-      (built.godRays === undefined ? 0 : 1),
+      (built.godRays === undefined ? 0 : 1) +
+      (built.groundFog === undefined ? 0 : built.groundFog.ownedResources()),
     /**
      * Takes this frame's lightning strikes from the weather (the weather phase's `particles.flashes`) into the volume,
      * when the level asks (`weather.flashInFogVolume`, the volume built): each strike's point lifted toward its bolt,
@@ -347,6 +373,26 @@ export const createVolumetrics = (
         buildShafts(shadow, fog);
       }
 
+      // T-541: low-lying ground fog sheet on opt-in maps (`medium`, `high`, `ultra`).
+      if (setup.groundFog) {
+        const groundFog = createGroundFog(
+          {
+            camera: context.camera,
+            disturbance: setup.groundFogDisturbance,
+            fog,
+            prePassDepth: context.prePassDepth?.(),
+            renderer: context.renderer,
+            scene: context.scene
+          },
+          groundFogTuning
+        );
+
+        if (groundFogTerrain !== undefined) {
+          groundFog.setTerrain(groundFogTerrain);
+        }
+        built.groundFog = groundFog;
+      }
+
       // T-467 round 4: the god rays at every level that builds a shadow map or a volume (`medium` and above).
       if (built.shadow !== undefined || built.volume !== undefined) {
         built.godRays = createGodRays(
@@ -374,10 +420,19 @@ export const createVolumetrics = (
         buildShafts(built.shadow, fog);
       }
     },
+    /** Updates bot disturber positions (flat `x, y, z, radiusScale` tuples in scene space) for ground fog trails. */
+    setDisturbers: (packed: Float32Array, count: number) => {
+      built.groundFog?.setDisturbers(packed, count);
+    },
     /** The lightning flashes lit this frame (the weather phase; at most four, per frame, never in the history). */
     setFlashes: (next: readonly VolumeFlash[]) => {
       flashes = next;
       built.volume?.setFlashes(next);
+    },
+    /** Supplies or clears the map's terrain heightfield and water regions for the ground fog sheet (T-541). */
+    setGroundFogTerrain: (terrain: GroundFogTerrain | undefined) => {
+      groundFogTerrain = terrain;
+      built.groundFog?.setTerrain(terrain);
     },
     /**
      * The placed lamps the volume injects (the local-lights phase's static emitters, `localLights.statics()`): read only while the level

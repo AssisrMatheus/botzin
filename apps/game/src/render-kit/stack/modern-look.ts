@@ -10,6 +10,29 @@
 // spec: docs/modern-rendering/reference-frame.md#look-calibration
 import { defineLevers } from '@botzin/levers/schema';
 
+/** One map's low-lying ground fog sheet look (T-541, opt-in per map; null = none). */
+// spec: docs/modern-rendering/fog.md#ground-fog
+export type GroundFogLook = Readonly<{
+  /** Tint multiplied with the scene's fog/ambient lighting, linear RGB. */
+  colour: LookRgb;
+  /** Coverage noise threshold [0, 1]; higher creates wider bare patches. */
+  coverageCutoff: number;
+  /** Coverage noise world frequency (1/m). */
+  coverageScale: number;
+  /** Coverage smoothstep width [0.01, 1]. */
+  coverageSoftness: number;
+  /** Optical density per metre of view-ray thickness. */
+  density: number;
+  /** Maximum fog sheet height above dry ground, metres. */
+  height: number;
+  /** Hill noise world frequency (1/m). */
+  hillScale: number;
+  /** Blend between flat emissive fog colour (0) and scene-lit fog (1). */
+  lighting: number;
+  /** Wind drift multiplier from the mission wind (m/s) to noise UV drift. */
+  windScale: number;
+}>;
+
 /** An RGB triple. */
 export type LookRgb = readonly [number, number, number];
 
@@ -85,6 +108,9 @@ export type MapLook = Readonly<{
   grade: MapGrade;
   /** Irradiance added from below (linear, down-facing normals): a bright or coloured ground's bounce (acid, lava). */
   groundBounce: LookRgb;
+  /** Low-lying ground fog sheet opt-in and authored parameters (T-541); `null` draws no ground fog on this map. */
+  // spec: docs/modern-rendering/fog.md#ground-fog
+  groundFog: GroundFogLook | null;
   /**
    * Authored Modern liquid presentation by map (T-482). The foam strengths are read only while the `liquids.foam` lever
    * builds the foam (off by default since T-517 Part H, owner 2026-11-29: the original's effects only).
@@ -160,6 +186,7 @@ export const DEFAULT_MAP_LOOK: MapLook = {
     whiteBalance: [1.03, 0.99, 0.97]
   },
   groundBounce: [0, 0, 0],
+  groundFog: null,
   liquids: { openWaterFoam: 0, shoreFoam: 1, shoreWaveHeight: 0 },
   outputSaturation: 1,
   probeGain: 1,
@@ -314,6 +341,18 @@ export const MAP_LOOKS: Readonly<
       shadowTint: [0.004, -0.008, 0.02],
       strength: 1,
       whiteBalance: [1.02, 0.97, 1.02]
+    },
+    // T-541: low-lying marsh mist hugging dry ground above the swamp water surface (`fog.md#ground-fog`).
+    groundFog: {
+      colour: [1.1, 1.15, 1.25],
+      coverageCutoff: 0.3,
+      coverageScale: 0.015,
+      coverageSoftness: 0.35,
+      density: 1.3,
+      height: 0.5,
+      hillScale: 0.025,
+      lighting: 0.65,
+      windScale: 0.03
     },
     liquids: { openWaterFoam: 0, shoreFoam: 0.48, shoreWaveHeight: 0.06 },
     // ADR 0057: the mission's moon sits 10 degrees up in front of the sink's view (elevation 170 from azimuth 180);
@@ -513,7 +552,7 @@ export const mapLookOf = (map: string): MapLook => {
 export type ActiveLook = Record<
   Exclude<
     keyof MapLook,
-    'classicSkyBox' | 'fog' | 'grade' | 'groundBounce' | 'liquids'
+    'classicSkyBox' | 'fog' | 'grade' | 'groundBounce' | 'groundFog' | 'liquids'
   >,
   number
 > & {
@@ -521,6 +560,7 @@ export type ActiveLook = Record<
   fog: { -readonly [K in keyof MapLook['fog']]: number };
   grade: MutableGrade;
   groundBounce: [number, number, number];
+  groundFog: GroundFogLook | null;
   liquids: MapLook['liquids'];
   version: number;
 };
@@ -567,6 +607,7 @@ export const activeLook: ActiveLook = {
     whiteBalance: [1, 1, 1]
   },
   groundBounce: [0, 0, 0],
+  groundFog: null,
   liquids: DEFAULT_MAP_LOOK.liquids,
   outputSaturation: 1,
   probeGain: 1,
@@ -617,6 +658,7 @@ const resolve = () => {
   activeLook.groundBounce[0] = row.groundBounce[0] * p.groundBounce;
   activeLook.groundBounce[1] = row.groundBounce[1] * p.groundBounce;
   activeLook.groundBounce[2] = row.groundBounce[2] * p.groundBounce;
+  activeLook.groundFog = row.groundFog;
   activeLook.sunAzimuth = row.sunAzimuth;
   activeLook.sunElevation = row.sunElevation;
   activeLook.sunGain = row.sunGain * p.sunGain;

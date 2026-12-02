@@ -18,6 +18,7 @@ import {
   gradeLevers,
   toneLevers
 } from '../render-kit/stack/features/tone-params.ts';
+import { groundFogLevers } from '../render-kit/stack/features/volumetrics/ground-fog-params.ts';
 import { volumetricLevers } from '../render-kit/stack/features/volumetrics/volumetric-params.ts';
 import {
   dynamicResolutionLevers,
@@ -60,6 +61,7 @@ export const optionCatalog: readonly LeverGroup[] = [
   shadowLevers,
   toneLevers,
   gradeLevers,
+  groundFogLevers,
   volumetricLevers,
   graphicsLevers,
   detailFadeLevers,
