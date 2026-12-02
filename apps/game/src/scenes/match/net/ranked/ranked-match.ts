@@ -50,9 +50,10 @@ const STORED_LAUNCH_MS = 6 * 60 * 60 * 1000;
 
 export type {
   ClaimSeat,
-  RankedReport,
   RankKeyRegistration
 } from '../../../../shell/game-bus.ts';
+
+export type { RankedReport } from '../../../../shell/game-bus.ts';
 
 /** The facts of the match the replay header names besides the seats and the seed (`ffi/replay.rs`, `HeaderDoc`). */
 export type RankedDocuments = {
