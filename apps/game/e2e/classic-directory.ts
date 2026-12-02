@@ -8,7 +8,7 @@ const run = async (origin: string) => {
   const host = createBrowser({ realDisplay: true });
   const guest = createBrowser({ realDisplay: true });
   const browsers = [host, guest];
-  const base = new URL('/en/', origin).href;
+  const base = new URL('/en/game', origin).href;
   const name = JSON.stringify('Test room ' + crypto.randomUUID());
   const init = `(async()=>{const {createClassicNetwork}=await import('/src/classic-network/client.ts');window.room=createClassicNetwork({href:location.href,versions:{assets:'dev',client:'dev',sim:'dev'}});return true})()`;
   try {

@@ -1,0 +1,80 @@
+---
+// spec: docs/specs/game/i18n.md#routes
+// The game page, once per locale (`/en/game/`, `/br/game/`), the only whole game scene entry. The route's segment is read here, at build time, and nowhere else:
+// it sets the messages' locale for this render and the page's `<html lang>`, which the browser half
+// (`_page-locale.ts`, Astro's `before-hydration` script, ADR 0041) reads back before the shell hydrates.
+import Favicon from '../../_Favicon.astro';
+import { m } from '../../../../__generated__/paraglide/messages.js';
+import { setLocale } from '../../../../__generated__/paraglide/runtime.js';
+import { GameIsland } from '../../_GameIsland.tsx';
+import { LOCALE_ROUTES, localeOfSegment } from '../../_locale.ts';
+import { OFFLINE_BUILD } from '../../../pwa/browser.ts';
+import { BACKDROP_CSS } from '../../../pwa/build/icon.ts';
+// spec: docs/specs/ui/components.md#the-apps-global-stylesheet
+// The global stylesheet comes first, so its `@layer ui-sdk` statement is the page's first layer (T-410).
+import '../../../styles/global.css';
+import '../../../shell/shell.css';
+
+/**
+ * One page per locale, at its segment.
+ * @returns the pages' params
+ */
+export const getStaticPaths = () =>
+  LOCALE_ROUTES.map(({ segment }) => ({ params: { locale: segment } }));
+
+const locale = localeOfSegment(Astro.params.locale);
+
+if (locale === undefined) {
+  throw new Error(
+    `No locale has the URL segment ${String(Astro.params.locale)}`
+  );
+}
+
+void setLocale(locale, { reload: false });
+---
+
+<!doctype html>
+<html lang={locale}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {
+      // The build's folder stays the document's base, as when the game was `/`: `client.json` and every other relative
+      // URL the engine resolves against `document.baseURI` is the release's, not this locale's folder's.
+    }
+    <base href={import.meta.env.BASE_URL} />
+    <Favicon />
+    {
+      // spec: docs/specs/release/offline.md#installing
+      // A release build is installable: its manifest and icons are in the client's folder (`pwa/build/integration.ts`).
+      OFFLINE_BUILD && (
+        <>
+          <link
+            rel="manifest"
+            href={`${import.meta.env.BASE_URL}manifest.webmanifest`}
+          />
+          <link
+            rel="apple-touch-icon"
+            href={`${import.meta.env.BASE_URL}icons/apple-touch-icon.png`}
+          />
+          <meta name="theme-color" content={BACKDROP_CSS} />
+        </>
+      )
+    }
+    <title>{m.port_page_title()}</title>
+    {
+      // spec: docs/specs/release/offline.md#the-page
+    }
+    <script src="../../../pwa/start.ts"></script>
+  </head>
+  <body>
+    <noscript>{m.port_page_noscript()}</noscript>
+    {
+      // spec: docs/specs/game/shell.md#solid
+      // The shell is one Solid island (ADR 0041): rendered here at build time in this page's locale, then hydrated in
+      // the browser, where its `onSettled` starts the engine. Nothing browser-bound runs on the server. `#game` stays
+      // the shell's container, which `styles/global.css` (the `legacy-shell` layer) selects.
+    }
+    <div id="game"><GameIsland client:load /></div>
+  </body>
+</html>

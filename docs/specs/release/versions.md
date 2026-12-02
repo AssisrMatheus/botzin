@@ -182,7 +182,7 @@ All three are small JSON files, validated at the boundary like any delivered JSO
 - **Channels are the only mutable files**: `<client base>/channels/<name>.json` names the client version a channel
   serves (`{ "client": "2026-11-17-22.6.0" }`), and `<sim base>/channels/<name>.json` names the sim version new matches use. They
   are fetched with `no-cache`.
-- Public game links use `/en?version=<client>` and `/br?version=<client>`. Omitting the query selects the stable client.
+- Public game links use `/en/game?version=<client>` and `/br/game?version=<client>`. Omitting the query selects the stable client.
 - **Every client version has its own URL** (`<client base>/2026-11-17-22.6.0/`). The site's root serves the client the `stable`
   channel names. `<client base>/releases.json` lists every published client with its version, so a page can find a
   client a sim lists.

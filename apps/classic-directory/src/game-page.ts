@@ -1,6 +1,12 @@
 const RELEASE = /^\d+-\d+-\d+-\d+\.\d+\.\d+$/u;
 
+/**
+ * The public game route of a locale (`/en/game`, `/br/game`). `/en` and `/en/` (and the trailing-slash form) are the
+ * same page and redirect to the route, keeping the pin and every other query parameter.
+ */
 // spec: docs/specs/game/i18n.md#routes
+const PUBLIC_ROUTE = /^\/(en|br)(?:\/game)?\/?$/u;
+
 /** Serves the selected immutable client behind a public locale URL. */
 export const gamePage = async (
   request: Request,
@@ -18,7 +24,7 @@ export const gamePage = async (
       request.method === 'GET' &&
       request.headers.get('sec-fetch-mode') === 'navigate'
     ) {
-      url.pathname = '/' + archivedLocale;
+      url.pathname = `/${archivedLocale}/game`;
       url.searchParams.set('version', archivedVersion);
       return new Response(null, {
         headers: {
@@ -34,9 +40,10 @@ export const gamePage = async (
     response.headers.append('Vary', 'Sec-Fetch-Mode');
     return response;
   }
-  const locale = /^\/(en|br)\/?$/u.exec(url.pathname)?.[1];
+  const locale = PUBLIC_ROUTE.exec(url.pathname)?.[1];
   if (!locale || !['GET', 'HEAD'].includes(request.method))
     return assets.fetch(request);
+  const canonical = `/${locale}/game`;
 
   const requested = url.searchParams.get('version');
   const channel = await assets.fetch(
@@ -54,10 +61,13 @@ export const gamePage = async (
       ? data.client
       : undefined;
   const version = requested ?? stable;
-  /** Sends a stale or unknown pin to the stable client, keeping the path and every other query parameter. */
-  const toStable = (stableVersion: string) => {
-    url.pathname = '/' + locale;
-    url.searchParams.set('version', stableVersion);
+  /**
+   * Sends the request to the public game route under `pinned`, keeping every other query parameter. A stale or unknown
+   * pin, a locale entry and a trailing slash all come here.
+   */
+  const toPublic = (pinned: string) => {
+    url.pathname = canonical;
+    url.searchParams.set('version', pinned);
     return new Response(null, {
       headers: { 'Cache-Control': 'no-store', Location: url.href },
       status: 302
@@ -65,21 +75,26 @@ export const gamePage = async (
   };
   if (typeof version !== 'string' || !RELEASE.test(version))
     return stable && requested !== stable
-      ? toStable(stable)
+      ? toPublic(stable)
       : new Response('Unknown release', {
           status: requested === null ? 503 : 404
         });
-  if (requested === null || url.pathname.endsWith('/'))
-    return toStable(version);
+  if (requested === null || url.pathname !== canonical)
+    return toPublic(version);
+  /** Fetches one file of the pinned client's locale folder, with the request's method. */
+  const fetchPage = (path: string) =>
+    assets.fetch(
+      new Request(new URL(`/client/${version}/${locale}/${path}`, url), {
+        method: request.method
+      })
+    );
   // The public document also reflects the current channel. Archive validators apply only to its source HTML.
-  const page = await assets.fetch(
-    new Request(new URL(`/client/${version}/${locale}/`, url), {
-      method: request.method
-    })
-  );
+  // A client published before the game route kept its game at the locale's folder.
+  let page = await fetchPage('game/');
+  if (page.status === 404) page = await fetchPage('');
   // WHY: a pin the site does not publish is a dead end that runs no code; stable always recovers it.
   if (page.status === 404 && stable && version !== stable)
-    return toStable(stable);
+    return toPublic(stable);
   const headers = new Headers(page.headers);
   headers.set('Cache-Control', 'no-store');
   headers.delete('etag');

@@ -172,7 +172,7 @@ async function createRoom(
   roomName: string,
   locked: boolean
 ) {
-  await host.run(['open', new URL('en/', root).href]);
+  await host.run(['open', new URL('en/game/', root).href]);
   await host.run(['set', 'viewport', '800', '600']);
   await until(host, "!!document.querySelector('.classic-menu-frame')");
   await click(host, 'NOVICE');
@@ -225,7 +225,7 @@ async function cycle(
   try {
     await Promise.all(
       pages.map(async (page, i) => {
-        const address = new URL(i === 0 ? 'en/' : 'br/', root);
+        const address = new URL(i === 0 ? 'en/game/' : 'br/game/', root);
         if (relay && i === 0)
           address.searchParams.set('relay', '/classic-relay');
         await page.run(['open', address.href]);

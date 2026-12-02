@@ -273,8 +273,8 @@ export default defineConfig({
   // `assets/`, where the released assets copied from `public/assets/` land; Storybook does the same with `_storybook/`.
   build: { assets: '_astro' },
   // spec: docs/specs/game/i18n.md#routes
-  // Every page but `/` has a locale prefix (`/en/`, `/br/`); `/` is our own page (`src/pages/index.astro`), which picks
-  // the visitor's language in the browser, so Astro's own redirect of `/` to the default locale stays off.
+  // Every page but `/` has a locale prefix (`/en/game/`, `/br/game/`); `/` is our own page (`src/pages/index.astro`),
+  // which picks the visitor's language in the browser, so Astro's own redirect of `/` to the default locale stays off.
   i18n: {
     defaultLocale: 'en',
     locales: ['en', { codes: ['pt-BR'], path: 'br' }],

@@ -152,6 +152,6 @@ async function checkProfiles(url: string) {
 if (import.meta.main) {
   await enterHarness('local-player-profile', 240);
   await checkProfiles(
-    new URL('en/', process.argv[2] ?? 'http://127.0.0.1:4321/').href
+    new URL('en/game/', process.argv[2] ?? 'http://127.0.0.1:4321/').href
   );
 }

@@ -10,14 +10,20 @@ import {
 } from '../../__generated__/paraglide/runtime.js';
 
 /**
- * The URL segment of each locale: `/en/` and `/br/` (the owner's segment for Brazilian Portuguese). The `satisfies`
- * makes the typecheck fail when the compiled messages gain or lose a locale this table does not list.
+ * The URL segment of each locale: `/en/game/` and `/br/game/` (the owner's segment for Brazilian Portuguese). The
+ * `satisfies` makes the typecheck fail when the compiled messages gain or lose a locale this table does not list.
  */
 // spec: docs/specs/game/i18n.md#routes
 export const LOCALE_SEGMENTS = {
   en: 'en',
   'pt-BR': 'br'
 } as const satisfies Record<Locale, string>;
+
+/**
+ * The segment that follows a locale's segment: the whole game scene (`/en/game/`). `/`, `/en/` and `/br/` only lead to it.
+ */
+// spec: docs/specs/game/i18n.md#routes
+export const GAME_SEGMENT = 'game';
 
 /** The locale of a visitor whose languages match none: English, the messages' base locale. */
 // spec: docs/specs/game/i18n.md#the-redirect-rule
@@ -79,6 +85,8 @@ export type LocaleRedirectInput = {
   readonly hash: string;
   /** `navigator.languages`. */
   readonly languages: readonly string[];
+  /** The locale the page itself names (`/en/`, `/br/`); `/` leaves it out and follows the choice below. */
+  readonly locale?: Locale;
   /** The site entry uses the public language routes, which resolve the live stable channel. */
   readonly publicEntry?: boolean;
   /** `location.search`, kept byte for byte. */
@@ -88,22 +96,24 @@ export type LocaleRedirectInput = {
 };
 
 /**
- * Where `/` sends the visitor: the stored choice when it names a locale, else the browser's best language, else
- * English; under the page's base, with the query and the fragment unchanged (`?match&map=…`, `#r=<room>&s=<secret>`).
+ * Where `/` (and `/[lang]/`) sends the visitor: the page's own locale when it names one, else the stored choice when it
+ * names a locale, else the browser's best language, else English; to that locale's game page under the page's base, with
+ * the query and the fragment unchanged (`?match&map=…`, `#r=<room>&s=<secret>`).
  */
 // spec: docs/specs/game/i18n.md#the-redirect-rule
 export const localeRedirectUrl = ({
   base,
   hash,
   languages,
+  locale: named,
   publicEntry,
   search,
   stored
 }: LocaleRedirectInput) => {
-  const locale = localeOfTag(stored) ?? negotiateLocale(languages);
+  const locale = named ?? localeOfTag(stored) ?? negotiateLocale(languages);
   const root = base.endsWith('/') ? base : `${base}/`;
 
-  return `${root}${LOCALE_SEGMENTS[locale]}${publicEntry ? '' : '/'}${search}${hash}`;
+  return `${root}${LOCALE_SEGMENTS[locale]}/${GAME_SEGMENT}${publicEntry ? '' : '/'}${search}${hash}`;
 };
 
 /** `localStorage`, or undefined where touching it throws (sandboxed frames, storage blocked by the browser). */
@@ -139,11 +149,11 @@ export const rememberLocale = (
   }
 };
 
-/** The locale's landing page, under the client's release base. */
+/** The locale's game page, under the client's release base. */
 const archivedHomeUrl = () => {
   const base = import.meta.env.BASE_URL.replace(/\/?$/u, '/');
 
-  return `${base}${LOCALE_SEGMENTS[getLocale()]}/`;
+  return `${base}${LOCALE_SEGMENTS[getLocale()]}/${GAME_SEGMENT}/`;
 };
 
 /** The public home URL for the current locale, keeping its client pin. */

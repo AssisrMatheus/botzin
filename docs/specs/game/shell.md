@@ -13,7 +13,7 @@ and `renderer/engine-and-scenes.md`). No code is copied. Where this page differs
 
 ## Host
 
-Astro, as planned (`../../architecture/index.md`). The game is one page per locale, `/en/` and `/br/`, while `/` only
+Astro, as planned (`../../architecture/index.md`). The game is one page per locale, `/en/game/` and `/br/game/`, while `/` and `/[lang]/` only
 sends the visitor to one of them ([localization](i18n.md#routes), T-405); the page's only content is one mount
 element that the Solid shell renders into in the browser ([Solid](#solid), because WebGPU and the canvas exist only in
 a browser). The page builds to static files for a CDN (INV-PLATFORM-004). The reasons to keep it are that its output

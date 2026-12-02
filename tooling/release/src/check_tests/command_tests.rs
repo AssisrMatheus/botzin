@@ -279,13 +279,13 @@ fn serve_ignores_the_query_and_answers_head() -> Result<(), String> {
     let (root, listen) = (f.root.clone(), address.clone());
     let _server = std::thread::spawn(move || serve(&root, &listen));
     expect(
-        &get(&address, "/br?version=2026-11-17-22.5.0")?,
+        &get(&address, "/br/game?version=2026-11-17-22.5.0")?,
         &["HTTP/1.1 200 OK"],
         "Portuguese",
     )?;
     expect(
         &get(&address, "/en?lobby=abc")?,
-        &["HTTP/1.1 302 Found", "Location: /en?version="],
+        &["HTTP/1.1 302 Found", "Location: /en/game?version="],
         "\r\n\r\n",
     )?;
     let immutable = "Cache-Control: public, max-age=31536000, immutable\r\n";
@@ -466,7 +466,7 @@ fn archive_navigation_keeps_the_pin_and_other_query_fields() {
     let navigate = "Sec-Fetch-Mode: navigate";
     assert_eq!(
         archive_redirect(archive, "GET", navigate, "match=one&version=old").as_deref(),
-        Some("/br?version=2026-11-17-22.6.0&match=one")
+        Some("/br/game?version=2026-11-17-22.6.0&match=one")
     );
     assert!(archive_redirect(archive, "GET", "", "").is_none());
     assert!(archived_game("/client/2026-11-17-22.6.0/br/migration/").is_none());

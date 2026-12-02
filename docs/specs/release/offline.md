@@ -43,7 +43,7 @@ The release stage assembles one site tree. `tooling/pwa-stage` runs on that fina
   "worker": "/client/2026-11-24-12.0.0/pwa-sw.js",
   "navigation": {
     "/": "/client/2026-11-24-12.0.0/index.html",
-    "/client/2026-11-24-12.0.0/en/": "…/en/index.html"
+    "/client/2026-11-24-12.0.0/en/game/": "…/en/game/index.html"
   },
   "files": [
     {

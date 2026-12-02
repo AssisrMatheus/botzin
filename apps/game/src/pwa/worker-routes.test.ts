@@ -8,7 +8,7 @@ const manifest = {
   ...(await manifestOf(
     '0123456789abcdef',
     {
-      '/client/c/en/index.html': 'en',
+      '/client/c/en/game/index.html': 'en',
       '/client/c/index.html': 'root',
       '/client/channels/stable.json': '{}',
       '/sim/s/botzin_sim.wasm': 'wasm'
@@ -18,7 +18,7 @@ const manifest = {
   client: 'c',
   navigation: {
     '/': '/client/c/index.html',
-    '/client/c/en/': '/client/c/en/index.html'
+    '/client/c/en/game/': '/client/c/en/game/index.html'
   }
 };
 const index = indexRelease(manifest, '/offline.json');
@@ -31,17 +31,19 @@ test('public and dated game landings check the network and retain their offline 
     file: { url: '/client/c/index.html' },
     kind: 'entry'
   });
-  expect(route('/client/c/en/?match&map=world_1', 'navigate')).toMatchObject({
-    file: { url: '/client/c/en/index.html' },
+  expect(
+    route('/client/c/en/game/?match&map=world_1', 'navigate')
+  ).toMatchObject({
+    file: { url: '/client/c/en/game/index.html' },
     kind: 'entry'
   });
   expect(route('/en?version=c', 'navigate')).toMatchObject({
-    file: { url: '/client/c/en/index.html' },
+    file: { url: '/client/c/en/game/index.html' },
     kind: 'entry'
   });
   expect(route('/en?lobby=x', 'navigate')).toMatchObject({
     kind: 'entry',
-    offlineUrl: ORIGIN + '/en?lobby=x&version=c'
+    offlineUrl: ORIGIN + '/en/game?lobby=x&version=c'
   });
   expect(route('/en?version=other', 'navigate')).toEqual({ kind: 'network' });
   expect(route('/client/other/en/', 'navigate')).toEqual({ kind: 'network' });

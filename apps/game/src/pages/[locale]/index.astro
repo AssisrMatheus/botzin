@@ -1,22 +1,14 @@
 ---
-// spec: docs/specs/game/i18n.md#routes
-// The game page, once per locale (`/en/`, `/br/`). The route's segment is read here, at build time, and nowhere else:
-// it sets the messages' locale for this render and the page's `<html lang>`, which the browser half
-// (`_page-locale.ts`, Astro's `before-hydration` script, ADR 0041) reads back before the shell hydrates.
+// spec: docs/specs/game/i18n.md#the-redirect-rule
+// `/en/` and `/br/` have no game: the whole game is `/[lang]/game/` (`[locale]/game/index.astro`). The redirect runs in
+// the browser (`_locale-redirect.ts`, the build is static files, INV-PLATFORM-004), keeping the query and the fragment;
+// the link is for a browser without JavaScript.
 import Favicon from '../_Favicon.astro';
 import { m } from '../../../__generated__/paraglide/messages.js';
-import { setLocale } from '../../../__generated__/paraglide/runtime.js';
-import { GameIsland } from '../_GameIsland.tsx';
-import { LOCALE_ROUTES, localeOfSegment } from '../_locale.ts';
-import { OFFLINE_BUILD } from '../../pwa/browser.ts';
-import { BACKDROP_CSS } from '../../pwa/build/icon.ts';
-// spec: docs/specs/ui/components.md#the-apps-global-stylesheet
-// The global stylesheet comes first, so its `@layer ui-sdk` statement is the page's first layer (T-410).
-import '../../styles/global.css';
-import '../../shell/shell.css';
+import { GAME_SEGMENT, LOCALE_ROUTES, localeOfSegment } from '../_locale.ts';
 
 /**
- * One page per locale, at its segment.
+ * One redirect page per locale, at its segment.
  * @returns the pages' params
  */
 export const getStaticPaths = () =>
@@ -30,7 +22,7 @@ if (locale === undefined) {
   );
 }
 
-void setLocale(locale, { reload: false });
+const gameHref = `${import.meta.env.BASE_URL}${Astro.params.locale}/${GAME_SEGMENT}/`;
 ---
 
 <!doctype html>
@@ -38,43 +30,42 @@ void setLocale(locale, { reload: false });
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    {
-      // The build's folder stays the document's base, as when the game was `/`: `client.json` and every other relative
-      // URL the engine resolves against `document.baseURI` is the release's, not this locale's folder's.
-    }
     <base href={import.meta.env.BASE_URL} />
     <Favicon />
-    {
-      // spec: docs/specs/release/offline.md#installing
-      // A release build is installable: its manifest and icons are in the client's folder (`pwa/build/integration.ts`).
-      OFFLINE_BUILD && (
-        <>
-          <link
-            rel="manifest"
-            href={`${import.meta.env.BASE_URL}manifest.webmanifest`}
-          />
-          <link
-            rel="apple-touch-icon"
-            href={`${import.meta.env.BASE_URL}icons/apple-touch-icon.png`}
-          />
-          <meta name="theme-color" content={BACKDROP_CSS} />
-        </>
-      )
-    }
-    <title>{m.port_page_title()}</title>
-    {
-      // spec: docs/specs/release/offline.md#the-page
-    }
-    <script src="../../pwa/start.ts"></script>
+    <title>Botzin</title>
+    <script src="../_locale-redirect.ts"></script>
   </head>
   <body>
-    <noscript>{m.port_page_noscript()}</noscript>
-    {
-      // spec: docs/specs/game/shell.md#solid
-      // The shell is one Solid island (ADR 0041): rendered here at build time in this page's locale, then hydrated in
-      // the browser, where its `onSettled` starts the engine. Nothing browser-bound runs on the server. `#game` stays
-      // the shell's container, which `styles/global.css` (the `legacy-shell` layer) selects.
-    }
-    <div id="game"><GameIsland client:load /></div>
+    <main>
+      <progress aria-label={m.port_status_loading({}, { locale })}></progress>
+    </main>
+    <noscript
+      ><nav aria-label={m.port_language_choose({}, { locale })}>
+        <a href={gameHref}>{m.port_language_name({}, { locale })}</a>
+      </nav></noscript
+    >
   </body>
 </html>
+<style>
+  body {
+    margin: 0;
+    background: #000;
+    color: white;
+    font-family: system-ui, sans-serif;
+  }
+  main {
+    min-height: 100svh;
+    display: grid;
+    place-items: center;
+  }
+  progress {
+    width: min(12rem, 60vw);
+    accent-color: #b5ff02;
+  }
+  a {
+    color: inherit;
+  }
+  body:has(noscript nav) main {
+    display: none;
+  }
+</style>

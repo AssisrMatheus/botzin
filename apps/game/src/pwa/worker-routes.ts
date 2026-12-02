@@ -54,6 +54,9 @@ export type RouteRequest = {
   readonly url: string;
 };
 
+/** The folder of a locale's game page: `/en/game/` (the page's build folder). */
+const GAME_FOLDER = 'game/';
+
 /**
  * Routes a request: only same-origin `GET`s without a range are the worker's. A navigation is a page when its path
  * (without the query and fragment) is one of the release's pages or files; the query (`?match&…`) is the page's own.
@@ -71,13 +74,18 @@ export const routeRequest = (
   if (request.mode === 'navigate') {
     const entry = index.pages.get(url.pathname);
     if (url.pathname === '/' && entry) return { file: entry, kind: 'entry' };
-    const locale = /^\/(br|en)$/u.exec(url.pathname)?.[1];
+    // The game route (`/en/game`) is the whole game; `/en` and `/en/` lead to it. A client from before the route has its
+    // game at the locale's folder, which is then the page.
+    const locale = /^\/(br|en)(?:\/game)?\/?$/u.exec(url.pathname)?.[1];
     if (locale) {
       const version = url.searchParams.get('version');
       if (version !== null && version !== index.client)
         return { kind: 'network' };
-      const file = index.pages.get(`/client/${index.client}/${locale}/`);
+      const file =
+        index.pages.get(`/client/${index.client}/${locale}/${GAME_FOLDER}`) ??
+        index.pages.get(`/client/${index.client}/${locale}/`);
       if (version === null && file) {
+        url.pathname = `/${locale}/game`;
         url.searchParams.set('version', index.client);
         return { file, kind: 'entry', offlineUrl: url.href };
       }
@@ -87,7 +95,7 @@ export const routeRequest = (
     if (file === undefined) return { kind: 'network' };
     const datedLocale =
       url.pathname.startsWith('/client/' + index.client + '/') &&
-      /\/(en|br)(?:\/index\.html|\/)?$/u.test(url.pathname);
+      /\/(en|br)(?:\/game)?(?:\/index\.html|\/)?$/u.test(url.pathname);
     return { file, kind: datedLocale ? 'entry' : 'page' };
   }
   const file = index.files.get(url.pathname);

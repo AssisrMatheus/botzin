@@ -633,10 +633,34 @@ fn stable_client(root: &Path) -> Option<String> {
     let version = string(&channel, "client").ok()?;
     release_id(version).then(|| version.to_owned())
 }
-/// Adds the stable client's landing script to a public page while preserving the archived file.
+/// The locale a public game path names: `en`, `en/`, `en/game` or `en/game/` (`br` likewise), or none.
+// spec: docs/specs/game/i18n.md#routes
+#[cfg(not(target_arch = "wasm32"))]
+fn public_locale(path: &str) -> Option<String> {
+    let trimmed = path.trim_end_matches('/');
+    let locale = trimmed.strip_suffix("/game").unwrap_or(trimmed);
+    matches!(locale, "en" | "br").then(|| locale.to_owned())
+}
+/// The public game location of a locale and client, keeping every other query parameter.
+// spec: docs/specs/game/i18n.md#routes
+#[cfg(not(target_arch = "wasm32"))]
+fn game_location(locale: &str, version: &str, query: &str) -> String {
+    let mut target = format!("/{locale}/game?version={version}");
+    for pair in query
+        .split('&')
+        .filter(|pair| !pair.is_empty() && !pair.starts_with("version="))
+    {
+        target.push('&');
+        target.push_str(pair);
+    }
+    target
+}
+/// Adds the stable client's landing script to a public page while preserving the archived file. A client from before
+/// the game route kept its game at the locale's folder.
 #[cfg(not(target_arch = "wasm32"))]
 fn public_page(root: &Path, version: &str, locale: &str) -> Result<Vec<u8>, String> {
-    let page = read_under(root, &format!("client/{version}/{locale}/index.html"))?;
+    let page = read_under(root, &format!("client/{version}/{locale}/game/index.html"))
+        .or_else(|_| read_under(root, &format!("client/{version}/{locale}/index.html")))?;
     let Some(stable) = stable_client(root).filter(|stable| stable != version) else {
         return Ok(page);
     };
@@ -691,15 +715,7 @@ fn archive_redirect(
             })
         })
     {
-        let mut target = format!("/{locale}?version={version}");
-        for pair in query
-            .split('&')
-            .filter(|pair| !pair.is_empty() && !pair.starts_with("version="))
-        {
-            target.push('&');
-            target.push_str(pair);
-        }
-        return Some(target);
+        return Some(game_location(locale, version, query));
     }
     None
 }
@@ -759,16 +775,19 @@ fn respond(root: &Path, stream: &mut std::net::TcpStream) -> Result<(), String> 
         if let Some(version) = stable_client(root) {
             path = format!("client/{version}/index.html");
         }
-    } else if matches!(path.as_str(), "br" | "en" | "br/" | "en/")
+    } else if let Some(locale) = public_locale(&path)
         && matches!(method, "GET" | "HEAD")
     {
-        let locale = path.trim_end_matches('/');
         let version = query
             .split('&')
             .find_map(|pair| pair.strip_prefix("version="));
         if let Some(version) = version.filter(|v| release_id(v)) {
-            localized = Some(public_page(root, version, locale));
-            path = format!("client/{version}/{locale}/index.html");
+            // `/en` and `/en/` lead to the game route, keeping the pin and every other query parameter.
+            if path != format!("{locale}/game") {
+                return write!(stream, "HTTP/1.1 302 Found\r\nLocation: {}\r\nVary: Sec-Fetch-Mode\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", game_location(&locale, version, query)).map_err(|e| e.to_string());
+            }
+            localized = Some(public_page(root, version, &locale));
+            path = format!("client/{version}/{locale}/game/index.html");
         } else if version.is_none()
             && let Some(version) = stable_client(root)
         {
@@ -777,7 +796,7 @@ fn respond(root: &Path, stream: &mut std::net::TcpStream) -> Result<(), String> 
             } else {
                 format!("&{query}")
             };
-            return write!(stream, "HTTP/1.1 302 Found\r\nLocation: /{locale}?version={version}{suffix}\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|e| e.to_string());
+            return write!(stream, "HTTP/1.1 302 Found\r\nLocation: /{locale}/game?version={version}{suffix}\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|e| e.to_string());
         }
     } else if path.ends_with('/') {
         path.push_str("index.html");

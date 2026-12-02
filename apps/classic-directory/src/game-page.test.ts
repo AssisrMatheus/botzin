@@ -31,12 +31,12 @@ test.each(['br', 'en'])(
     );
     expect(latestResponse.status).toBe(302);
     const target = new URL(latestResponse.headers.get('location') ?? '');
-    expect(target.pathname).toBe('/' + locale);
+    expect(target.pathname).toBe(`/${locale}/game`);
     expect(target.searchParams.get('version')).toBe(latest);
     expect(target.searchParams.get('lobby')).toBe('xyz');
     const older = '2026-11-24-15.13.30';
     const pinned = await gamePage(
-      new Request(bare + '?version=' + older),
+      new Request(`${bare}/game?version=${older}`),
       assets
     );
     expect(await pinned.text()).toBe(
@@ -44,7 +44,7 @@ test.each(['br', 'en'])(
         older +
         '/' +
         locale +
-        '/<script src="stable-landing.js"></script></body>'
+        '/game/<script src="stable-landing.js"></script></body>'
     );
     expect(pinned.headers.get('cache-control')).toBe('no-store');
     const current = await gamePage(new Request(target), assets);
@@ -71,7 +71,7 @@ test('an archived locale bookmark enters the public route with its original pin 
     assets
   );
   expect(navigation.headers.get('location')).toBe(
-    origin + '/br?match=round&version=2026-11-24-15.13.30'
+    origin + '/br/game?match=round&version=2026-11-24-15.13.30'
   );
   expect((await gamePage(new Request(path), assets)).status).toBe(200);
 });
@@ -97,30 +97,32 @@ const published = (versions: string[], stable: null | string = latest) => ({
 
 test('a well-formed pin that is not published redirects to stable, keeping the query', async () => {
   const response = await gamePage(
-    new Request(origin + '/br?version=2026-11-20-1.0.0&lobby=x'),
+    new Request(origin + '/br/game?version=2026-11-20-1.0.0&lobby=x'),
     published([latest])
   );
   expect(response.status).toBe(302);
   expect(response.headers.get('cache-control')).toBe('no-store');
   expect(response.headers.get('location')).toBe(
-    origin + '/br?version=' + latest + '&lobby=x'
+    origin + '/br/game?version=' + latest + '&lobby=x'
   );
 });
 
 test('a HEAD request for an unpublished pin redirects too', async () => {
   const response = await gamePage(
-    new Request(origin + '/en?version=2026-11-20-1.0.0', { method: 'HEAD' }),
+    new Request(origin + '/en/game?version=2026-11-20-1.0.0', {
+      method: 'HEAD'
+    }),
     published([latest])
   );
   expect(response.status).toBe(302);
   expect(response.headers.get('location')).toBe(
-    origin + '/en?version=' + latest
+    origin + '/en/game?version=' + latest
   );
 });
 
 test('a missing stable page is passed through without a redirect loop', async () => {
   const response = await gamePage(
-    new Request(origin + '/br?version=' + latest),
+    new Request(origin + '/br/game?version=' + latest),
     published([])
   );
   expect(response.status).toBe(404);
@@ -130,11 +132,16 @@ test('a missing stable page is passed through without a redirect loop', async ()
 test('an unreadable stable channel keeps the 404 for a named pin and 503 for none', async () => {
   const none = published([], null);
   expect(
-    (await gamePage(new Request(origin + '/br?version=bogus'), none)).status
+    (await gamePage(new Request(origin + '/br/game?version=bogus'), none))
+      .status
   ).toBe(404);
   expect(
-    (await gamePage(new Request(origin + '/br?version=2026-11-20-1.0.0'), none))
-      .status
+    (
+      await gamePage(
+        new Request(origin + '/br/game?version=2026-11-20-1.0.0'),
+        none
+      )
+    ).status
   ).toBe(404);
   expect((await gamePage(new Request(origin + '/br'), none)).status).toBe(503);
 });

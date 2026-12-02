@@ -79,7 +79,7 @@ async function teams(root: string, count: number) {
   if (!host || !guest || count < 4 || count > 10 || count % 2)
     throw new Error('Expected 4, 6, 8 or 10 browsers');
   const name = 'Teams ' + crypto.randomUUID().slice(0, 8);
-  const url = new URL('en/', root);
+  const url = new URL('en/game/', root);
   const sandbox = process.argv.includes('--sandbox');
   const takeover = process.argv.includes('--takeover');
   const opened: Browser[] = [];

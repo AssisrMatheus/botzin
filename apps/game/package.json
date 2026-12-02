@@ -25,7 +25,7 @@
     "three": "^0.187.0",
     "three-mesh-bvh": "0.9.18"
   },
-  "description": "Game app shell (T-057): Astro host, three.js WebGPU canvas, Solid 2 HUD (T-406), one store/event bus; localized pages /en/ and /br/ (T-405)",
+  "description": "Game app shell (T-057): Astro host, three.js WebGPU canvas, Solid 2 HUD (T-406), one store/event bus; localized game pages /en/game/ and /br/game/ (T-405)",
   "devDependencies": {
     "@astrojs/solid-js": "file:upstream/astrojs-solid-js-8.0.0-git.c302892.tgz",
     "@botzin/classic-directory": "workspace:*",

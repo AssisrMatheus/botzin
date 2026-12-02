@@ -1,7 +1,7 @@
 // spec: docs/specs/game/shell.md#solid
 // ADR 0041: the built game pages carry the shell as a server-rendered Solid island, in each page's language. Reads the
-// static build (`pnpm --filter @botzin/game build` first, or `test:ssr`, which builds) and fails when `/en/` or `/br/`
-// has no `<astro-island ssr>` holding the shell's markup: a page-script mount (ADR 0034) renders an empty `#game` and
+// static build (`pnpm --filter @botzin/game build` first, or `test:ssr`, which builds) and fails when `/en/game/` or
+// `/br/game/` has no `<astro-island ssr>` holding the shell's markup: a page-script mount (ADR 0034) renders an empty `#game` and
 // fails here, though its hydrated DOM would pass every browser check.
 //
 // Usage: bun run e2e/ssr-island.ts [--dist <dir>]   (default: this app's `dist/`)
@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { m } from '../__generated__/paraglide/messages.js';
-import { LOCALE_ROUTES } from '../src/pages/_locale.ts';
+import { GAME_SEGMENT, LOCALE_ROUTES } from '../src/pages/_locale.ts';
 
 /** One check of one page: its name and whether it held. */
 type Check = { readonly name: string; readonly ok: boolean };
@@ -133,9 +133,9 @@ console.log('# ssr-island: built pages');
 console.log(`dist: ${dist}`);
 
 for (const { locale, segment } of LOCALE_ROUTES) {
-  const file = join(dist, segment, 'index.html');
+  const file = join(dist, segment, GAME_SEGMENT, 'index.html');
 
-  console.log(`\n## /${segment}/ (${locale})`);
+  console.log(`\n## /${segment}/${GAME_SEGMENT}/ (${locale})`);
 
   if (!existsSync(file)) {
     console.log(`FAIL ${file} is missing: build the app first`);
