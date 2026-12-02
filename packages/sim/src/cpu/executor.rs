@@ -56,6 +56,68 @@ pub(crate) fn turn_step(error: f32, tuning: &Tuning) -> f32 {
     angle(step)
 }
 
+/// Steers the current walk to its next waypoint and brakes when the projected step loses support.
+fn walk_input(
+    tuning: &Tuning,
+    content: &ContentPack,
+    state: &MatchState,
+    world: &dyn WorldQuery,
+    cpu: &mut CpuState,
+    tick: u32,
+    input: &mut ClientInput,
+) {
+    let CpuPlan::Walk { to, deadline_tick } = cpu.plan else {
+        return;
+    };
+    let Some(own) =
+        crate::players::controlled_bot(state, cpu.client_id).and_then(|id| bot(state, id))
+    else {
+        cpu.plan = CpuPlan::Idle;
+        return;
+    };
+    let Some(ground) = super::navigation::Ground::new(content, state, world, own) else {
+        cpu.plan = CpuPlan::Idle;
+        return;
+    };
+    let mut waypoint = [to[0], to[1], own.position[2]];
+    if tick >= deadline_tick {
+        cpu.plan = CpuPlan::Idle;
+        return;
+    }
+    if super::search::flat_distance(own.position, waypoint) < 1.0 {
+        let destination = cpu.tactics.course.map(|course| course.pick.goal.point);
+        let next = destination
+            .filter(|goal| super::search::flat_distance(waypoint, *goal) >= 1.0)
+            .and_then(|goal| ground.route(own.position, goal));
+        let Some((next, _)) = next else {
+            cpu.plan = CpuPlan::Idle;
+            return;
+        };
+        waypoint = next;
+        cpu.plan = CpuPlan::Walk {
+            to: [next[0], next[1]],
+            deadline_tick,
+        };
+    }
+    let error = wrap(super::search::heading_to(own.position, waypoint) - own.yaw);
+    input.yaw = -turn_step(error, tuning);
+    if error.abs() < 0.5 {
+        let [dx, dy] = super::search::direction(own.yaw - input.yaw);
+        let dt = crate::collide::store(f64::from(content.ruleset.tick_ms) / 1000.0);
+        let ahead = super::plan::walk_speed(content, state, own) + 1.0;
+        let probe = [
+            own.position[0] + own.velocity[0] * dt + dx * ahead,
+            own.position[1] + own.velocity[1] * dt + dy * ahead,
+            own.position[2],
+        ];
+        if ground.segment(own.position, probe).is_some() {
+            input.axes[1] = 1.0;
+        } else {
+            cpu.plan = CpuPlan::Idle;
+        }
+    }
+}
+
 /// The input of seat `cpu` for `tick`, advancing its plan. Runs the shot search on think ticks.
 // spec: docs/specs/game/cpu-players.md#decision-and-execution
 pub(crate) fn execute(
@@ -96,24 +158,7 @@ pub(crate) fn execute(
                 cpu.plan = CpuPlan::Idle;
             }
         }
-        CpuPlan::Walk { to, deadline_tick } => {
-            let Some(own) = controlled else {
-                cpu.plan = CpuPlan::Idle;
-                return input;
-            };
-            let dx = to[0] - own.position[0];
-            let dy = to[1] - own.position[1];
-
-            if tick >= deadline_tick || crate::dmath::hypotf(dx, dy) < 1.0 {
-                cpu.plan = CpuPlan::Idle;
-            } else {
-                let error = wrap(crate::dmath::atan2f(-dx, dy) - own.yaw);
-
-                // The stored heading turns by minus the `Move` yaw (`player_physics::look`).
-                input.yaw = -turn_step(error, tuning);
-                input.axes[1] = if error.abs() < 0.5 { 1.0 } else { 0.0 };
-            }
-        }
+        CpuPlan::Walk { .. } => walk_input(tuning, content, state, world, cpu, tick, &mut input),
         CpuPlan::SwitchBot => {
             input.equip_slot = Some(crate::players::TAB_PLAYERS_SLOT);
             cpu.plan = CpuPlan::Idle;

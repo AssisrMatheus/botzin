@@ -8,7 +8,7 @@
 //! | finish    |        | yes      | yes |
 //! | knock-off |        |          | yes |
 //! | wall      |        | yes      | yes |
-//! | teleport  |        | yes      | yes |
+//! | teleport  | yes    | yes      | yes |
 //! | package   | yes    | yes      | yes |
 //! | escape    |        | yes      | yes |
 //! | approach  | yes    | yes      | yes |
@@ -266,7 +266,7 @@ fn tree_of(name: &'static str, families: &[GoalFamily]) -> Spec<CpuFamily> {
 // spec: docs/specs/game/cpu-players.md#difficulties
 #[must_use]
 pub fn novice() -> Spec<CpuFamily> {
-    tree_of("novice", &[HIT, PACKAGE, APPROACH])
+    tree_of("novice", &[HIT, TELEPORT, PACKAGE, APPROACH])
 }
 
 /// The Advanced tree: weapon choice and targets, finishing, cover (a wall when wounded), teleporting, escaping an

@@ -542,30 +542,47 @@ impl<'a> Blackboard<'a> {
         )
     }
 
-    /// Whether the straight walk from `from` to `to` is safe: no point on it, sampled every [`PATH_STEP`] units, is a
-    /// hazard for a bot that walked there from the previous sample (no fall, no kill volume, no mission edge).
-    // spec: docs/specs/game/cpu-players.md#care-packages
-    #[must_use]
-    pub fn path_safe(&self, from: Vec3, to: Vec3) -> bool {
-        let length = crate::dmath::hypotf(to[0] - from[0], to[1] - from[1]);
-        let steps = (length / PATH_STEP).ceil().clamp(1.0, 200.0);
-        let mut previous = from;
-        let mut done = 0.0_f32;
-
-        while done < steps {
-            done += 1.0;
-            let t = done / steps;
-            let x = from[0] + (to[0] - from[0]) * t;
-            let y = from[1] + (to[1] - from[1]) * t;
-
-            if is_hazard(self.content, self.state, self.world, previous, x, y) {
-                return false;
-            }
-            let z = self.world.ground_height(x, y).unwrap_or(previous[2]);
-
-            previous = [x, y, z.max(previous[2] - FALL_DROP)];
+    /// Checks the real placement of a teleport at the bot's current aim and requested charge.
+    // spec: docs/specs/game/cpu-players.md#ground-navigation
+    pub(super) fn safe_teleport(
+        &self,
+        found: &botzin_game_schema::state::BotState,
+        power: f32,
+        goal: Vec3,
+    ) -> Option<()> {
+        let key = found.mounted_weapon.as_deref()?;
+        let weapon = self.content.weapons.get(key)?;
+        let shot = crate::trajectory::ShotQuery {
+            bot: found.id,
+            weapon: key,
+            yaw: found.yaw,
+            pitch: found.pitch,
+            power: super::plan::charge_lattice(power, weapon, self.content.ruleset.tick_ms),
+            wind: None,
+        };
+        let mut prediction = crate::trajectory::ShotPrediction::default();
+        crate::trajectory::predict_shot(
+            self.content,
+            self.state,
+            self.world,
+            &shot,
+            &mut prediction,
+        )?;
+        let hit = prediction.landing.hit?;
+        let impact = crate::world::WorldHit {
+            t: 0.0,
+            point: hit.point,
+            normal: hit.normal,
         }
-        true
+        .impact_point();
+        let mut ctx = crate::tick::Ctx::new(self.content, self.world, self.tick);
+        let destination =
+            crate::engineering::teleport_destination(self.state, &mut ctx, impact, hit.normal)?;
+        let ground = super::navigation::Ground::new(self.content, self.state, self.world, found)?;
+        let foot = ground.segment(destination, destination)?;
+        (super::search::flat_distance(foot, goal)
+            < super::search::flat_distance(found.position, goal))
+        .then_some(())
     }
 
     /// Slot: the full length of a turn in this room (`MatchSettings.turn_time_ms`).
@@ -673,15 +690,11 @@ pub fn my_turn_active(state: &MatchState, seat: u8) -> bool {
 /// The probe distances of [`hazard_probe`], units.
 const PROBE_DISTANCES: [f32; 8] = [1.5, 3.0, 5.0, 8.0, 12.0, 18.0, 26.0, 36.0];
 
-/// The sampling step of [`Blackboard::path_safe`], units.
-pub const PATH_STEP: f32 = 2.0;
-
 /// The ground drop below a bot that counts as a fall, units.
 pub const FALL_DROP: f32 = 15.0;
 
 /// Whether a bot at `from` that ends up over `(x, y)` is in danger there: outside the mission area, over ground that
-/// lies within a kill volume's box (a fall into it), or above a drop of more than [`FALL_DROP`]. A world that cannot
-/// answer the ground height counts only the mission area.
+/// lies within a kill volume's box (a fall into it), or above a drop of more than [`FALL_DROP`]. Missing ground counts as a fall.
 #[must_use]
 pub fn is_hazard(
     content: &ContentPack,
@@ -701,7 +714,7 @@ pub fn is_hazard(
     }
     let ground = world.ground_height(x, y);
 
-    if ground.is_some_and(|z| z < from[2] - FALL_DROP) {
+    if ground.is_none_or(|z| z < from[2] - FALL_DROP) {
         return true;
     }
     map.kill_volumes.iter().enumerate().any(|(index, volume)| {

@@ -75,6 +75,26 @@ export const botHudShown = (
       : turnClient === localClient));
 
 /**
+ * Follows the turn holder's tray and aim for a spectator or a local CPU-only audience.
+ * @param phase the turn phase
+ * @param turnClient the turn holder
+ * @param localClient the network client's seat
+ * @param localSeats the human seats this page plays in a local CPU match
+ * @param spectating whether the page joined as a spectator
+ * @returns whether to draw the active bot's readouts
+ */
+export const botReadoutShown = (
+  phase: TurnPhase,
+  turnClient: null | number,
+  localClient: null | number,
+  localSeats: null | readonly number[],
+  spectating: boolean
+) =>
+  spectating || (localClient === null && localSeats?.length === 0)
+    ? botControlled(phase)
+    : botHudShown(phase, turnClient, localClient, localSeats);
+
+/**
  * The wind speed text: `mCeil(%ST * $SpeedUnit[$pref::speedUnit, factor] * 2.0)` with the default unit KM/H, factor 3.6
  * (`script:base/client/game.cs:52 "WindSpeed.setValue(mCeil(%ST * $SpeedUnit[$pref::speedUnit, factor] * 2.0))"`,
  * `:43-44`).

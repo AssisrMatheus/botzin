@@ -544,9 +544,7 @@ fn protective_goals(
     if in_danger && own.view.hazard_ahead() {
         let spot = inland(from, own.view.hazard_dir, away);
 
-        if brain.board.path_safe(from, spot) {
-            goals.push(CpuGoal::Escape, CpuSubject::Point { position: spot }, spot);
-        }
+        goals.push(CpuGoal::Escape, CpuSubject::Point { position: spot }, spot);
     }
     if tuned.every_bot {
         let mut endangered = [None; 4];
@@ -562,9 +560,7 @@ fn protective_goals(
         for other in endangered.into_iter().flatten() {
             let spot = inland(other.position, other.hazard_dir, away);
 
-            if brain.board.path_safe(other.position, spot) {
-                goals.push(CpuGoal::Escape, CpuSubject::Bot { id: other.id }, spot);
-            }
+            goals.push(CpuGoal::Escape, CpuSubject::Bot { id: other.id }, spot);
         }
     }
     if own.weapon_of(Role::Decoy).is_some() && own.health_share() <= tuned.decoy_health {
@@ -585,9 +581,7 @@ fn walk_goals(brain: &mut Brain<'_>, goals: &mut Goals, own: &OwnBot, primary: &
             from[2],
         ];
 
-        if brain.board.path_safe(from, spot) {
-            goals.push(CpuGoal::Approach, CpuSubject::Bot { id: primary.id }, spot);
-        }
+        goals.push(CpuGoal::Approach, CpuSubject::Bot { id: primary.id }, spot);
     }
     let index = brain
         .board
@@ -611,7 +605,7 @@ fn walk_goals(brain: &mut Brain<'_>, goals: &mut Goals, own: &OwnBot, primary: &
         }
     }
     for (walk, id, position) in packages {
-        if walk < f32::MAX && brain.board.path_safe(from, position) {
+        if walk < f32::MAX {
             goals.push(CpuGoal::Package, CpuSubject::Item { id }, position);
         }
     }
@@ -1105,6 +1099,20 @@ pub fn charge_shot(brain: &mut Brain<'_>) -> Status {
         return Status::Failure;
     };
 
+    if let Some(course) = brain.draft.tactics.course
+        && course.pick.goal.goal == CpuGoal::Teleport
+        && controlled_state(brain)
+            .and_then(|found| {
+                brain
+                    .board
+                    .safe_teleport(found, shot.power, course.pick.goal.point)
+            })
+            .is_none()
+    {
+        brain.draft.shot = None;
+        brain.draft.tactics.course = None;
+        return wait_for_turn(brain);
+    }
     brain.draft.plan = CpuPlan::Charge { power: shot.power };
     brain.draft.next_decision_tick = brain.board.tick.saturating_add(STALL_TICKS);
     Status::Running

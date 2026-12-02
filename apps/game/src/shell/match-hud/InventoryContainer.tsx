@@ -1,6 +1,6 @@
 // spec: docs/specs/ui/hud.md#inventory
 // Container of `Inventory` and its `InventorySlot`s: the active bot's tray from the bus state (`HudView.tray`, T-213),
-// shown while this client controls its bot (`botHudShown`), and the mounted weapon's name when the sim glue says it is
+// shown while this client controls its bot (`botReadoutShown`), and the mounted weapon's name when the sim glue says it is
 // due (`weapon/name-shown`), for the time it says.
 import { Inventory, type WeaponNameNotice } from '@botzin/ui/hud/inventory';
 import { createMemo, createSignal, untrack } from 'solid-js';
@@ -12,7 +12,7 @@ import {
   createBusSignalWhere,
   onBusEvent
 } from '../bus-signals.ts';
-import { botHudShown } from '../hud/classic-text.ts';
+import { botReadoutShown } from '../hud/classic-text.ts';
 import { inventoryItems } from './hud-rules.ts';
 import { itemDescription } from './item-names.ts';
 
@@ -44,11 +44,12 @@ export const InventoryContainer = (props: { readonly bus: GameBus }) => {
 
     return (
       match !== null &&
-      botHudShown(
+      botReadoutShown(
         match.phase,
         match.turnClient,
         state.net?.client ?? null,
-        state.localSeats
+        state.localSeats,
+        state.spectator !== null
       )
     );
   });

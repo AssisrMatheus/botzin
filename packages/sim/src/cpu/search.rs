@@ -1043,7 +1043,11 @@ fn goal_score(
             })
         }
         CpuGoal::Teleport => {
-            if super::perception::is_hazard(content, state, world, impact, impact[0], impact[1]) {
+            let ground = super::navigation::Ground::new(content, state, world, shot.found)?;
+            if ground.segment(impact, impact).is_none()
+                || flat_distance(impact, goal.point)
+                    >= flat_distance(shot.found.position, goal.point)
+            {
                 return None;
             }
             let scarce = if ammo(content, shot.found, shot.key) <= 2 {
@@ -1137,7 +1141,10 @@ fn evaluate(
     let left = ticks_left(content, state, tick);
 
     if item.weapon == usize::MAX {
-        return (walk_or_decoy(content, state, cpu, goal, table, left), 0);
+        return (
+            walk_or_decoy(content, state, world, cpu, goal, table, left),
+            0,
+        );
     }
     let Some(reach) = cpu.tactics.reach.get(item.table) else {
         return (None, 0);
@@ -1183,7 +1190,10 @@ fn evaluate(
         content,
         state,
         world,
-        (table.refine, role.harm),
+        (
+            table.refine.max(u8::from(role.role == Role::Teleport)),
+            role.harm,
+        ),
         &task,
         &mut aim,
         prediction,
@@ -1302,6 +1312,7 @@ pub fn danger(
 fn walk_or_decoy(
     content: &ContentPack,
     state: &MatchState,
+    world: &dyn WorldQuery,
     cpu: &CpuState,
     goal: CpuGoalSpec,
     table: &Tuning,
@@ -1362,7 +1373,8 @@ fn walk_or_decoy(
         });
     }
     let speed = super::plan::walk_speed(content, state, shooter);
-    let distance = flat_distance(shooter.position, goal.point);
+    let ground = super::navigation::Ground::new(content, state, world, shooter)?;
+    let (waypoint, distance) = ground.route(shooter.position, goal.point)?;
     let full = super::plan::walk_ticks(distance, speed);
     // A walk that does not end this turn walks until the margin and the time of a shot are left (an intention
     // carries it on); one that leaves too little of the walk for this turn is not worth starting.
@@ -1412,7 +1424,7 @@ fn walk_or_decoy(
         yaw: heading_to(shooter.position, goal.point),
         pitch: shooter.pitch,
         power: 0.0,
-        impact: goal.point,
+        impact: waypoint,
         score: value - time_cost(content, state, table, ticks),
         ticks,
     })

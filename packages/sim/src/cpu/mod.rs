@@ -14,6 +14,7 @@ pub mod bt;
 pub mod executor;
 pub mod intention;
 pub mod loadout;
+mod navigation;
 pub mod perception;
 pub mod plan;
 pub mod roles;

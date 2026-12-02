@@ -158,7 +158,10 @@ pub const DEFAULTS: [Tuning; 3] = [
         refine: 0,
         steady_rows: false,
         every_bot: false,
-        goals: goal_bit(CpuGoal::Hit) | goal_bit(CpuGoal::Package) | goal_bit(CpuGoal::Approach),
+        goals: goal_bit(CpuGoal::Hit)
+            | goal_bit(CpuGoal::Teleport)
+            | goal_bit(CpuGoal::Package)
+            | goal_bit(CpuGoal::Approach),
         nearest_only: true,
         sharpness: 1,
         damage_weight: 1.0,
@@ -168,7 +171,7 @@ pub const DEFAULTS: [Tuning; 3] = [
         miss_weight: 0.1,
         time_weight: 10.0,
         wall_weight: 0.0,
-        teleport_weight: 0.0,
+        teleport_weight: 40.0,
         package_weight: 25.0,
         escape_weight: 0.0,
         approach_weight: 15.0,

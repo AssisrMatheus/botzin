@@ -46,6 +46,15 @@ describe('InventoryContainer', () => {
     ).toBeInTheDocument();
   });
 
+  test('a CPU-only audience sees the active tray without controlling a seat', () => {
+    const bus = busInMatch();
+    bus.dispatch({ seats: [], type: 'match/local-seats' });
+    renderHud(() => <InventoryContainer bus={bus} />);
+    expect(
+      screen.getByRole('group', { name: 'G1 SINGLE CANNON' })
+    ).toBeInTheDocument();
+  });
+
   test('the weapon name shows for its hold, then hides', () => {
     const bus = busInMatch();
     renderHud(() => <InventoryContainer bus={bus} />);

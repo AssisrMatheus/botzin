@@ -1173,3 +1173,121 @@ fn the_lever_tables_round_trip() {
         );
     }
 }
+
+/// A rectangular hole cut out of the duel fixture, optionally spanning the whole map.
+struct Gap<'a> {
+    /// The ordinary duel floor.
+    base: &'a dyn crate::world::WorldQuery,
+    /// Half-length across the walking direction.
+    half_length: f32,
+}
+
+impl crate::world::WorldQuery for Gap<'_> {
+    fn cast_hit(&self, from: [f32; 3], to: [f32; 3]) -> Option<crate::world::WorldHit> {
+        let hit = self.base.cast_hit(from, to)?;
+        self.ground_height(hit.point[0], hit.point[1]).map(|_| hit)
+    }
+    fn ground_height(&self, x: f32, y: f32) -> Option<f32> {
+        if (x - CENTRE[0]).abs() < 1.5 && (y - CENTRE[1]).abs() < self.half_length {
+            None
+        } else {
+            self.base.ground_height(x, y)
+        }
+    }
+    fn inside_mission_area(&self, point: [f32; 3]) -> bool {
+        self.base.inside_mission_area(point)
+    }
+    fn visit_collision_faces(
+        &self,
+        min: [f32; 3],
+        max: [f32; 3],
+        visit: &mut dyn FnMut(crate::world::CollisionFace<'_>),
+    ) -> Option<()> {
+        self.base.visit_collision_faces(min, max, visit)
+    }
+}
+
+#[test]
+/// A short detour reaches the far bank; an unbroken gap has no route. A stale forward command brakes at it.
+/// spec: docs/specs/game/cpu-players.md#ground-navigation
+fn walks_around_holes_and_brakes_before_a_gap() {
+    let (mut game, own, _) = duel(CpuDifficulty::Novice, 21_000);
+    let from = [CENTRE[0] - 4.0, CENTRE[1], FEET];
+    let to = [CENTRE[0] + 4.0, CENTRE[1], FEET];
+    let found = crate::access::bot(&game.state, own).unwrap();
+    let gap = Gap {
+        base: &game.world,
+        half_length: 2.5,
+    };
+    let ground = super::navigation::Ground::new(&game.content, &game.state, &gap, found).unwrap();
+    assert!(ground.segment(from, to).is_none());
+    let (waypoint, distance) = ground.route(from, to).unwrap();
+    assert!(distance > 8.0);
+    assert!(ground.segment(from, waypoint).is_some());
+    assert!(ground.segment(waypoint, to).is_some() || ground.route(waypoint, to).is_some());
+    let barrier = Gap {
+        base: &game.world,
+        half_length: 500.0,
+    };
+    let ground =
+        super::navigation::Ground::new(&game.content, &game.state, &barrier, found).unwrap();
+    assert!(ground.route(from, to).is_none());
+    let near = [CENTRE[0] - 1.6, CENTRE[1], FEET];
+    let found = crate::access::bot_mut(&mut game.state, own).unwrap();
+    found.position = near;
+    found.yaw = search::heading_to(near, to);
+    let mut cpu = game.state.cpus[0];
+    cpu.plan = CpuPlan::Walk {
+        to: [to[0], to[1]],
+        deadline_tick: game.state.tick + 20,
+    };
+    let input = super::executor::execute(
+        &DEFAULTS[0],
+        &game.content,
+        &game.state,
+        &barrier,
+        &mut cpu,
+        game.state.tick,
+    );
+    assert_eq!(input.axes, [0.0; 3]);
+    assert_eq!(cpu.plan, CpuPlan::Idle);
+}
+
+#[test]
+/// A Novice with loaded teleport ammunition can choose a useful landing, and needs ammunition to do so.
+/// spec: docs/specs/game/cpu-players.md#ground-navigation
+fn novice_can_choose_a_loaded_teleporter() {
+    for (ammo, expected) in [(0, false), (3, true)] {
+        let (mut game, own, _) = duel(CpuDifficulty::Novice, 21_000);
+        arm(&mut game.state, own, &[("TeleportGun", ammo)]);
+        let cpu = search_now(&mut game);
+        assert_eq!(
+            effective(&game)[goal_index(CpuGoal::Teleport)].is_some(),
+            expected
+        );
+        if let Some(candidate) = cpu.search.options[goal_index(CpuGoal::Teleport)] {
+            let found = crate::access::bot_mut(&mut game.state, own).unwrap();
+            found.mounted_weapon = Some("TeleportGun".to_owned());
+            found.yaw = candidate.yaw;
+            found.pitch = candidate.pitch;
+            let board = Blackboard::new(
+                &game.content,
+                &game.state,
+                &game.world,
+                cpu,
+                game.state.tick,
+            );
+            let found = crate::access::bot(&game.state, own).unwrap();
+            assert!(
+                board
+                    .safe_teleport(found, candidate.power, candidate.goal.point)
+                    .is_some()
+            );
+            assert!(
+                board
+                    .safe_teleport(found, candidate.power, found.position)
+                    .is_none()
+            );
+        }
+    }
+}

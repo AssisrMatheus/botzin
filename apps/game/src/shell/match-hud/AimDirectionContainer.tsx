@@ -2,7 +2,7 @@
 // ADR 0040
 // Container of `AimDirection`: the active bot's pitch and yaw as the sim glue reports a change the HUD shows
 // (`aim/set`, `scenes/match/hud-events.ts`, T-421), moved from the shown value to the new one over the tick the change
-// took, and whether this client's bot HUD shows (`classic-text.ts` `botHudShown`). At mount it starts from the bus's
+// took, and whether this client's bot HUD shows (`classic-text.ts` `botReadoutShown`). At mount it starts from the bus's
 // live aim (one read, the aim as the last tick left it).
 import type { TweenHandle } from '@botzin/ui/motion';
 
@@ -13,7 +13,7 @@ import { createSignal, onSettled, untrack } from 'solid-js';
 import type { GameBus } from '../game-bus.ts';
 
 import { createBusSignal, onBusEvent } from '../bus-signals.ts';
-import { botHudShown } from '../hud/classic-text.ts';
+import { botReadoutShown } from '../hud/classic-text.ts';
 import { aimAngle, aimDirection, aimTurn } from './hud-rules.ts';
 
 /**
@@ -33,11 +33,12 @@ export const AimDirectionContainer = (props: { readonly bus: GameBus }) => {
 
     return (
       match === null ||
-      botHudShown(
+      botReadoutShown(
         match.phase,
         match.turnClient,
         state.net?.client ?? null,
-        state.localSeats
+        state.localSeats,
+        state.spectator !== null
       )
     );
   });

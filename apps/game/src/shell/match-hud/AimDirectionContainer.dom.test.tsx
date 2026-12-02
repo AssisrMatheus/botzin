@@ -59,6 +59,18 @@ describe('AimDirectionContainer', () => {
     expect([axis('angle'), axis('direction')]).toEqual(['', '']);
   });
 
+  test('a waiting player has blank aim boxes and a spectator following the bot sees its aim', () => {
+    const bus = busInMatch({ turnClient: 1 }, { pitch: 0.1, yaw: 1 });
+    bus.dispatch({ seats: [0], type: 'match/local-seats' });
+    renderHud(() => <AimDirectionContainer bus={bus} />);
+    expect([axis('angle'), axis('direction')]).toEqual(['', '']);
+    bus.dispatch({
+      spectator: { freeCamera: false, trajectory: true },
+      type: 'spectator/view'
+    });
+    expect([axis('angle'), axis('direction')]).toEqual(texts(0.1, 1));
+  });
+
   test('follows events only: a tick that changes the live aim and sends no event moves nothing', () => {
     const bus = busInMatch({}, { pitch: 0.1, yaw: 1 });
     renderHud(() => <AimDirectionContainer bus={bus} />);

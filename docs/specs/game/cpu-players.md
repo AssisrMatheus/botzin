@@ -34,7 +34,7 @@ A CPU player is a seat of a match that the simulation plays by itself. It is not
   (`GameState.localSeats`; none for CPUs only, null for a hot seat or a network match, whose `net.client` names the
   seat). `botHudShown` reads them, so during a CPU's turn the tray, the angle boxes, the crosshair and the touch FIRE
   stay hidden as on a remote player's turn, and the turn owner's power and score stay visible; on a person's turn
-  they show. The same rule holds in a network match through `net.client`.
+  they show. The same rule holds in a network match through `net.client`. A spectator following the action, including a local CPU-only audience, sees the active tray and aim read-only.
 - **Kits come from the simulation.** Before the world loads, the shell reads `cpuLoadouts()` from a throwaway session
   of the launch setup and draws each CPU seat with that loadout (bot models, the warm-up stage, the blow-up table). It
   never assumes a CPU's loadout from the room's generation or the roster's placeholder. The simulation still gets the
@@ -198,7 +198,7 @@ The values are lever-tunable in development (`cpu` lever group) and written back
   | finish    |        | yes      | yes | an enemy one shot of the tray can kill                                            |
   | knock-off |        |          | yes | 4 units beyond an enemy within 20 of a fall, away from it                         |
   | wall      |        | yes      | yes | 5.5 units in front of a wounded bot, toward the primary enemy                     |
-  | teleport  |        | yes      | yes | 30 units short of the enemy (as far as the gun reaches), or 20 away from a hazard |
+  | teleport  | yes    | yes      | yes | 30 units short of the enemy (as far as the gun reaches), or 20 away from a hazard |
   | package   | yes    | yes      | yes | the two nearest packages within 80 units on a safe path                           |
   | escape    |        | yes      | yes | inland from a hazard within the edge margin                                       |
   | approach  | yes    | yes      | yes | up to 70 units toward an enemy farther than 25                                    |
@@ -206,7 +206,7 @@ The values are lever-tunable in development (`cpu` lever group) and written back
 
 - **Danger is probed, not measured horizontally.** A bot's distance to a fall is the nearest of eight headings at 1.5
   to 36 units where the point is outside the mission area, over ground inside a kill volume's box, or more than 15
-  units below the bot. A walk is safe when no point on it, every 2 units, is such a hazard.
+  units below the bot. Missing ground also counts as a fall. Walking uses the collision checks below.
 - **Reach tables.** Three pitches (0.15, 0.5, 0.85 rad; Novice two, 0.3 and 0.75, and powers in steps of 10) and
   powers 5 to 100 per traceable weapon (ballistic damage, teleport and wall weapons with ammunition; the first four of
   the tray); an uncharged weapon fires at full power, so its one row steps the pitch from -0.2 to 1.0. Novice's table
@@ -225,6 +225,19 @@ The values are lever-tunable in development (`cpu` lever group) and written back
 - **Bracketing.** A landed shot at a bot folds its miss, along and across the line of fire, times the tuning's gain
   (0.7, 0.5, 0.25), into a correction of the wanted point of the next shot at the same target from about the same
   spots.
+
+## Ground navigation
+
+Novice, Advanced and Pro check each approach, escape and package route against the collision world. They try the direct
+walk first. When a gap or obstruction blocks it, a bounded A* search explores four neighbouring points at four-unit
+intervals, up to 96 points. Each step needs supporting ground within the bot's step height, a runnable surface,
+clearance above the step and room for its body outside kill triggers. An unreachable walk receives no score.
+Scores use the route length. At each waypoint the bot steers from its actual position. Before pressing forward it
+checks the ground in its heading, allowing for current velocity.
+
+Every difficulty can choose a loaded ballistic teleport gun to approach an enemy or move away from danger. Even
+Novice traces the landing. Before charging, the bot checks its actual aim and power against the live wind and the
+teleporter's placement rule. The destination needs walkable support and must bring it closer to the intended spot.
 
 ## When the game gains a feature
 

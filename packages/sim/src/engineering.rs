@@ -147,6 +147,21 @@ fn box_empty(state: &MatchState, ctx: &mut Ctx<'_>, position: Vec3, mission: boo
     !blocked
 }
 
+/// First empty placement along the impact normal, shared by the projectile callback and CPU landing check.
+/// script:base/server/weapons/teleportgun.cs
+pub(crate) fn teleport_destination(
+    state: &MatchState,
+    ctx: &mut Ctx<'_>,
+    point: Vec3,
+    normal: Vec3,
+) -> Option<Vec3> {
+    (0..=8_u8).find_map(|step| {
+        let offset = f32::from(step) * 0.4;
+        box_empty(state, ctx, add_scaled(point, normal, offset + 1.0), true)
+            .then(|| add_scaled(point, normal, offset + 0.1))
+    })
+}
+
 /// `TeleportGunProjectile` and `GuidedTeleportProjectile` share their collision script; `WallPistol` places a static.
 /// All three override `onExplode` with an empty callback.
 pub(crate) fn impact(
@@ -181,21 +196,12 @@ pub(crate) fn impact(
             });
         }
         Some(Engineering::Teleport) => {
-            for step in 0..=8_u8 {
-                let offset = f32::from(step) * 0.4;
-                if box_empty(
-                    state,
-                    ctx,
-                    add_scaled(shot.position, normal, offset + 1.0),
-                    true,
-                ) {
-                    let destination = add_scaled(shot.position, normal, offset + 0.1);
-                    if let Some(owner) = bot_mut(state, shot.owner_bot) {
-                        owner.engineering_fade = Some(fade(now, Some(destination), None, false));
-                    }
-                    effect(ctx, now, shot.position);
-                    return;
+            if let Some(destination) = teleport_destination(state, ctx, shot.position, normal) {
+                if let Some(owner) = bot_mut(state, shot.owner_bot) {
+                    owner.engineering_fade = Some(fade(now, Some(destination), None, false));
                 }
+                effect(ctx, now, shot.position);
+                return;
             }
             if let Some(ammo) = bot_mut(state, shot.owner_bot).and_then(|bot| {
                 bot.inventory
