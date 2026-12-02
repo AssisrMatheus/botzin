@@ -1,30 +1,10 @@
 //! Match eligibility and per-seat awards (`ADR 0062` sections 1 to 3).
 //!
-//! Inputs are the facts the validator re-simulation produced, never a client claim (`INV-NET-006`). The caller
-//! supplies each seat's `decay_index`, the count of earlier gains by the identical set of accounts in the last
-//! 24 hours, because this crate holds no history.
+//! Inputs are the facts the validator re-simulation produced, never a client claim (`INV-NET-006`).
+//! The wire format retains its historical room, level and decay fields for compatibility.
 //! spec: docs/adr/0062-ranked-points-and-progression.md#3-table
 
 use alloc::vec::Vec;
-
-/// Points a dropped seat loses, before the multiplier (`ADR 0062`: `base` for `dropped`).
-const DROP_BASE: i32 = -12;
-/// Points a winner starts with (`ADR 0062`: `base` for `won`).
-const WIN_BASE: i32 = 10;
-/// Points a loser starts with (`ADR 0062`: `base` for `lost`).
-const LOSS_BASE: i32 = -8;
-/// Highest `killPts` (`ADR 0062`).
-const KILL_POINTS_MAX: i32 = 8;
-/// `alivePts` scale for the winner (`ADR 0062`).
-const ALIVE_POINTS_SCALE: i32 = 4;
-/// Credits every non-dropped seat starts with (`ADR 0062`: `credits`).
-const CREDITS_BASE: i32 = 10;
-/// Credits per kill point (`ADR 0062`: `credits`).
-const CREDITS_PER_KILL_POINT: i32 = 2;
-/// Credits a winner adds (`ADR 0062`: `credits`).
-const CREDITS_WIN_BONUS: i32 = 20;
-/// Denominator of the decay table: factors are whole quarters.
-const DECAY_DENOMINATOR: i32 = 4;
 
 /// Why a match awards nothing (`ADR 0062` section 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,78 +99,26 @@ pub struct SeatFacts {
 pub struct SeatAward {
     /// Seat index in the match.
     pub seat: u32,
-    /// Points added (negative for a loss); the account's points have no floor.
+    /// Points earned from enemy kills and victory.
     pub bonus: i32,
     /// Credits earned; never negative.
     pub credits: i32,
 }
 
-/// `killPts = min(8, floor(8 * kills / botsPerClient))`; `0` when `bots_per_client` is `0`.
-// spec: docs/adr/0062-ranked-points-and-progression.md#3-table
+/// Earned experience points, one per 10,000 committed points (original website FAQ §6.3).
 #[must_use]
-pub fn kill_points(kills: u32, bots_per_client: u32) -> i32 {
-    scaled(KILL_POINTS_MAX, kills, bots_per_client).min(KILL_POINTS_MAX)
+pub const fn earned_xp(points: i64) -> i64 {
+    if points > 0 { points / 10_000 } else { 0 }
 }
 
-/// `floor(scale * count / bots)` clamped into `i32`; `0` when `bots` is `0`.
-fn scaled(scale: i32, count: u32, bots: u32) -> i32 {
-    if bots == 0 {
-        return 0;
-    }
-    let value = i64::from(scale) * i64::from(count) / i64::from(bots);
-    i32::try_from(value).unwrap_or(i32::MAX)
-}
-
-/// Gain multiplier `min(room, max(1, floor(mean committed level of the opposing seats)))`.
-///
-/// `opposing_levels` holds the committed level of every opposing seat; an empty slice counts as level 1.
-// spec: docs/adr/0062-ranked-points-and-progression.md#3-table
-#[must_use]
-pub fn gain_multiplier(room: u8, opposing_levels: &[u8]) -> i32 {
-    let count = i64::try_from(opposing_levels.len()).unwrap_or(i64::MAX);
-    let mean = if count == 0 {
-        1
-    } else {
-        opposing_levels.iter().map(|l| i64::from(*l)).sum::<i64>() / count
-    };
-    i32::try_from(mean.max(1).min(i64::from(room))).unwrap_or(1)
-}
-
-/// Loss multiplier `min(room, own level)`.
-// spec: docs/adr/0062-ranked-points-and-progression.md#3-table
-#[must_use]
-pub fn loss_multiplier(room: u8, own_level: u8) -> i32 {
-    i32::from(room.min(own_level))
-}
-
-/// Decay factor of a gain as quarters: 1st 4, 2nd 4, 3rd 2, 4th 1, then 0 (`ADR 0062`: decay `1, 1, 0.5, 0.25, 0`).
-// spec: docs/adr/0062-ranked-points-and-progression.md#3-table
-#[must_use]
-pub const fn decay_quarters(decay_index: u32) -> i32 {
-    match decay_index {
-        0 | 1 => DECAY_DENOMINATOR,
-        2 => 2,
-        3 => 1,
-        _ => 0,
-    }
-}
-
-/// Awards every account seat of an eligible match (`ADR 0062` section 3).
-///
-/// Returns nothing when [`eligibility`] fails. Guests get no award. `room` is the room's channel level
-/// (1, 2 or 3) and `bots_per_client` the match's team size from the signed header.
-///
-/// - `base`: dropped `-12`; won `10 + killPts + alivePts`; lost `min(0, -8 + killPts)`.
-/// - `bonus = base * mult * decay`, rounded toward zero. Decay applies to gains only, so a zero or negative
-///   `base` keeps its full multiplier. A loser or dropper uses the loss multiplier.
-/// - `credits = (10 + 2 * killPts + (won ? 20 : 0)) * gainMult * decay`, `0` when dropped. The ADR writes decay
-///   into this formula without a gains-only limit, so a loser's credits decay too (`HYPOTHESIS`: reading of the ADR).
+/// Awards 200 points per enemy kill and 300 for victory, with one credit per point.
+/// Source: `originals/website/br_faq.html` and `en_faq.html`, §6.1.
 // spec: docs/adr/0062-ranked-points-and-progression.md#3-table
 #[must_use]
 pub fn award(
     facts: &MatchFacts,
-    room: u8,
-    bots_per_client: u32,
+    _room: u8,
+    _bots_per_client: u32,
     seats: &[SeatFacts],
 ) -> Vec<SeatAward> {
     if eligibility(facts).is_err() {
@@ -199,59 +127,17 @@ pub fn award(
     seats
         .iter()
         .filter(|seat| seat.has_account)
-        .map(|seat| seat_award(room, bots_per_client, seat, seats))
+        .map(|seat| {
+            let kills = i32::try_from(seat.kills).unwrap_or(i32::MAX);
+            let victory = if seat.won && !seat.dropped { 300 } else { 0 };
+            let points = kills.saturating_mul(200).saturating_add(victory);
+            SeatAward {
+                seat: seat.seat,
+                bonus: points,
+                credits: points,
+            }
+        })
         .collect()
-}
-
-/// Computes one seat's award against the full seat list.
-fn seat_award(room: u8, bots_per_client: u32, seat: &SeatFacts, seats: &[SeatFacts]) -> SeatAward {
-    let kill_pts = kill_points(seat.kills, bots_per_client);
-    let alive_pts = if seat.won && !seat.dropped {
-        scaled(ALIVE_POINTS_SCALE, seat.alive, bots_per_client)
-    } else {
-        0
-    };
-    let gain = !seat.dropped && seat.won;
-    let base = if seat.dropped {
-        DROP_BASE
-    } else if seat.won {
-        WIN_BASE + kill_pts + alive_pts
-    } else {
-        (LOSS_BASE + kill_pts).min(0)
-    };
-
-    let opposing: Vec<u8> = seats
-        .iter()
-        .filter(|other| other.team != seat.team)
-        .map(|other| other.level)
-        .collect();
-    let gain_mult = gain_multiplier(room, &opposing);
-    let mult = if gain {
-        gain_mult
-    } else {
-        loss_multiplier(room, seat.level.max(1))
-    };
-    let decay = decay_quarters(seat.decay_index);
-
-    let bonus = if gain {
-        base.saturating_mul(mult).saturating_mul(decay) / DECAY_DENOMINATOR
-    } else {
-        base.saturating_mul(mult)
-    };
-    let credits = if seat.dropped {
-        0
-    } else {
-        let wins = if seat.won { CREDITS_WIN_BONUS } else { 0 };
-        (CREDITS_BASE + CREDITS_PER_KILL_POINT * kill_pts + wins)
-            .saturating_mul(gain_mult)
-            .saturating_mul(decay)
-            / DECAY_DENOMINATOR
-    };
-    SeatAward {
-        seat: seat.seat,
-        bonus,
-        credits,
-    }
 }
 
 #[cfg(test)]
@@ -347,149 +233,16 @@ mod tests {
         }
     }
 
-    /// `killPts` band edges and the clamp at 8.
-    // spec: docs/adr/0062-ranked-points-and-progression.md#3-table
+    /// All three examples from FAQ §6.1 and XP threshold boundaries from §6.3.
     #[test]
-    fn kill_points_floor_and_cap() {
-        assert_eq!(kill_points(0, 3), 0);
-        assert_eq!(kill_points(1, 3), 2);
-        assert_eq!(kill_points(2, 3), 5);
-        assert_eq!(kill_points(3, 3), 8);
-        assert_eq!(kill_points(9, 3), 8);
-        assert_eq!(kill_points(5, 0), 0);
-        assert_eq!(kill_points(1, 4), 2);
-    }
-
-    /// Decay table: 1, 1, 0.5, 0.25, then 0.
-    // spec: docs/adr/0062-ranked-points-and-progression.md#3-table
-    #[test]
-    fn decay_table() {
-        let quarters: Vec<i32> = (0..6).map(decay_quarters).collect();
-        assert_eq!(quarters, [4, 4, 2, 1, 0, 0]);
-    }
-
-    /// Gain multiplier floors the mean, clamps to `[1, room]`; the loss multiplier is `min(room, level)`.
-    // spec: docs/adr/0062-ranked-points-and-progression.md#3-table
-    #[test]
-    fn multipliers() {
-        assert_eq!(gain_multiplier(3, &[1, 2]), 1);
-        assert_eq!(gain_multiplier(3, &[2, 3]), 2);
-        assert_eq!(gain_multiplier(3, &[3, 3]), 3);
-        assert_eq!(gain_multiplier(1, &[3, 3]), 1);
-        assert_eq!(gain_multiplier(2, &[3]), 2);
-        assert_eq!(gain_multiplier(3, &[]), 1);
-        assert_eq!(loss_multiplier(3, 2), 2);
-        assert_eq!(loss_multiplier(1, 3), 1);
-        assert_eq!(loss_multiplier(3, 3), 3);
-    }
-
-    /// A 1v1 with 3 bots each: the winner's and loser's bonus and credits (`ADR 0062`).
-    // spec: docs/adr/0062-ranked-points-and-progression.md#3-table
-    #[test]
-    fn one_v_one_win_and_loss() {
-        // Winner: 3 kills (8), 2 alive (floor(8/3) = 2): base 20. Loser: 1 kill (2): min(0, -6) = -6.
-        let seats = [seat(0, 0, 1, 3, 2, true), seat(1, 1, 1, 1, 0, false)];
-        let awards = award(&OK, 1, 3, &seats);
-        assert_eq!(
-            awards,
-            [
-                SeatAward {
-                    seat: 0,
-                    bonus: 20,
-                    credits: 10 + 16 + 20
-                },
-                SeatAward {
-                    seat: 1,
-                    bonus: -6,
-                    credits: 10 + 4
-                },
-            ]
-        );
-    }
-
-    /// A loser with enough kills drops to zero, never positive.
-    // spec: docs/adr/0062-ranked-points-and-progression.md#3-table
-    #[test]
-    fn loss_base_caps_at_zero() {
-        let seats = [seat(0, 0, 1, 0, 3, true), seat(1, 1, 1, 3, 0, false)];
-        let loser = award(&OK, 1, 3, &seats)[1];
-        assert_eq!(loser.bonus, 0);
-    }
-
-    /// Stalling pays nobody: a win with no kills is 10 plus alive points; a loss with no kills is -8.
-    // spec: docs/adr/0062-ranked-points-and-progression.md#3-table
-    #[test]
-    fn stall_pays_the_winner_only_the_base() {
-        let seats = [seat(0, 0, 1, 0, 3, true), seat(1, 1, 1, 0, 3, false)];
-        let awards = award(&OK, 1, 3, &seats);
-        assert_eq!(awards[0].bonus, 10 + 4);
-        assert_eq!(awards[1].bonus, -8);
-    }
-
-    /// A dropper loses 12 times the loss multiplier and earns no credits.
-    // spec: docs/adr/0062-ranked-points-and-progression.md#3-table
-    #[test]
-    fn dropped_seat() {
-        let mut dropper = seat(0, 0, 2, 3, 3, false);
-        dropper.dropped = true;
-        let seats = [dropper, seat(1, 1, 2, 0, 3, true)];
-        let awards = award(&OK, 3, 3, &seats);
-        assert_eq!(
-            awards[0],
-            SeatAward {
-                seat: 0,
-                bonus: -24,
-                credits: 0
-            }
-        );
-        // The winner's opponent has level 2: multiplier 2, 10 + 4 alive = 14, times 2.
-        assert_eq!(awards[1].bonus, 28);
-    }
-
-    /// Loss uses the loser's own level (clamped to the room); gain uses the opposing mean level.
-    // spec: docs/adr/0062-ranked-points-and-progression.md#3-table
-    #[test]
-    fn level_weighted() {
-        let seats = [seat(0, 0, 3, 0, 3, true), seat(1, 1, 1, 0, 0, false)];
-        let awards = award(&OK, 3, 3, &seats);
-        // Winner faces level 1: x1. Loser has level 1: x1.
-        assert_eq!(awards[0].bonus, 14);
-        assert_eq!(awards[1].bonus, -8);
-        let seats = [seat(0, 0, 1, 0, 3, true), seat(1, 1, 3, 0, 0, false)];
-        let awards = award(&OK, 3, 3, &seats);
-        assert_eq!(awards[0].bonus, 14 * 3);
-        assert_eq!(awards[1].bonus, -8 * 3);
-    }
-
-    /// Decay scales gains only and rounds toward zero; losses keep the full multiplier.
-    // spec: docs/adr/0062-ranked-points-and-progression.md#3-table
-    #[test]
-    fn decay_applies_to_gains_only() {
-        for (index, bonus, credits) in [(0, 14, 30), (1, 14, 30), (2, 7, 15), (3, 3, 7), (4, 0, 0)]
-        {
-            let mut winner = seat(0, 0, 1, 0, 3, true);
-            winner.decay_index = index;
-            let mut loser = seat(1, 1, 1, 0, 0, false);
-            loser.decay_index = index;
-            let awards = award(&OK, 1, 3, &[winner, loser]);
-            assert_eq!(awards[0].bonus, bonus, "decay index {index}");
-            assert_eq!(awards[0].credits, credits, "decay index {index}");
-            assert_eq!(
-                awards[1].bonus, -8,
-                "loss keeps its multiplier at index {index}"
-            );
+    fn website_examples() {
+        for (kills, won, expected) in [(3, true, 900), (0, true, 300), (1, false, 200)] {
+            let awards = award(&OK, 2, 3, &[seat(0, 0, 2, kills, 0, won)]);
+            assert_eq!((awards[0].bonus, awards[0].credits), (expected, expected));
         }
-    }
-
-    /// Negative products round toward zero, not down.
-    // spec: docs/adr/0062-ranked-points-and-progression.md#3-table
-    #[test]
-    fn rounding_is_toward_zero() {
-        // 3 kills of 3 bots wins 10 + 8 = 18; index 3 is a quarter: 18 / 4 = 4 (4.5 truncated).
-        let mut winner = seat(0, 0, 1, 3, 0, true);
-        winner.decay_index = 3;
-        let awards = award(&OK, 1, 3, &[winner, seat(1, 1, 1, 0, 0, false)]);
-        assert_eq!(awards[0].bonus, 4);
+        for (points, xp) in [(9_999, 0), (10_000, 1), (20_100, 2)] {
+            assert_eq!(earned_xp(points), xp);
+        }
     }
 
     /// Guests receive nothing and do not stop the account seats being awarded.

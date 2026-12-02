@@ -22,7 +22,9 @@ export const inventoryFixtureItems: readonly InventoryItem[] = [
     payload: 1,
     priceText: 'Free',
     selected: true,
-    st: 30
+    st: 30,
+    tooltip:
+      'Attack 30 · Range 25m · Weight 1\nA basic rifle with little wind drift.'
   },
   {
     categoryLabel: 'Engineering',

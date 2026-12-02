@@ -148,7 +148,7 @@ is advisory and never used; the match end time the awards carry is the directory
   while no report ranked it, another seat's rankable report ranks it (a seat's own unrankable report never keeps the other
   seat's from awarding). Because the round's match id comes from the registrations, a first report with a garbled match
   id or a fabricated match never names the round's validator.
-- **The first ranked report**, outside the transaction: accounts `decay-index` for the account seats; the awards from
+- **The first ranked report**, outside the transaction: the awards from
   the reporting seat's claim through `botzin_progression::award` (`@botzin/progression-wasm`; optimistic: verdict
   reached, round 2 reached and every seat fired are assumed, the re-simulation decides); a fresh `MatchValidator` named
   by the match id (`/start` with the replay, the room channel, the launched bots-per-client count (`ValidatorStart.bots`), the seats with accounts, levels and teams, each seat's

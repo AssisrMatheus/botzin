@@ -276,7 +276,7 @@ const createAccounts = () => {
   return {
     /** The binding. */
     binding: {
-      /** Answers decay-index (all 0), commit and rollback, or 503 while down. */
+      /** Answers commit and rollback, or 503 while down. */
       async fetch(request: Request) {
         const route = new URL(request.url).pathname.replace(
           '/internal/progression/',
@@ -289,13 +289,6 @@ const createAccounts = () => {
           secret: request.headers.get('X-Botzin-Service-Secret')
         });
         if (!state.up) return new Response(null, { status: 503 });
-        if (route === 'decay-index')
-          return Response.json({
-            decayIndex: Object.fromEntries(
-              (body.accountIds as string[]).map((id) => [id, 0])
-            ),
-            matchId: body.matchId
-          });
         return Response.json({ matchId: body.matchId });
       }
     },
@@ -392,13 +385,10 @@ const drain = async (
   return runs;
 };
 
-/** The awards ADR 0062 gives the fixture's re-simulated match in room 2 (decay index 0). */
+/** Both seats scored zero kills. Only White earned the victory award (website FAQ §6.1). */
 const COMMITTED = [
-  // Red lost with 0 kills (level 1): base -8, loss multiplier 1; credits 10 times the gain multiplier of a level-2
-  // opponent, 2.
-  { accountId: 'acc-red', bonus: -8, credits: 20 },
-  // White won with 0 kills and its 1 bot alive: base 10 + 4, gain multiplier 1 (a level-1 opponent); credits 30.
-  { accountId: 'acc-white', bonus: 14, credits: 30 }
+  { accountId: 'acc-red', bonus: 0, credits: 0 },
+  { accountId: 'acc-white', bonus: 300, credits: 300 }
 ];
 
 let store: ReturnType<typeof createStorage>;
@@ -448,9 +438,9 @@ describe('MatchValidator', () => {
     console.log(
       `MatchValidator: ${String(2 * FACTS.verdictTick)} ticks in one alarm, ${(seconds * 1000).toFixed(0)} ms (${((seconds / (2 * FACTS.verdictTick)) * 1e6).toFixed(1)} µs per tick, documents and checks included)`
     );
-    expect(accounts.routes()).toEqual(['decay-index', 'commit']);
+    expect(accounts.routes()).toEqual(['commit']);
     expect(accounts.calls.every(({ secret }) => secret === SECRET)).toBe(true);
-    expect(accounts.calls[1]?.body).toEqual({
+    expect(accounts.calls[0]?.body).toEqual({
       awards: COMMITTED,
       endedAt: Math.floor(T0 / 1000),
       matchId: MATCH
@@ -559,7 +549,7 @@ describe('MatchValidator', () => {
     assets.state.reject = false;
     setSystemTime(new Date(store.alarm ?? T0));
     await drain(store, validator);
-    expect(accounts.routes()).toEqual(['decay-index', 'commit']);
+    expect(accounts.routes()).toEqual(['commit']);
   });
 
   test('a void from the directory rolls back at once', async () => {
@@ -607,7 +597,7 @@ describe('MatchValidator', () => {
     expect(alarms).toBeGreaterThan(10);
     expect(resumes).toBeGreaterThan(5);
     expect(Date.now()).toBe(T0);
-    expect(accounts.routes()).toEqual(['decay-index', 'commit']);
+    expect(accounts.routes()).toEqual(['commit']);
     expect(accounts.calls.at(-1)?.body.awards).toEqual(COMMITTED);
     expect(store.data.size).toBe(0);
   });
@@ -831,7 +821,7 @@ describe('MatchValidator', () => {
       })
     ).toBe(200);
     await drain(store, validator);
-    expect(accounts.routes()).toEqual(['decay-index', 'commit']);
+    expect(accounts.routes()).toEqual(['commit']);
     expect(accounts.calls.at(-1)?.body).toEqual({
       awards: COMMITTED,
       endedAt: Math.floor(T0 / 1000),

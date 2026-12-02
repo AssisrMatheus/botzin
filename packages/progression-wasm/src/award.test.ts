@@ -35,15 +35,15 @@ const seat = (overrides: Partial<SeatFacts> & { seat: number }): SeatFacts => ({
 
 describe('award', () => {
   // spec: docs/adr/0062-ranked-points-and-progression.md#3-table
-  test('reads the table: the winner of a 1v1 in room 2 gets 16 and 40, the loser -8 and 10', () => {
+  test('reads the table: the winner of a 1v1 in room 2 gets 700 points and credits for two kills, the loser gets zero', () => {
     expect(
       award(module, ELIGIBLE, 2, 3, [
         seat({ alive: 1, kills: 2, seat: 0, won: true }),
         seat({ seat: 1 })
       ])
     ).toEqual([
-      { bonus: 16, credits: 40, seat: 0 },
-      { bonus: -8, credits: 10, seat: 1 }
+      { bonus: 700, credits: 700, seat: 0 },
+      { bonus: 0, credits: 0, seat: 1 }
     ]);
   });
 

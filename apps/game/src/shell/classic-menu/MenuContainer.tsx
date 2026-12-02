@@ -190,6 +190,29 @@ export function MenuContainer(props: {
       }
     }
   );
+  const initialTitle = document.title;
+  onCleanup(() => {
+    document.title = initialTitle;
+  });
+  createEffect(
+    () => {
+      const current = state();
+      if (current.overlay === MenuOverlay.EndGame) return m.menu_results();
+      switch (current.screen) {
+        case MenuScreen.GameLobby:
+          return current.lobby.ready ? m.menu_ready() : m.tab_waiting();
+        case MenuScreen.InMatch:
+          return m.menu_buddy_playing();
+        case MenuScreen.ServerList:
+          return m.tab_rooms();
+        default:
+          return '';
+      }
+    },
+    (status) => {
+      document.title = status ? status + ' · Botzin' : initialTitle;
+    }
+  );
   const [fields, setFields] = createSignal<Record<string, string>>({});
   const [passwordRoom, setPasswordRoom] = createSignal<RoomListing>();
   const [locked, setLocked] = createSignal(false);
@@ -1244,9 +1267,11 @@ export function MenuContainer(props: {
         nick(),
         controller.profilePoints(),
         {
+          credits: props.account?.standing()?.credits,
           pendingPoints: props.account?.standing()?.pendingPoints,
           rank: props.account?.standing()?.rank,
-          total: props.account?.standing()?.total ?? undefined
+          total: props.account?.standing()?.total ?? undefined,
+          xpPoints: props.account?.standing()?.xpPoints
         }
       )
   };

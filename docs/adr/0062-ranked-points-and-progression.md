@@ -12,8 +12,9 @@
   winner/loser (`script:base/server/game.cs:1341-1410`, `MASERequestScore`), only when the match began with more than
   one client and was online (`:1305-1309`), and drew what the server answered (`gameOnMASEScoreAnswer`, `:1412-1481`).
   The server's code is lost: the owners have none, OpenMASE's emulator says "the original formula is unknown … this
-  one is ours" (upstream `7679f46`, `src/progression/progression.go`), and botzin.net's rules and ranking pages are
-  empty (fetched 2026-11-30). There is no evidence to port, so this table is a design decision, not a port.
+  one is ours" (upstream `7679f46`, `src/progression/progression.go`), and the live rules and ranking pages were
+  empty when fetched on 2026-11-30. The initial table was a port design decision. The archived bilingual FAQ recovered
+  on 2026-12-02 supplies the reward and XP rules in section 3.
 - What the client does give us, and this ADR keeps: the report fields above; the room gate, a room button active iff
   `allowedLevel >= level` with NOVICE 1, ADVANCED 2, PRO 3 (`script:base/client/ui/mainMenuGui.gui:36,53,70,131-147`);
   the badge art `level_01..09.png` drawn from `client.patent` (`script:base/client/gamelobby.cs:266`); team kills and
@@ -33,7 +34,8 @@
 A match awards anything only when all hold: it reached the sim's verdict (`checkGameState`, a quit awards nothing);
 it began with more than one client and no CPU seat; it reached round 2 with every human seat having fired at least
 once (read from the re-simulated state); the directory, accounts and validator were reachable. Guests play but receive
-nothing. If the replays submitted for one match disagree on who dropped (a peer-to-peer split), the match is void; a
+nothing. A victory before round two or before both seats
+have fired remains a match victory but awards no ranked points, credits or XP. If the replays submitted for one match disagree on who dropped (a peer-to-peer split), the match is void; a
 replay that ends before a departure lands is silent on it, not a disagreement (amended T-528, 2026-11-30: a leaver's own
 replay never records its own departure).
 
@@ -47,22 +49,18 @@ room's channel), `botsPerClient`, and each seat's committed level, recorded in t
 
 | Item       | Rule                                                                                                                                                                                                    |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| killPts    | `min(8, floor(8 * kills / botsPerClient))`                                                                                                                                                              |
-| alivePts   | winner only: `floor(4 * alive / botsPerClient)`                                                                                                                                                         |
-| base       | dropped: `-12`; won: `10 + killPts + alivePts`; lost: `min(0, -8 + killPts)`                                                                                                                            |
-| mult       | gain: `min(room, max(1, floor(mean committed level of the opposing seats)))`; loss: `min(room, own level)`                                                                                              |
-| decay      | gains only, per identical set of accounts per rolling 24 h: 1st 1, 2nd 1, 3rd 0.5, 4th 0.25, then 0                                                                                                     |
-| bonus      | `base * mult * decay`, rounded toward zero; points have no floor (shown as `max(0, points)`)                                                                                                            |
-| credits    | `dropped ? 0 : (10 + 2 * killPts + (won ? 20 : 0)) * mult * decay` (gain multiplier)                                                                                                                    |
+| bonus      | 200 per enemy bot killed, plus 300 for a winning seat still present at the verdict                                                                                                                      |
+| credits    | one per point earned                                                                                                                                                                                    |
+| earned XP  | one for every 10,000 committed points                                                                                                                                                                   |
 | level      | highest ever reached, never lowered: 1 below 500, 2 from 500, 3 from 2000 committed points                                                                                                              |
 | room gate  | room allowed iff `room >= level` (original); channel 888 keeps its own rules                                                                                                                            |
 | patente    | 1 below 100; 2 from 100; 3 from 250; 4 from 500; 5 from 1000; 6 from 1500; 7 from 2000; 8 from 3500; 9 from 6000                                                                                        |
 | CPU badges | Novice 1, Advanced 5, Pro 9 (display only; CPUs have no account)                                                                                                                                        |
 | ranking    | committed points, highest first; ties by the end time of the match that first reached the total, then account creation; tied accounts share a position; only accounts with a committed match are ranked |
 
-Patente bands line up with levels: chevrons are level 1, stars level 2, circled stars level 3. At a 50% win rate in a
-1v1 with 3 bots each, a player gains about 7 points per match times the multiplier: level 2 after about 72 matches,
-level 3 after about 107 more, badge 9 after about 190 more.
+The recovered Portuguese and English manuals (`originals/website/br_faq.html` and `en_faq.html`, §§6.1, 6.3, 6.5)
+supersede the provisional reward formula. Both give the same three examples: three kills and victory earn 900,
+victory alone earns 300, and one kill in defeat earns 200. The FAQ specifies no room multiplier or repeat-opponent decay.
 
 ### 4. Lifecycle
 
@@ -110,11 +108,8 @@ level 3 after about 107 more, badge 9 after about 190 more.
 
 ## Consequences
 
-- Points measure skill against level-weighted opponents rather than time played; win-trading pairs are capped by the
-  decay; tanking cannot lower a level.
-- A veteran can still make a new account (or play as a guest) to enter NOVICE; that is not preventable without paid
-  identity and is out of scope. Their opponents' gains are then weighted by the fresh account's level 1.
-- The values are ours. If original MASE data ever surfaces, it replaces this table through a new ADR.
+- Enemy kills earn points even in defeat. Repeated matches and opponents of different levels carry the same award.
+- Legacy committed totals are retained. Future awards follow the recovered manuals.
 
 ## Alternatives considered
 
@@ -128,5 +123,5 @@ level 3 after about 107 more, badge 9 after about 190 more.
 
 ## Covers
 
-- `packages/progression/` holds the table of section 3: eligibility, per-seat awards, multipliers, decay factor,
+- `packages/progression/` holds the table of section 3: eligibility, per-seat awards, earned XP,
   patente, level, room gate, CPU badges and ranking order. Its tests pin the band edges and the worked cases.

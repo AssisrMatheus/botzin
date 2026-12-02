@@ -120,12 +120,6 @@ export type FinishServices = {
     endedAt: number,
     awards: { accountId: string; bonus: number; credits: number }[]
   ): Promise<void>;
-  /** Accounts `decay-index`: earlier gains per account by the identical account set. */
-  decayIndex(
-    matchId: string,
-    endedAt: number,
-    accountIds: string[]
-  ): Promise<Record<string, number>>;
   /** Hands a later seat's replay to the match's validator. */
   reportValidator(
     matchId: string,
@@ -551,7 +545,7 @@ export const finishedKey = (match: Pick<FinishedMatch, 'launch' | 'room'>) =>
 
 /**
  * Carries out a report's plan outside the transaction and returns the pending awards to answer with. For the first
- * report: the decay index, the awards from the claim (`award`), a fresh validator, then `award-pending`; any failure
+ * report: the awards from the claim (`award`), a fresh validator, then `award-pending`; any failure
  * stops there with no awards (a validator already started is voided, so it rolls back). For a later report: its replay
  * goes to the validator. Never throws.
  */
@@ -568,15 +562,6 @@ export const settleFinish = async (
       .reportValidator(plan.matchId, plan.seat, plan.replay)
       .catch(() => undefined);
     return plan.pending;
-  }
-  const accountIds = plan.seats.flatMap(({ account }) =>
-    account === null ? [] : [account]
-  );
-  let decay: Record<string, number>;
-  try {
-    decay = await services.decayIndex(plan.matchId, plan.endedAt, accountIds);
-  } catch {
-    return [];
   }
   const awards = services.award(
     {
@@ -595,7 +580,7 @@ export const settleFinish = async (
       const claimed = plan.claim.find((entry) => entry.seat === seat.seat);
       return {
         alive: claimed?.alive ?? 0,
-        decayIndex: seat.account === null ? 0 : (decay[seat.account] ?? 0),
+        decayIndex: 0,
         dropped: claimed?.dropped ?? false,
         hasAccount: seat.account !== null,
         kills: claimed?.kills ?? 0,

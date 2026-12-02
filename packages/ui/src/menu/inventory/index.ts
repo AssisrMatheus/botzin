@@ -30,3 +30,4 @@ export {
   type InventoryItem,
   type InventoryListProps
 } from './InventoryList.tsx';
+export { PointerHint, type PointerHintProps } from './PointerHint.tsx';

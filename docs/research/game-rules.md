@@ -455,6 +455,13 @@ when any of these holds (`script:base/server/game.cs:1255 "$Game::RoundNum > $Ga
 3. The score gap exceeds the score limit.
 4. One team has no clients left (only when the match started with more than one client).
 
+The [English FAQ](../../originals/website/en_faq.html#6.2) and [Portuguese FAQ](../../originals/website/br_faq.html#6.2)
+give the same frag limits for equal teams of one through five players (3, 4, 5, 7 and 9), and the same enemy kill
+and death values (+2 and −1). Both say the match ends when the score difference reaches the limit.
+The shipped script’s two score checks above produce a different result on the boundary. In a 1v1, the first
+enemy kill puts the scores at 2 and −1. The FAQ predicts a win at that three-point lead. The script continues
+play because neither team has scored 3 and the lead is exactly 3. The port follows the decompiled script for this boundary.
+
 With a single client the multi-client block is replaced: the match ends only when the client has no bots, and
 otherwise the verdict is forced to "not finished", which also cancels the three conditions above
 (`script:base/server/game.cs:1264 "if ($Game::InitialNumClients > 1.0)"`,

@@ -82,17 +82,6 @@ export const finishServices = (
     awardPending: async (matchId, endedAt, awards) => {
       await progressionRoute('award-pending', { awards, endedAt, matchId });
     },
-    /** Accounts `decay-index`. */
-    decayIndex: async (matchId, endedAt, accountIds) => {
-      const answer = (await progressionRoute('decay-index', {
-        accountIds,
-        endedAt,
-        matchId
-      })) as { decayIndex?: Record<string, number> };
-      if (typeof answer.decayIndex !== 'object')
-        throw new Error('decay-index answer');
-      return answer.decayIndex;
-    },
     /** A later seat's replay to the validator. */
     reportValidator: (matchId, seat, replay) =>
       validatorRoute('report', { matchId, replay, seat }),

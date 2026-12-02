@@ -12,10 +12,7 @@ extern crate alloc;
 pub mod award;
 pub mod standing;
 
-pub use award::{
-    Ineligible, MatchFacts, SeatAward, SeatFacts, award, decay_quarters, eligibility,
-    gain_multiplier, kill_points, loss_multiplier,
-};
+pub use award::{Ineligible, MatchFacts, SeatAward, SeatFacts, award, earned_xp, eligibility};
 pub use standing::{
     CpuDifficulty, MAX_PATENT, RankEntry, cpu_badge, level_for, next_patent, page_positions,
     patent, positions, rank_order, room_allowed,

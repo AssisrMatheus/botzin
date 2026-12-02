@@ -317,7 +317,7 @@ export class MatchValidator {
   }
 
   /** Awards from the primary replay's outcome, or `null` when it awards nothing. */
-  private async awards(meta: Meta, disagree: boolean, primary: number) {
+  private awards(meta: Meta, disagree: boolean, primary: number) {
     const outcome = meta.verdicts[primary]?.outcome;
     if (!outcome) return null;
     if (
@@ -334,16 +334,6 @@ export class MatchValidator {
       })
     )
       return null;
-    const accountIds = outcome.seats.flatMap(({ account }) =>
-      account === null ? [] : [account]
-    );
-    if (accountIds.length === 0) return null;
-    const { decayIndex } = (await this.accounts('decay-index', {
-      accountIds,
-      endedAt: meta.endedAt,
-      matchId: meta.matchId
-    })) as { decayIndex?: Record<string, number> };
-    if (typeof decayIndex !== 'object') throw new Error('decay-index answer');
     const awards: PendingAward[] = award(
       this.modules.progression,
       {
@@ -359,7 +349,7 @@ export class MatchValidator {
       outcome.botsPerClient,
       outcome.seats.map((seat) => ({
         alive: seat.alive,
-        decayIndex: seat.account === null ? 0 : (decayIndex[seat.account] ?? 0),
+        decayIndex: 0,
         dropped: seat.dropped,
         hasAccount: seat.account !== null,
         kills: seat.kills,
@@ -511,7 +501,7 @@ export class MatchValidator {
     try {
       const awards =
         decision.kind === 'award'
-          ? await this.awards(meta, decision.disagree, decision.primary ?? 0)
+          ? this.awards(meta, decision.disagree, decision.primary ?? 0)
           : null;
       if (awards)
         await this.accounts('commit', {

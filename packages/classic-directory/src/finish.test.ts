@@ -98,14 +98,6 @@ const services = () => {
       pending.push({ awards, endedAt, matchId });
       return Promise.resolve();
     },
-    /** Answers decay index 0 for every account, or fails when accounts are down. */
-    decayIndex: (_matchId, _endedAt, accountIds) => {
-      calls.push('decay-index');
-      if (down.accounts) return Promise.reject(new Error('down'));
-      return Promise.resolve(
-        Object.fromEntries(accountIds.map((id) => [id, 0]))
-      );
-    },
     /** Records a later seat's report. */
     reportValidator: () => {
       calls.push('validator report');
@@ -278,26 +270,20 @@ describe('finish', () => {
     const teams = await launch();
     const answer = await call(report(WHITE));
 
-    // ADR 0062 in room 2: white (won, 1 kill, 1 alive of 1, opposing level 1) gains 22 and 46 credits; red (lost, level
-    // 1) loses 8 and gets 10 credits times the gain multiplier of its level-2 opponent, 20.
     const expected = [
-      { bonus: -8, credits: 20, seat: 0 },
-      { bonus: 22, credits: 46, seat: 1 }
+      { bonus: 0, credits: 0, seat: 0 },
+      { bonus: 500, credits: 500, seat: 1 }
     ];
     expect(answer).toEqual({
       status: 200,
       value: { ok: true, pending: expected }
     });
-    expect(world.calls).toEqual([
-      'decay-index',
-      'validator start',
-      'award-pending'
-    ]);
+    expect(world.calls).toEqual(['validator start', 'award-pending']);
     expect(world.pending).toEqual([
       {
         awards: [
-          { accountId: 'acc-red', bonus: -8, credits: 20 },
-          { accountId: 'acc-white', bonus: 22, credits: 46 }
+          { accountId: 'acc-red', bonus: 0, credits: 0 },
+          { accountId: 'acc-white', bonus: 500, credits: 500 }
         ],
         endedAt: expect.any(Number) as number,
         matchId: MATCH
@@ -328,13 +314,13 @@ describe('finish', () => {
       ok: true,
       pending: expected
     });
-    expect(world.calls.slice(3)).toEqual(['validator report']);
+    expect(world.calls.slice(2)).toEqual(['validator report']);
     // A seat reporting again changes nothing.
     expect((await call(report(RED))).value).toEqual({
       ok: true,
       pending: expected
     });
-    expect(world.calls).toHaveLength(4);
+    expect(world.calls).toHaveLength(3);
     // A token of no seat of the match is refused.
     expect((await call(report('f'.repeat(64)))).status).toBe(400);
   });
@@ -359,11 +345,7 @@ describe('finish', () => {
       ok: true,
       pending: [{ seat: 0 }, { seat: 1 }]
     });
-    expect(world.calls).toEqual([
-      'decay-index',
-      'validator start',
-      'award-pending'
-    ]);
+    expect(world.calls).toEqual(['validator start', 'award-pending']);
     expect(world.starts[0]).toMatchObject({
       keys: KEYS,
       matchId: MATCH,
@@ -489,25 +471,21 @@ describe('finish', () => {
   });
 
   test('a seat that leaves mid-round keeps the round for the other seat: its report drops the leaver and then deletes the room', async () => {
-    // The leaver's loss (ADR 0062 `dropped`: -12 times its loss multiplier, no credits) must not be dodged by leaving.
     for (const [leaver, stayer, expected] of [
       [
         WHITE,
         RED,
         [
-          // Red won with its bot alive: (10 + 4) times the gain multiplier of a level-2 opponent, 2.
-          { bonus: 28, credits: 60, seat: 0 },
-          // White (level 2) dropped: -12 times min(room 2, level 2).
-          { bonus: -24, credits: 0, seat: 1 }
+          { bonus: 300, credits: 300, seat: 0 },
+          { bonus: 0, credits: 0, seat: 1 }
         ]
       ],
       [
         RED,
         WHITE,
         [
-          // Red (level 1, the host) dropped: -12 times min(room 2, level 1).
-          { bonus: -12, credits: 0, seat: 0 },
-          { bonus: 14, credits: 30, seat: 1 }
+          { bonus: 0, credits: 0, seat: 0 },
+          { bonus: 300, credits: 300, seat: 1 }
         ]
       ]
     ] as const) {
@@ -554,11 +532,7 @@ describe('finish', () => {
         leaver,
         value: { ok: true, pending: expected }
       });
-      expect(world.calls).toEqual([
-        'decay-index',
-        'validator start',
-        'award-pending'
-      ]);
+      expect(world.calls).toEqual(['validator start', 'award-pending']);
       expect(rooms).toEqual([]);
     }
   });
@@ -583,15 +557,11 @@ describe('finish', () => {
     expect((await call(report(WHITE))).value).toEqual({
       ok: true,
       pending: [
-        { bonus: -8, credits: 20, seat: 0 },
-        { bonus: 22, credits: 46, seat: 1 }
+        { bonus: 0, credits: 0, seat: 0 },
+        { bonus: 500, credits: 500, seat: 1 }
       ]
     });
-    expect(world.calls).toEqual([
-      'decay-index',
-      'validator start',
-      'award-pending'
-    ]);
+    expect(world.calls).toEqual(['validator start', 'award-pending']);
     expect(world.starts[0]).toMatchObject({ matchId: MATCH, seat: 1 });
   });
 
@@ -612,11 +582,7 @@ describe('finish', () => {
       world = services();
       await launch();
       await call(report(WHITE));
-      expect(world.calls).toEqual([
-        'decay-index',
-        'validator start',
-        'award-pending'
-      ]);
+      expect(world.calls).toEqual(['validator start', 'award-pending']);
       const answer = await call({
         ...report(RED, replay(seats, OTHER)),
         matchId
@@ -625,20 +591,24 @@ describe('finish', () => {
         name,
         value: { ok: true, pending: [{ seat: 0 }, { seat: 1 }] }
       });
-      expect({ calls: world.calls.slice(3), name }).toEqual({
+      expect({ calls: world.calls.slice(2), name }).toEqual({
         calls: [],
         name
       });
     }
   });
 
-  test('accounts down: the room is still deleted, no awards and no validator', async () => {
+  test('accounts down: the room is still deleted, no awards and the validator is voided', async () => {
     await launch();
     world.down.accounts = true;
     expect((await call(report(RED))).value).toEqual({ ok: true, pending: [] });
     expect(rooms).toEqual([]);
-    expect(world.calls).toEqual(['decay-index']);
-    expect(world.starts).toEqual([]);
+    expect(world.calls).toEqual([
+      'validator start',
+      'award-pending',
+      'validator void'
+    ]);
+    expect(world.starts).toHaveLength(1);
   });
 
   test('validator down: the room is deleted and no award is written', async () => {
@@ -646,7 +616,7 @@ describe('finish', () => {
     world.down.validator = true;
     expect((await call(report(RED))).value).toEqual({ ok: true, pending: [] });
     expect(rooms).toEqual([]);
-    expect(world.calls).toEqual(['decay-index', 'validator start']);
+    expect(world.calls).toEqual(['validator start']);
   });
 
   test('award-pending failing voids the started validator, so it rolls back', async () => {
@@ -654,7 +624,6 @@ describe('finish', () => {
     world.down.pending = true;
     expect((await call(report(RED))).value).toEqual({ ok: true, pending: [] });
     expect(world.calls).toEqual([
-      'decay-index',
       'validator start',
       'award-pending',
       'validator void'

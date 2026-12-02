@@ -7,6 +7,7 @@ import {
 import { createMemo } from 'solid-js';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import { weaponManual } from './weapon-manual.ts';
 
 export type { InventoryMode };
 
@@ -127,7 +128,14 @@ export function InventoryList(props: {
         payload: item.payload,
         priceText: priceText(item, freeShop),
         selected: props.selected(item.id),
-        st: item.st
+        st: item.st,
+        tooltip:
+          currentMode === 'shop' && item.category === 1
+            ? weaponManual(
+                item.className,
+                props.artRoot.endsWith('/br') ? 'pt-BR' : 'en'
+              )
+            : undefined
       };
     });
   });

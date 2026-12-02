@@ -5,6 +5,8 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Original website rules](2026-12-02-website-manual.md) compares the English and Portuguese FAQs with the shop and match rules.
+
 [Anonymous feedback](2026-12-02-feedback.md) covers the form, local draft and admin access.
 
 [Match loading and startup failure](2026-12-02-loading-status.md) covers the blocking HUD and recovery action.

@@ -4,6 +4,10 @@
 
 ## Control layout
 
+The browser tab shows the localized room list, waiting, ready, in-match or results status ahead of the game name.
+
+The shop describes the ten weapon classes in section 5.1 of the archived English and Portuguese FAQs. Hovering a documented weapon displays its published attack, range, weight and description in the page language. The hint follows the pointer and anchors to the tile on keyboard focus.
+
 The progress control's profile selects its gauge. The lobby cargo gauge uses the four colour bands of
 `bulkprogress.png` across twenty square-ended segments. Avatar attribute gauges use the blue columns of
 `avatarprogress.png`. Both fill the original borderless control rectangle (`customProfiles.cs`,

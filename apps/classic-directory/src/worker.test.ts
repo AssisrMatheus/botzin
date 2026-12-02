@@ -729,25 +729,17 @@ describe('match report (T-528)', () => {
       [];
     const env: FinishEnv = {
       ACCOUNTS: {
-        /** Answers decay-index and award-pending, or 503 when down. */
+        /** Answers award-pending, or 503 when down. */
         async fetch(request) {
           const route = new URL(request.url).pathname;
-          const body = (await request.json()) as { accountIds?: string[] };
+          const body: unknown = await request.json();
           accounts.push({
             body,
             route,
             secret: request.headers.get('X-Botzin-Service-Secret')
           });
           if (!accountsUp) return new Response(null, { status: 503 });
-          return Response.json(
-            route.endsWith('decay-index')
-              ? {
-                  decayIndex: Object.fromEntries(
-                    (body.accountIds ?? []).map((id) => [id, 0])
-                  )
-                }
-              : { awards: [] }
-          );
+          return Response.json({ awards: [] });
         }
       },
       ACCOUNTS_SERVICE_SECRET: SECRET,
@@ -879,8 +871,8 @@ describe('match report (T-528)', () => {
     expect(answer.value).toEqual({
       ok: true,
       pending: [
-        { bonus: -8, credits: 20, seat: 0 },
-        { bonus: 22, credits: 46, seat: 1 }
+        { bonus: 0, credits: 0, seat: 0 },
+        { bonus: 500, credits: 500, seat: 1 }
       ]
     });
     expect(shard.keys('room/')).toEqual([]);
@@ -890,10 +882,7 @@ describe('match report (T-528)', () => {
     expect(keys[0]).toMatch(new RegExp(`^finished/${id}-[0-9a-f]{32}$`, 'u'));
     expect(
       services.accounts.map(({ route, secret }) => [route, secret])
-    ).toEqual([
-      ['/internal/progression/decay-index', SECRET],
-      ['/internal/progression/award-pending', SECRET]
-    ]);
+    ).toEqual([['/internal/progression/award-pending', SECRET]]);
     expect(
       services.validator.map(({ route, secret }) => [route, secret])
     ).toEqual([['/start', SECRET]]);
@@ -931,7 +920,10 @@ describe('match report (T-528)', () => {
       pending: []
     });
     expect(shard.keys('room/')).toEqual([]);
-    expect(services.validator).toEqual([]);
+    expect(services.validator.map(({ route }) => route)).toEqual([
+      '/start',
+      '/void'
+    ]);
   });
 
   test('without the bindings a report awards nothing but still deletes the room', async () => {

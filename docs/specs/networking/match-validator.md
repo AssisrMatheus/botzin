@@ -52,12 +52,10 @@ the match with a valid replay of another of its matches, nor prove a match it si
    section 1). A replay that ends before a departure lands (tick `last + 1` of the departure the other replay's
    `header.end.departures` records) cannot record it and is silent on that seat, not a disagreement: a leaver's own
    replay stops at its last stamped tick and never names its own departure (`NetSession::departures` lists only the
-   other seats; `a_leavers_own_replay_ends_before_its_departure_lands`), so it cannot void the match to dodge its loss.
+   other seats; `a_leavers_own_replay_ends_before_its_departure_lands`), so it cannot void the other seats' earned awards.
    A replay that runs past the landing tick and still shows the seat playing does disagree: that catches a departure a
    remaining seat made up. Otherwise the awards come from `botzin_progression::award` (`@botzin/progression-wasm`) over the
-   re-simulated facts: verdict reached (a winning team), round 2 reached, every human seat fired, no CPU seat, the room
-   channel, the bots per client, each seat's team, kills, alive, dropped, won and signed level, and the decay index from
-   accounts `decay-index`.
+   re-simulated facts: verdict reached (a winning team), round 2 reached, every human seat fired, no CPU seat, and each account seat's enemy kills, departure and win status.
 4. **Settling.** Accounts `commit` with those awards (they replace the pending values), or `rollback` when nothing is
    awarded or the match is invalid or void. Then the object deletes all its storage and its alarm.
 

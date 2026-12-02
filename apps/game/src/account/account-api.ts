@@ -84,6 +84,8 @@ export type Standing = {
   readonly rank: null | number;
   /** Ranked accounts in all (InfoGui's `TotalRK`); 0 when an older service leaves it out. */
   readonly total: number;
+  /** Earned XP, absent from older servers and cached standings. */
+  readonly xpPoints?: number;
 };
 
 /** Reads a finite integer, else undefined. */
@@ -100,6 +102,7 @@ export const standing = (
 ): Standing | undefined => {
   const points = integer(body.points);
   const credits = integer(body.credits);
+  const xpPoints = integer(body.xpPoints);
   const pendingPoints = integer(body.pendingPoints);
   const pendingCredits = integer(body.pendingCredits);
   const patent = integer(body.patent);
@@ -118,6 +121,7 @@ export const standing = (
   )
     return undefined;
   return {
+    ...(xpPoints === undefined ? {} : { xpPoints }),
     credits,
     level,
     patent,

@@ -265,9 +265,7 @@ mod tests {
             .map(|each| (each.seat, each.bonus, each.credits))
             .collect();
 
-        // Winner: killPts floor(16/3)=5, alivePts floor(4/3)=1, base 16, mult 1 → 16; credits (10+10+20)*1 = 40.
-        // Loser: base min(0, -8 + 0) = -8, mult min(2, 1) = 1 → -8; credits 10.
-        assert_eq!(expected, [(0, 16, 40), (1, -8, 10)]);
+        assert_eq!(expected, [(0, 700, 700), (1, 0, 0)]);
         assert_eq!(awards(&award_encoded(&input).unwrap()), expected);
     }
 

@@ -207,9 +207,11 @@ export const syncLobbySettings = (
 
 /** The account standing InfoGui shows beside the points (ADR 0062); empty for a guest. */
 export type MenuProgress = {
+  readonly credits?: number;
   readonly pendingPoints?: number;
   readonly rank?: null | number;
   readonly total?: number;
+  readonly xpPoints?: number;
 };
 
 /** Values assigned by InfoGui, the avatar GUI and GameLobbyGui when the active player changes. */
@@ -264,8 +266,11 @@ export function menuValue(
     // `gamelobby.cs:90`: `GameLobbyTurnTime.setValue(%time)`.
     GameLobbyTurnTime: String(settings.turnSeconds),
     NUVal: String(avatar.xpRemaining),
-    PlayerCredits: `${String(avatar.credits)}/${String(avatar.gold)}`,
-    PlayerNick: nick,
+    PlayerCredits: `${String(progress.credits ?? avatar.credits)}/${String(avatar.gold)}`,
+    PlayerNick:
+      progress.xpPoints === undefined
+        ? nick
+        : `${nick} · ${String(progress.xpPoints)} XP`,
     // ADR 0062: committed points (no floor, shown as `max(0, points)`), awards waiting for re-simulation in brackets.
     PlayerPoints:
       progress.pendingPoints === undefined || progress.pendingPoints === 0

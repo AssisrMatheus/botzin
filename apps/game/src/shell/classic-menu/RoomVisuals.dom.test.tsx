@@ -79,6 +79,21 @@ test('menu-values resolves localized mission names, tooltips, bot names, and lob
     expect(menuValue(control('PlayerPoints'), snap, en, null, 'Host', 47)).toBe(
       '47'
     );
+    const progress = { credits: 20_300, xpPoints: 2 };
+    expect(
+      menuValue(control('PlayerNick'), snap, en, null, 'Host', 20_300, progress)
+    ).toBe('Host · 2 XP');
+    expect(
+      menuValue(
+        control('PlayerCredits'),
+        snap,
+        en,
+        null,
+        'Host',
+        20_300,
+        progress
+      )
+    ).toBe(`20300/${String(snap.avatar.gold)}`);
     expect(missionName(en, 'world_1')).toBe('Brave River');
     expect(missionName(br, 'world_1')).toBe('Rio Bravo');
     expect(missionName(en, 'Islands')).toBe('Archipelago');

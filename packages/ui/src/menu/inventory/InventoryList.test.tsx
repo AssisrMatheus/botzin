@@ -34,8 +34,20 @@ describe('InventoryList', () => {
     expect(tiles[0]?.querySelector('[data-field="price"]')?.textContent).toBe(
       'Free'
     );
+    expect(
+      view.container.querySelector('[role="tooltip"]')?.textContent
+    ).toContain('Range 25m');
     const user = setupUser();
-    await user.click(screen.getByRole('button', { name: 'G2 TELEPORT GUN' }));
+    const documented = screen.getByRole('button', { name: 'G1 ASSAULT RIFLE' });
+    const undocumented = screen.getByRole('button', {
+      name: 'G2 TELEPORT GUN'
+    });
+    expect(undocumented.hasAttribute('aria-describedby')).toBe(false);
+    await user.hover(documented);
+    const hint = await screen.findByRole('tooltip');
+    expect(documented.getAttribute('aria-describedby')).toBe(hint.id);
+    await user.unhover(documented);
+    await user.click(undocumented);
     await user.dblClick(
       screen.getByRole('button', { name: 'G1 ASSAULT RIFLE' })
     );

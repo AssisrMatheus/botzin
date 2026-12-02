@@ -35,6 +35,7 @@ import {
   shopStatValueRecipe,
   shopTileRecipe
 } from './inventory.recipe.ts';
+import { PointerHint } from './PointerHint.tsx';
 
 /** Pure presentation data for one item tile or inventory row. */
 export type InventoryItem = {
@@ -52,6 +53,7 @@ export type InventoryItem = {
   readonly priceText?: string;
   readonly selected?: boolean;
   readonly st: number;
+  readonly tooltip?: string | undefined;
 };
 
 /** Props of the pure presentational `InventoryList`. */
@@ -216,7 +218,8 @@ export function InventoryList(props: InventoryListProps) {
               </SdkButton>
             }
           >
-            <SdkButton
+            <PointerHint
+              hint={item().tooltip}
               aria-pressed={item().selected ? 'true' : 'false'}
               class={shopTileRecipe({
                 preset: props.preset,
@@ -287,7 +290,7 @@ export function InventoryList(props: InventoryListProps) {
                   preset: props.preset,
                   theme: props.theme
                 })}
-                title={item().label}
+                title={item().tooltip ? undefined : item().label}
               >
                 <FitLabel text={item().label} />
               </span>
@@ -318,7 +321,7 @@ export function InventoryList(props: InventoryListProps) {
               >
                 {item().priceText ?? ''}
               </span>
-            </SdkButton>
+            </PointerHint>
           </Show>
         )}
       </For>

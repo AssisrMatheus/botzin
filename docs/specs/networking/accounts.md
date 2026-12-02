@@ -187,7 +187,7 @@ at most 64 KiB; a profile holds at most 64 fields and 512 KiB.
 
 ADR 0062 owns the rules (`packages/progression`); this worker stores them. `match_awards` is the award ledger (one
 row per match and account: `bonus`, `credits`, `state` `pending|committed|rolled_back`, the match end time and the
-sorted account set of the match, joined by `|`, for the 24 hour decay rule). `accounts` carries the committed
+sorted account set of the match, joined by `|`, for historical opponent-set queries). `accounts` carries the committed
 totals: `committed_points`, `committed_credits`, `highest_level` (never lowered), `points_reached_at` (end time of
 the committed match that last changed the points; first ranking tie-break) and `ranked_matches`. The room gate, the
 badge, the level and the ranking read only these. The client-written profile fields `points`, `level` and `credits`
@@ -231,7 +231,7 @@ It lives 300 seconds. The browser gets its own ticket from the public `GET /api/
 
 | Route                                  | Answer                                                                                                                                                                                                                                                                                                  |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET progression`                      | 200 `{ points, credits, pendingPoints, pendingCredits, patent, level, rank, total }` (committed totals, the pending sum, `rank` null when unranked, `total` ranked accounts, InfoGui's `rank/total`) or 401                                                                                             |
+| `GET progression`                      | 200 `{ points, credits, xpPoints, pendingPoints, pendingCredits, patent, level, rank, total }` (committed totals, earned XP at one per 10,000 points, the pending sum, `rank` null when unranked, `total` ranked accounts, InfoGui's `rank/total`) or 401                                               |
 | `GET ranking?offset=N` or `?around=me` | 200 `{ offset, pageSize: 50, total, entries: [{ position, username, points, patent, level }], viewer? }`; committed points only, live; 400 `invalid_offset` or `invalid_around`; `around=me` needs the session (401) and answers the page holding the account (`offset` a multiple of 50) with `viewer` |
 
 The ranking lists accounts with a committed match, by points, then `points_reached_at`, then creation time. Accounts

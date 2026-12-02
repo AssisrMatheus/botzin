@@ -414,6 +414,7 @@ test('lone sandbox room owner launches with type=sandbox, exits back to an open 
   ));
   try {
     await user.click(first.getByRole('button', { name: /NOVICE/i }));
+    expect(document.title).toBe('Rooms · Botzin');
     await user.click(first.getByRole('button', { name: 'Create' }));
     await user.click(first.getByRole('checkbox', { name: /Sandbox mode/i }));
     const createButtons = first.getAllByRole('button', { name: 'Create' });
@@ -422,13 +423,16 @@ test('lone sandbox room owner launches with type=sandbox, exits back to an open 
     await user.click(confirmCreate);
 
     await first.findByRole('button', { name: 'Ready' });
+    expect(document.title).toBe('Waiting · Botzin');
     /** Reads the live Start button across menu re-renders. */
     const startButton = () =>
       first.getByRole<HTMLButtonElement>('button', { name: 'Start' });
     await user.click(first.getByRole('button', { name: 'Ready' }));
     await waitFor(() => !startButton().disabled, 'sandbox solo ready');
+    expect(document.title).toBe('Ready · Botzin');
     await user.click(startButton());
     await waitFor(() => launchedUrls.length === 1, 'sandbox solo launch');
+    expect(document.title).toBe('In match · Botzin');
 
     const launched = new URL(launchedUrls[0] ?? '');
     expect(launched.hash).toBe('');
@@ -476,6 +480,7 @@ test('lone sandbox room owner launches with type=sandbox, exits back to an open 
     await user.click(exitLevel);
     await user.click(await reloaded.findByRole('button', { name: 'Yes' }));
     await reloaded.findByRole('dialog', { name: 'Results' });
+    expect(document.title).toBe('Results · Botzin');
     await waitFor(() => rooms[0]?.launch === null, 'directory room reopened');
     expect(rooms[0]?.players[0]?.ready).toBe(false);
     expect(rooms[0]?.mode).toBe('sandbox');
