@@ -10,5 +10,5 @@
     "test": "rust-gate test",
     "typecheck": "rust-gate typecheck"
   },
-  "version": "2026.12.2-22.54.20"
+  "version": "2026.12.2-23.14.0"
 }

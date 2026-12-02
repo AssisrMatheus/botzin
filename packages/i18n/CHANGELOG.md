@@ -1,5 +1,12 @@
 # @botzin/i18n
 
+## 2026.12.2-23.14.0
+
+### Patch Changes
+
+- 4ba68f3: Describe Botzin's robot classes and artillery in English and Brazilian Portuguese on the game entry pages and in search and sharing previews.
+- Publish main commit `4ba68f31d29e8c24af3d687059f5f42a4b108236`.
+
 ## 2026.12.2-22.44.36
 
 ### Minor Changes

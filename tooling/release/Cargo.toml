@@ -1,6 +1,6 @@
 [package]
 name = "botzin-release"
-version = "2026.12.2-22.54.20"
+version = "2026.12.2-23.14.0"
 description = "Builds and checks the local CDN release layout"
 edition.workspace = true
 publish.workspace = true
