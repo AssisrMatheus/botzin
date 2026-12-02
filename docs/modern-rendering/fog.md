@@ -583,7 +583,8 @@ Beyond the shared oracles in [`frame.md`](frame.md):
 
 Low-lying ground fog ("floor fog", T-541) is an opt-in Modern presentation layer drawn on maps whose `modern-look.ts`
 entry sets `groundFog` (shipped on `swamp`; `null` on all other maps unless they opt in). It is gated by Volumetrics
-quality (`volumetricsQuality.json` `fog.groundFog`): off on `classic` and `low`, on at `medium`, `high` and `ultra`.
+quality (`volumetricsQuality.json` `fog.groundFog`): off on `classic`, `low` and `medium`, on at `high` and `ultra` (owner, 2026-12-02: the sheet is too heavy below
+`high`). The tier also scales the map's density (`fog.groundFogDensity`): 1 at `high`, 1.5 at `ultra`.
 
 - **Single-draw displaced sheet** (`features/volumetrics/ground-fog.ts`): a 128×128 camera-following XZ grid snapped to
   integer texel cells (no vertex swimming), displaced in TSL to the map's 256×256 terrain heightfield plus an 8-tap ledge
@@ -598,7 +599,7 @@ quality (`volumetricsQuality.json` `fog.groundFog`): off on `classic` and `low`,
   positive on dry land). The sheet fades smoothly to 0 over `groundFog.waterFade` metres above the water surface so no
   fog draws under or through the swamp water, and `groundFogRenderOrder` (`translucent-order.ts`) orders the sheet after
   water when the eye is above water and before water when submerged.
-- **Disturbance trails (`medium` and up)**: when `fog.groundFogDisturbance` is true and the `groundFog.disturbance`
+- **Disturbance trails**: when `fog.groundFogDisturbance` is true and the `groundFog.disturbance`
   lever is on, a 128×128 GPU ping-pong compute simulation (`StorageTexture` A↔B, shallow-water continuity + pressure +
   vorticity confinement + exponential refill) carves trails and wakes from the render positions of every moving solid:
   live bots, projectiles and items (care packages), up to 24 movers tracked by entity id, zero per-frame CPU

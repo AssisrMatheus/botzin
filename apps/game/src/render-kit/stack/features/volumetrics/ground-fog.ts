@@ -157,6 +157,8 @@ export type GroundFogClock = Readonly<{
 /** What the ground fog feature reads from the volumetrics host. */
 export type GroundFogContext = Readonly<{
   camera: Camera;
+  /** The tier's multiplier over the map look's density (`fog.groundFogDensity`). */
+  density: number;
   /** Whether to allocate and run the GPU ping-pong disturbance simulation (`high` and `ultra`). */
   disturbance: boolean;
   /** The Modern fog's layer uniforms, used to match the scene's storm/ambient fog colour. */
@@ -901,7 +903,7 @@ export const createGroundFog = (
       uRadius.value = radius;
       uEdgeSoftness.value = tuning.edgeSoftness;
       uFogHeight.value = look.height * tuning.heightScale;
-      uDensity.value = look.density * tuning.densityScale;
+      uDensity.value = look.density * tuning.densityScale * context.density;
       uLighting.value = look.lighting;
       uGroundSoftness.value = tuning.groundSoftness;
       uWaterFade.value = tuning.waterFade;

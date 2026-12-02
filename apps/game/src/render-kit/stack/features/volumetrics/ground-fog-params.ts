@@ -119,7 +119,7 @@ export const groundFogLevers = defineLevers(
       number: [0.85, 0, 1, 0.02]
     },
     disturbance: {
-      cite: 'enable the GPU ping-pong disturbance trail simulation on tiers that support it (medium and up)',
+      cite: 'enable the GPU ping-pong disturbance trail simulation on tiers that support it (high and ultra)',
       flag: true
     },
     edgeSoftness: {

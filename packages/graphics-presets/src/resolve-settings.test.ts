@@ -341,14 +341,18 @@ describe('the dependency rules (oracle addition 1: each conflicting combination,
     ).toBeNull();
     expect(
       resolved({ volumetricsQuality: 'medium' }).params['fog.groundFog']
+    ).toBe(false);
+    expect(
+      resolved({ volumetricsQuality: 'high' }).params['fog.groundFog']
     ).toBe(true);
     expect(
-      resolved({ volumetricsQuality: 'medium' }).params[
-        'fog.groundFogDisturbance'
-      ]
-    ).toBe(true);
+      resolved({ volumetricsQuality: 'high' }).params['fog.groundFogDensity']
+    ).toBe(1);
     expect(
-      resolved({ volumetricsQuality: 'medium' }).params['prePass.scale']
+      resolved({ volumetricsQuality: 'ultra' }).params['fog.groundFogDensity']
+    ).toBe(1.5);
+    expect(
+      resolved({ volumetricsQuality: 'high' }).params['prePass.scale']
     ).toBe(0.5);
     expect(
       resolved({ volumetricsQuality: 'high' }).params[

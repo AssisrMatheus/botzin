@@ -373,11 +373,12 @@ export const createVolumetrics = (
         buildShafts(shadow, fog);
       }
 
-      // T-541: low-lying ground fog sheet on opt-in maps (`medium`, `high`, `ultra`).
+      // T-541: low-lying ground fog sheet on opt-in maps (`high`, `ultra`).
       if (setup.groundFog) {
         const groundFog = createGroundFog(
           {
             camera: context.camera,
+            density: setup.groundFogDensity,
             disturbance: setup.groundFogDisturbance,
             fog,
             prePassDepth: context.prePassDepth?.(),

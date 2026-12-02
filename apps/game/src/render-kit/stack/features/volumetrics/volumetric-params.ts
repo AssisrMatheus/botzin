@@ -21,9 +21,11 @@ export type VolumetricsSetup = Readonly<{
   flashes: boolean;
   /** `fog.volumeGrid`: the froxel grid `[ X, Y, Z ]`, or `null` without the volume. */
   grid: null | readonly [number, number, number];
-  /** `fog.groundFog`: low-lying ground fog sheet on opt-in maps (`medium`, `high`, `ultra`; T-541). */
+  /** `fog.groundFog`: low-lying ground fog sheet on opt-in maps (`high`, `ultra`; T-541). */
   groundFog: boolean;
   /** `fog.groundFogDisturbance`: GPU ping-pong bot disturbance trail on the ground fog (`high`, `ultra`; T-541). */
+  /** `fog.groundFogDensity`: the tier's multiplier over the map's ground fog density (1 without the sheet). */
+  groundFogDensity: number;
   groundFogDisturbance: boolean;
   /** `fog.volumeHistory`: the temporal weight of the reprojected history (0 without the volume). */
   history: number;
@@ -48,6 +50,7 @@ export const NO_VOLUMETRICS: VolumetricsSetup = {
   flashes: false,
   grid: null,
   groundFog: false,
+  groundFogDensity: 1,
   groundFogDisturbance: false,
   history: 0,
   lamps: false,
@@ -104,11 +107,13 @@ export const volumetricsSetupOf = (
   const cap = params['fog.maxLayers'];
 
   const groundFog = params['fog.groundFog'] === true;
+  const density = params['fog.groundFogDensity'];
 
   return {
     flashes: grid !== null && params['weather.flashInFogVolume'] === true,
     grid,
     groundFog,
+    groundFogDensity: groundFog && typeof density === 'number' ? density : 1,
     groundFogDisturbance:
       groundFog && params['fog.groundFogDisturbance'] === true,
     history:
@@ -141,6 +146,7 @@ export const sameVolumetrics = (
 ) =>
   left.grid?.join() === right.grid?.join() &&
   left.groundFog === right.groundFog &&
+  left.groundFogDensity === right.groundFogDensity &&
   left.groundFogDisturbance === right.groundFogDisturbance &&
   left.history === right.history &&
   left.lamps === right.lamps &&

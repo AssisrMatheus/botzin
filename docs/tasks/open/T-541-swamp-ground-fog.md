@@ -71,3 +71,10 @@ None.
 - **Open:** the owner cannot drag the lever sliders in the Inspector; the `groundFog` binding is the same as the
   `volumetrics` group's, so the cause is not in this task's code and is not found yet.
 - **Not verified in frames by the main loop** (VRAM still held by another job); unit tests and typecheck pass.
+
+### Owner feedback 3 (2026-12-02, main loop)
+
+- **Owner:** the look is done; draw the fog only at Volumetrics `high` and `ultra` (it is heavy), and let those tiers
+  change the density scale.
+- **Changes:** `fog.groundFog` is off at `medium`; new `fog.groundFogDensity` (1 at `high`, 1.5 at `ultra`, the main
+  loop's choice of values) multiplies the map's density. Presets tests (32) and render-kit tests (558) pass.
