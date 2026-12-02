@@ -1,5 +1,9 @@
 # @botzin/ballistics-ref
 
+## 2026.12.2-14.52.42
+
+No changes in this release.
+
 ## 2026.12.2-14.38.45
 
 No changes in this release.

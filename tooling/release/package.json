@@ -14,5 +14,5 @@
     "version:workspaces": "rust-gate cargo run --locked --quiet --package botzin-release -- version-workspaces"
   },
   "type": "module",
-  "version": "2026.12.2-14.38.45"
+  "version": "2026.12.2-14.52.42"
 }

@@ -1,5 +1,12 @@
 # @botzin/ui
 
+## 2026.12.2-14.52.42
+
+### Patch Changes
+
+- c82b3ee: Prevent accidental text highlighting on game controls while keeping chat messages and input text selectable.
+- Publish main commit `c82b3eee35a3d34edcb699e0e27d2c587e51bd5d`.
+
 ## 2026.12.2-13.23.11
 
 ### Minor Changes

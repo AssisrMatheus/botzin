@@ -1,5 +1,13 @@
 # @botzin/game
 
+## 2026.12.2-14.52.42
+
+### Patch Changes
+
+- Publish main commit `c82b3eee35a3d34edcb699e0e27d2c587e51bd5d`.
+- Updated dependencies [c82b3ee](https://github.com/AssisrMatheus/botzin/commit/c82b3eee35a3d34edcb699e0e27d2c587e51bd5d)
+  - @botzin/ui@2026.12.2-14.52.42
+
 ## 2026.12.2-14.38.45
 
 ### Minor Changes
