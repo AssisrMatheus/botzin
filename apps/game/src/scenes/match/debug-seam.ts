@@ -1004,6 +1004,14 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
 
       return t < 0 ? null : z + 4 - t * 34;
     },
+    /** Reads or toggles the native Classic skybox layer (`sky.layers.box`), matching the Inspector's `draw sky box`. */
+    skyBox: (enabled?: boolean) => {
+      if (typeof enabled === 'boolean') {
+        environment.tuning.sky.layers.box = enabled;
+      }
+
+      return environment.tuning.sky.layers.box;
+    },
     /**
      * The latest snapshot the renderer drew from, as a copy. The frame reader pools its entity records and rewrites
      * them each tick (`frame-reader.ts`, T-331), and a test that steps ticks keeps what it reads (`e2e/audio.ts` keeps
@@ -1019,6 +1027,18 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
      */
     strike: (x: number, y: number, fields?: Partial<LightningDesc>) => {
       lightning.strikeAt(x, y, cells.clock.seconds, fields);
+    },
+    /** Reads or sets the shared scene sun's world-space position (`lighting.sun.position`) for lighting checks. */
+    sunPosition: (next?: readonly [number, number, number]) => {
+      if (next !== undefined) {
+        lighting.sun.position.set(next[0], next[1], next[2]);
+      }
+
+      return [
+        lighting.sun.position.x,
+        lighting.sun.position.y,
+        lighting.sun.position.z
+      ] as const;
     },
     /** The trajectory aid as drawn now (T-156): the dots shown, whether the mesh is visible; `null` without it. */
     trajectoryAid: () => {

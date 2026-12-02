@@ -1918,6 +1918,43 @@ mips over its footprint. Low is unchanged: one 2D layer, whose `cover x slabShar
 grazing angles its clouds read flatter than the slab's (no vertical extent), a limit of the layer, not of the remap.
 Frames and numbers: `work/look-pass/k/` (`sheet-k.jpg`).
 
+### Space World sky
+
+Space World (`world_2`) is an orbital arena with no atmospheric sky or cloud layer. When a player selects any
+non-Classic Clouds quality level (`low`, `medium`, `high`, or `ultra`), `createClouds` delegates to
+`createSpaceSky` (`space-sky.ts`, `space-sky-math.ts`) instead of building `@pmndrs/sky` or the cloud bake and dome.
+Classic (`clouds.kind === 'classic'`) keeps the original `sky_cosmo.dml` painted sky box unchanged, and every other
+map keeps the atmospheric sky and cloud ladder.
+
+The celestial backdrop (stars, Earth, Moon, and Saturn) is gated by `shouldRenderSpaceSky`: it renders only on
+Space World (`world_2`), with non-Classic Clouds active, **and while the native skybox is not rendering**
+(`!activeLook.classicSkyBox && !classicSky.layers.box`). Toggling the native skybox on (through `activeLook.classicSkyBox`
+or `sky.layers.box`) immediately suppresses the entire celestial dome, and toggling it off restores it.
+
+The Space World sky is a single deterministic procedural TSL sky dome (`depthTest: false`, `depthWrite: false`,
+`renderOrder: -1000`, zero per-frame allocation) shared identically by every player and session:
+
+- **Fixed small star dots:** three cube-face star layers with deterministic cell hashing, clamped intra-cell centres
+  (no seam clipping), subtle blackbody tints, and pixel-angle anti-aliasing.
+- **Earth with illuminated atmosphere:** fixed orbital globe with procedural continents, oceans (specular glint), polar
+  ice caps, swirling clouds, and faint night-side city lights, surrounded by a concentric atmospheric shell modelled
+  after Maxime Heckel's [On Rendering the Sky, Sunsets, and Planets](https://blog.maximeheckel.com/posts/on-rendering-the-sky-sunsets-and-planets/) (Rayleigh, Mie, and Ozone scattering integrated
+  between entry and exit and stopping at the solid globe surface, concentrating a thin blue limb on the sunlit side
+  with sunset warming at the terminator).
+- **Moon:** fixed smaller bare rocky globe (highlands, maria, craters) with a crisp bare lunar limb and no atmosphere.
+- **Saturn:** fixed small distant ringed gas giant with golden latitude bands, a tilted ring plane (C/B/Cassini
+  Division/A bands), globe-on-ring and ring-on-globe shadows, and exact front/back ray-plane vs ray-sphere occlusion
+  so the back half of the ring is occluded behind Saturn's globe.
+- **Shared scene sun and sky cube:** Earth, Moon, and Saturn shade from the scene's live `DirectionalLight` sun
+  direction; no cloud shadows are cast on the arena (`getSunTerm` is identity, `shadowAt` returns `1`), and the sky
+  cube and `skySH` coefficients are rendered from the Space World dome whenever the sun changes.
+- **Quality ladder (`spaceSkyQualityOf`):** scales shader fidelity monotonically with the Clouds quality setting while
+  keeping identical fixed body positions and shared sun lighting:
+  - **Low (`layer`):** 2 star layers, 4 atmosphere steps, 2-octave procedural terrain/clouds, main Saturn ring and Cassini gap.
+  - **Medium (`layer-march`):** 3 star layers, 6 atmosphere steps, 3-octave detail, Earth ocean specular glint, lunar crater relief, Saturn globe shadow on rings.
+  - **High (`slab-map`):** 3 star layers, 8 atmosphere steps, 4-octave detail, Earth night-side city lights, fine Saturn ringlets and ring shadow on Saturn's globe.
+  - **Ultra (`slab-march`):** 3 star layers, 12 atmosphere steps, 4-octave detail, Earth cloud-on-surface shadows, night city lights, full lunar and Saturn ring shading.
+
 ## Covers
 
 - `apps/game/src/render-kit/stack/features/clouds/clouds-math.ts` the cloud map, lighting, wind, horizon and shell rules
@@ -1927,6 +1964,8 @@ Frames and numbers: `work/look-pass/k/` (`sheet-k.jpg`).
 - `apps/game/src/render-kit/stack/features/clouds/clouds-volume.ts` the High and Ultra slab: noise volume, march, sky maps, per-pixel march, slab shadow
 - `apps/game/src/render-kit/stack/features/clouds/sky-sh.ts` the sky's SH over the cube
 - `apps/game/src/render-kit/stack/features/clouds/clouds.ts` the feature: sky, bake, dome, shadow, cube, per-frame state
+- `apps/game/src/render-kit/stack/features/clouds/space-sky-math.ts` Space World (`world_2`) deterministic celestial layout, occlusion, and Heckel atmosphere math
+- `apps/game/src/render-kit/stack/features/clouds/space-sky.ts` Space World (`world_2`) non-Classic orbital sky dome, sky cube, and SH projection
 - `apps/game/src/render-kit/stack/features/clouds/modern-sky.ts` the `@pmndrs/sky` sky under the clouds
 - `apps/game/src/render-kit/stack/sky.ts` the Classic box's colour through the Modern output while a map look shows it (T-517 Part G)
 - `apps/game/src/render-kit/stack/features/clouds/sky-time-math.ts` the anchored sun colour and ambient

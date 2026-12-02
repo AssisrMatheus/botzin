@@ -73,6 +73,8 @@ import {
   anchoredSunColour,
   tintHue
 } from './sky-time-math.ts';
+import { isSpaceSkyMap } from './space-sky-math.ts';
+import { createSpaceSky } from './space-sky.ts';
 
 /** The clouds' `lighting` contribution id. */
 export const CLOUD_SHADOW_ID = 'cloud-shadows';
@@ -155,6 +157,12 @@ export type CloudsContext = {
 /** Builds the sky, the bake, the level's dome, the shadow contribution and the sky cube. */
 // spec: docs/modern-rendering/clouds.md#wiring-into-the-match
 export const createClouds = (context: CloudsContext, params: CloudsParams) => {
+  // Space World (`world_2`) replaces the atmospheric sky and clouds with the fixed orbital space sky.
+  // spec: docs/modern-rendering/clouds.md#space-world-sky
+  if (isSpaceSkyMap(context.host.map)) {
+    return createSpaceSky(context, params);
+  }
+
   const { camera, host, renderer, scene, sun } = context;
   // The match and feature cameras are perspective; another camera keeps the dome's own radius and a 55 degree FOV.
   const perspective = camera as Partial<PerspectiveCamera>;
