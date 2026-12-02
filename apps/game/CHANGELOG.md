@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.12.2-22.48.13
+
+### Patch Changes
+
+- b3bec0f: Hide gameplay indicators while loading and explain startup failures with a button to return home.
+- Publish main commit `b3bec0fcbbc8c902f4f058cfdebe835765ac3d5c`.
+
 ## 2026.12.2-22.44.36
 
 ### Minor Changes
