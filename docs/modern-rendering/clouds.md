@@ -1882,6 +1882,11 @@ mounted its colour goes through the same inverse grade and curve as the liquid s
 atmosphere's blue read as another place on those maps (sky hue 71 to 150 degrees from the clean Classic frame,
 `work/look-pass/validate/`); with the box, world_1's sky band is within 1.4 degrees (`work/look-pass/g/final-hues.txt`).
 
+The Classic bans hide while the atmosphere is on screen (`HORIZON_SKY.drawn`, `modern-sky.ts` and `sky.ts`): the
+atmosphere draws their profile itself. Under the same Modern output the bans take the inverse grade the box takes, so
+the box and the bans agree at their edge. The rule and the seam it fixes are in
+[`fog.md`](fog.md#the-bans-under-the-modern-sky).
+
 ### The clouds take the look's sun (T-517 Part I)
 
 The clouds were lit by the mission's raw `Sun.color` while the ground took the Modern look's (`scene-lighting.ts`

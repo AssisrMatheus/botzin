@@ -72,6 +72,13 @@ export const HORIZON_LAYER = {
   unfogged: uniform(1)
 };
 
+/**
+ * Whether the Modern sky is on screen and draws the layer itself (`modern-sky.ts` writes it with the mesh's visibility).
+ * While it is, the Classic bans are hidden: an opaque ban over the Modern sky replaced the sky's own colour with the hidden
+ * painted box's texels and the fog colour, a hard polygonal band at the bans' edge (the seam on Modern sky with Classic fog).
+ */
+export const HORIZON_SKY = { drawn: false };
+
 /** Last values written into {@link HORIZON_LAYER.bans} (NaN: none yet), so a frame writes only on a change. */
 const written = new Float64Array([
   Number.NaN,

@@ -50,6 +50,7 @@ import { LIQUID_COMPENSATION } from './features/output-transform.ts';
 import {
   clearHorizonBans,
   HORIZON_LAYER,
+  HORIZON_SKY,
   setHorizonBans
 } from './horizon-layer.ts';
 import { activeLook } from './modern-look.ts';
@@ -476,26 +477,52 @@ export const createSky = ({
   const banAlpha = attribute('alpha', 'float');
   // T-231: a ban fragment of alpha 0 leaves the destination as it is (`dst * 1 + fog * 0`), so it is discarded and the cloud
   // cast runs only where a ban shows (the top fan and the upper strip are alpha 0 on a clear camera).
-  banMaterial.colorNode = Fn(() => {
-    If(banAlpha.lessThanEqual(0), () => {
-      Discard();
-    });
+  /**
+   * The bans' colour node. `throughModern` hands the blended colour through the Modern output's inverse, as the box does
+   * (`boxColour`), so under a mounted grade the bans show the Classic colour they show under the Classic output; the
+   * Classic node is the one the material keeps while no Modern output is mounted (Classic's program unchanged).
+   */
+  const banColour = (throughModern: boolean) =>
+    Fn(() => {
+      If(banAlpha.lessThanEqual(0), () => {
+        Discard();
+      });
 
-    const banTexel = banSkyTexel(rayFace, banAlpha.greaterThan(0));
-    const backdrop = mix(color, banTexel.rgb, banTexel.a);
-    const encodedColor = sRGBTransferEOTF(
-      mix(
-        sRGBTransferOETF(backdrop) as Node<'vec3'>,
-        sRGBTransferOETF(color) as Node<'vec3'>,
-        banAlpha
-      )
-    ) as Node<'vec3'>;
+      const banTexel = banSkyTexel(rayFace, banAlpha.greaterThan(0));
+      const backdrop = mix(color, banTexel.rgb, banTexel.a);
+      const encodedColor = sRGBTransferEOTF(
+        mix(
+          sRGBTransferOETF(backdrop) as Node<'vec3'>,
+          sRGBTransferOETF(color) as Node<'vec3'>,
+          banAlpha
+        )
+      ) as Node<'vec3'>;
+      const blended = mix(color, encodedColor, encodedBlend);
 
-    return vec4(
-      mix(color, encodedColor, encodedBlend),
-      mix(banAlpha, float(1), encodedBlend)
-    );
-  })();
+      return vec4(
+        throughModern
+          ? classicSurfaceThroughOutput(blended, float(1))
+          : blended,
+        mix(banAlpha, float(1), encodedBlend)
+      );
+    })();
+  const classicBanColour = banColour(false);
+  // The Modern-output variant, built on first use (the Modern output is mounted by any setting above `classic`).
+  let modernBanColour: typeof classicBanColour | undefined;
+
+  banMaterial.colorNode = classicBanColour;
+  /** Puts the bans' Modern-output colour on while the Modern output is mounted, the Classic colour otherwise. */
+  const syncBanColour = () => {
+    const modern = LIQUID_COMPENSATION.value === 1;
+    const next = modern
+      ? (modernBanColour ??= banColour(true))
+      : classicBanColour;
+
+    if (banMaterial.colorNode !== next) {
+      banMaterial.colorNode = next;
+      banMaterial.needsUpdate = true;
+    }
+  };
   banMaterial.blending = CustomBlending;
   banMaterial.blendSrc = SrcAlphaFactor;
   banMaterial.blendDst = OneMinusSrcAlphaFactor;
@@ -604,10 +631,14 @@ export const createSky = ({
     }
 
     syncBoxColour();
+    syncBanColour();
     encodedBlend.value = skyBansParams.encodedBlend ? 1 : 0;
     cloudEncoded.value = skyCloudParams.encodedBlend ? 1 : 0;
     box.visible = state.drawBox && layers.box;
-    bans.visible = state.drawBans && layers.bans && !noRenderBans;
+    // The Modern sky draws the bans' profile itself while it is on screen (`horizon-layer.ts` `HORIZON_SKY`).
+    // spec: docs/modern-rendering/fog.md#the-bans-under-the-modern-sky
+    bans.visible =
+      state.drawBans && layers.bans && !noRenderBans && !HORIZON_SKY.drawn;
     drawClouds = state.drawBans;
 
     // `Sky::render` draws layers `0 .. min(smNumCloudsOn, mNumCloudLayers)` while `smCloudsOn` holds.

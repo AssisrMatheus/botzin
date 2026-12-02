@@ -335,6 +335,21 @@ and its ground half was the band there. With no Modern fog node drawn (`HORIZON_
 `features/fog.ts`), the Modern sky draws the horizon layer in its own colour node, so the frame at and below the lower
 ban is the mission's fog colour as Classic displays it; the Classic bans still draw above it.
 
+### The bans under the Modern sky
+
+The Classic bans (`sky.ts`) are opaque where their alpha is above 0 and discard where it is 0, so a band written over
+the Modern sky replaced the sky's own colour with an opaque colour built from the hidden painted box's texels and the
+fog colour, and the sky above the band kept its own: a hard polygonal edge at the bans' triangle boundary (Modern sky
+with Classic fog, Volumetrics `classic`, the mixed tier that reported it). Two rules follow:
+
+- **Hidden while the Modern sky is on screen.** The Modern sky draws the bans' profile itself (the layer in its colour
+  node, `unfogged`), so the Classic bans hide while `HORIZON_SKY.drawn` is set (`modern-sky.ts` writes it with the
+  mesh's visibility), as they hide under the Modern fog (`classic-only`). The Classic box and cloud layers already hide
+  under the Modern sky (`sky.setOnScreen`, `classic.box`).
+- **Through the Modern output's inverse while a grade is mounted.** The bans take the same `classicSurfaceThroughOutput`
+  the box takes (`boxColour(true)`), so under a Modern output with the Classic painted box (`classicSkyBox`) the box and
+  the bans show one Classic colour at their shared edge. Under the Classic output the Classic node stays.
+
 ### Levers (the `fog` group, `sky-look.ts`)
 
 | Lever                               | Default | Drives                                                                        |

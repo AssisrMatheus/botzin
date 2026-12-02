@@ -100,7 +100,7 @@ export const createSkyFrame = (): SkyFrame => ({
 
 /** What the scene tells the sky about its map once (the facts of its mission). */
 export type SkyHost = {
-  /** The Classic sky's switches: the Modern sky hides its box and cloud layers while built (the bans stay). */
+  /** The Classic sky's switches: the Modern sky hides its box and cloud layers while built, and its bans while it is on screen (it draws their profile). */
   readonly classicSky?: { readonly layers: { box: boolean; clouds: boolean } };
   /**
    * The sky-to-fog hook (T-460, time-of-day-weather.md 1.5): the Modern fog's base colour times the sky's horizon tint

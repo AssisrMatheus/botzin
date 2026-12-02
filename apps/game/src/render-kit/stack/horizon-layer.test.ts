@@ -24,6 +24,7 @@ import {
 import { banFog } from './features/clouds/clouds-math.ts';
 import {
   HORIZON_LAYER,
+  HORIZON_SKY,
   horizonBandAt,
   horizonFarShare,
   setHorizonRamp
@@ -253,6 +254,22 @@ describe('the horizon layer source (T-517 Part I)', () => {
 
     expect(bans).toBeDefined();
     expect(modernFogMarkOf(bans?.material as Material)).toBe('classic-only');
+    sky.dispose();
+  });
+
+  test('the Classic bans hide while the Modern sky draws the layer on screen', () => {
+    const sky = skyOf(MAPS[0]);
+    const bans = sky.group.getObjectByName('sky:bans') as Mesh;
+    const camera = { x: 0, y: 2, z: 0 };
+
+    sky.follow(camera);
+    expect(bans.visible).toBe(true);
+    HORIZON_SKY.drawn = true;
+    sky.follow(camera);
+    expect(bans.visible).toBe(false);
+    HORIZON_SKY.drawn = false;
+    sky.follow(camera);
+    expect(bans.visible).toBe(true);
     sky.dispose();
   });
 });

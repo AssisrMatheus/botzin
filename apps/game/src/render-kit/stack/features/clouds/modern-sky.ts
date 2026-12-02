@@ -38,6 +38,7 @@ import {
 import {
   applyHorizonLayer,
   HORIZON_LAYER,
+  HORIZON_SKY,
   horizonWeight
 } from '../../horizon-layer.ts';
 import { activeLook } from '../../modern-look.ts';
@@ -278,6 +279,7 @@ export const createModernSky = ({
   // drew white for the frames the warm-up and the readback take; hidden, the scene's background (the map's fog colour)
   // shows instead.
   mesh.visible = false;
+  HORIZON_SKY.drawn = false;
   // The sky is never fogged at its distance (the maps fog at 500 m); the fog bans draw over it, as over the sky box.
   (mesh.material as unknown as { fog: boolean }).fog = false;
   // T-455 attempt 3: under the Modern fog it is fogged as the Classic sky box is (`sky`: all of the fog at and below the
@@ -386,6 +388,7 @@ export const createModernSky = ({
     zenithGain.value.copy(zenithGainOf(raw, horizon, anchor));
     anchored = true;
     mesh.visible = onScreen;
+    HORIZON_SKY.drawn = onScreen;
   };
   // A lever-moved sun's horizon is measured once its bake has finished; the tint goes to `onHorizonTint`.
   let tintPending = false;
@@ -442,6 +445,7 @@ export const createModernSky = ({
     dispose: () => {
       life.disposed = true;
       mesh.removeFromParent();
+      HORIZON_SKY.drawn = false;
 
       // A lookup-table compile in flight builds its pipeline against the table's texture after this call: freed now,
       // the texture has no GPU format and r187 logs "Async render pipeline creation failed (renderPipeline_
@@ -514,6 +518,7 @@ export const createModernSky = ({
     setOnScreen: (on: boolean) => {
       onScreen = on;
       mesh.visible = anchored && on;
+      HORIZON_SKY.drawn = mesh.visible;
     }
   };
 };
