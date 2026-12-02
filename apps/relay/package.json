@@ -14,5 +14,5 @@
     "typecheck": "rust-gate cargo check --all-targets --locked && RUSTDOCFLAGS='-D warnings' rust-gate cargo doc --no-deps --document-private-items --locked"
   },
   "sideEffects": false,
-  "version": "2026.12.1-20.31.39"
+  "version": "2026.12.2-22.13.15"
 }

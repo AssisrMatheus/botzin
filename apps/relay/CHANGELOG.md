@@ -1,5 +1,15 @@
 # @botzin/relay
 
+## 2026.12.2-22.13.15
+
+### Minor Changes
+
+- dde2df6: Find local lobbies for offline LAN play. Supported secure relays can carry match input over WebTransport datagrams alongside WebSocket players. Loading stays animated during GPU warm-up. Modern rendering caches static shadows, batches compatible scenery materials and blends foot targets through animation transitions. World-space damage, healing and pickup text share a glyph batch.
+
+### Patch Changes
+
+- Publish main commit `dde2df645c22727ce17f7c40f4a413ff7d3e4bc2`.
+
 ## 2026.12.1-20.31.39
 
 ### Patch Changes
