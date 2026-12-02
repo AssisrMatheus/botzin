@@ -1,5 +1,15 @@
 # @botzin/i18n
 
+## 2026.12.2-22.44.36
+
+### Minor Changes
+
+- 2e09837: Send anonymous feedback from the menus or during a match. Your subject and Markdown message stay on this device until you send them successfully.
+
+### Patch Changes
+
+- Publish main commit `a08096515d9907c1055a3090bfaea7e52e17c8f9`.
+
 ## 2026.12.2-22.13.15
 
 ### Minor Changes
