@@ -211,7 +211,6 @@ export type MenuProgress = {
   readonly pendingPoints?: number;
   readonly rank?: null | number;
   readonly total?: number;
-  readonly xpPoints?: number;
 };
 
 /** Values assigned by InfoGui, the avatar GUI and GameLobbyGui when the active player changes. */
@@ -267,10 +266,7 @@ export function menuValue(
     GameLobbyTurnTime: String(settings.turnSeconds),
     NUVal: String(avatar.xpRemaining),
     PlayerCredits: `${String(progress.credits ?? avatar.credits)}/${String(avatar.gold)}`,
-    PlayerNick:
-      progress.xpPoints === undefined
-        ? nick
-        : `${nick} · ${String(progress.xpPoints)} XP`,
+    PlayerNick: nick,
     // ADR 0062: committed points (no floor, shown as `max(0, points)`), awards waiting for re-simulation in brackets.
     PlayerPoints:
       progress.pendingPoints === undefined || progress.pendingPoints === 0

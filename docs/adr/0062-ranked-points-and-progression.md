@@ -14,7 +14,7 @@
   The server's code is lost: the owners have none, OpenMASE's emulator says "the original formula is unknown … this
   one is ours" (upstream `7679f46`, `src/progression/progression.go`), and the live rules and ranking pages were
   empty when fetched on 2026-11-30. The initial table was a port design decision. The archived bilingual FAQ recovered
-  on 2026-12-02 supplies the reward and XP rules in section 3.
+  on 2026-12-02 supplies the reward rules in section 3.
 - What the client does give us, and this ADR keeps: the report fields above; the room gate, a room button active iff
   `allowedLevel >= level` with NOVICE 1, ADVANCED 2, PRO 3 (`script:base/client/ui/mainMenuGui.gui:36,53,70,131-147`);
   the badge art `level_01..09.png` drawn from `client.patent` (`script:base/client/gamelobby.cs:266`); team kills and
@@ -35,7 +35,7 @@ A match awards anything only when all hold: it reached the sim's verdict (`check
 it began with more than one client and no CPU seat; it reached round 2 with every human seat having fired at least
 once (read from the re-simulated state); the directory, accounts and validator were reachable. Guests play but receive
 nothing. A victory before round two or before both seats
-have fired remains a match victory but awards no ranked points, credits or XP. If the replays submitted for one match disagree on who dropped (a peer-to-peer split), the match is void; a
+have fired remains a match victory but awards no ranked points or credits. If the replays submitted for one match disagree on who dropped (a peer-to-peer split), the match is void; a
 replay that ends before a departure lands is silent on it, not a disagreement (amended T-528, 2026-11-30: a leaver's own
 replay never records its own departure).
 
@@ -51,7 +51,6 @@ room's channel), `botsPerClient`, and each seat's committed level, recorded in t
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | bonus      | 200 per enemy bot killed, plus 300 for a winning seat still present at the verdict                                                                                                                      |
 | credits    | one per point earned                                                                                                                                                                                    |
-| earned XP  | one for every 10,000 committed points                                                                                                                                                                   |
 | level      | highest ever reached, never lowered: 1 below 500, 2 from 500, 3 from 2000 committed points                                                                                                              |
 | room gate  | room allowed iff `room >= level` (original); channel 888 keeps its own rules                                                                                                                            |
 | patente    | 1 below 100; 2 from 100; 3 from 250; 4 from 500; 5 from 1000; 6 from 1500; 7 from 2000; 8 from 3500; 9 from 6000                                                                                        |
@@ -60,7 +59,7 @@ room's channel), `botsPerClient`, and each seat's committed level, recorded in t
 
 The recovered Portuguese and English manuals (`originals/website/br_faq.html` and `en_faq.html`, §§6.1, 6.3, 6.5)
 supersede the provisional reward formula. Both give the same three examples: three kills and victory earn 900,
-victory alone earns 300, and one kill in defeat earns 200. The FAQ specifies no room multiplier or repeat-opponent decay.
+victory alone earns 300, and one kill in defeat earns 200. The FAQ specifies no room multiplier or repeat-opponent decay. The port uses freely redistributable attribute points and omits the original earned XP system.
 
 ### 4. Lifecycle
 
@@ -123,5 +122,5 @@ victory alone earns 300, and one kill in defeat earns 200. The FAQ specifies no 
 
 ## Covers
 
-- `packages/progression/` holds the table of section 3: eligibility, per-seat awards, earned XP,
+- `packages/progression/` holds the table of section 3: eligibility, per-seat awards,
   patente, level, room gate, CPU badges and ranking order. Its tests pin the band edges and the worked cases.

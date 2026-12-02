@@ -219,19 +219,6 @@ fn pending_is_idempotent() {
     assert_eq!(view["total"], 0);
 }
 
-/// Only committed points earn experience, one XP per 10,000 points (website FAQ §6.3).
-#[test]
-fn committed_points_earn_experience() {
-    let clock = FakeClock::new(T0);
-    let svc = service(&clock);
-    let (alpha, cookie) = account(&svc, "alpha");
-    let values = awards("xp", T0, &[(&alpha, 20_300, 20_300)]);
-    let _ = ok(&svc, "/internal/progression/award-pending", &values);
-    assert_eq!(progression(&svc, &cookie)["xpPoints"], 0);
-    let _ = ok(&svc, "/internal/progression/commit", &values);
-    assert_eq!(progression(&svc, &cookie)["xpPoints"], 2);
-}
-
 /// Commit replaces the pending values and applies once.
 #[test]
 fn commit_applies_once() {

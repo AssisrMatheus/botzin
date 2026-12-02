@@ -105,12 +105,6 @@ pub struct SeatAward {
     pub credits: i32,
 }
 
-/// Earned experience points, one per 10,000 committed points (original website FAQ §6.3).
-#[must_use]
-pub const fn earned_xp(points: i64) -> i64 {
-    if points > 0 { points / 10_000 } else { 0 }
-}
-
 /// Awards 200 points per enemy kill and 300 for victory, with one credit per point.
 /// Source: `originals/website/br_faq.html` and `en_faq.html`, §6.1.
 // spec: docs/adr/0062-ranked-points-and-progression.md#3-table
@@ -233,15 +227,12 @@ mod tests {
         }
     }
 
-    /// All three examples from FAQ §6.1 and XP threshold boundaries from §6.3.
+    /// All three examples from FAQ §6.1.
     #[test]
     fn website_examples() {
         for (kills, won, expected) in [(3, true, 900), (0, true, 300), (1, false, 200)] {
             let awards = award(&OK, 2, 3, &[seat(0, 0, 2, kills, 0, won)]);
             assert_eq!((awards[0].bonus, awards[0].credits), (expected, expected));
-        }
-        for (points, xp) in [(9_999, 0), (10_000, 1), (20_100, 2)] {
-            assert_eq!(earned_xp(points), xp);
         }
     }
 

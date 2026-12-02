@@ -1270,8 +1270,7 @@ export function MenuContainer(props: {
           credits: props.account?.standing()?.credits,
           pendingPoints: props.account?.standing()?.pendingPoints,
           rank: props.account?.standing()?.rank,
-          total: props.account?.standing()?.total ?? undefined,
-          xpPoints: props.account?.standing()?.xpPoints
+          total: props.account?.standing()?.total ?? undefined
         }
       )
   };

@@ -191,8 +191,6 @@ struct ProgressionAnswer {
     points: i64,
     /// Committed credits.
     credits: i64,
-    /// XP earned from committed points (website FAQ §6.3).
-    xp_points: i64,
     /// Sum of pending points.
     pending_points: i64,
     /// Sum of pending credits.
@@ -609,7 +607,6 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
                 &ProgressionAnswer {
                     points: row.points,
                     credits: row.credits,
-                    xp_points: botzin_progression::earned_xp(row.points),
                     pending_points: pending.bonus,
                     pending_credits: pending.credits,
                     patent: patent(row.points),

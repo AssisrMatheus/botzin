@@ -79,10 +79,10 @@ test('menu-values resolves localized mission names, tooltips, bot names, and lob
     expect(menuValue(control('PlayerPoints'), snap, en, null, 'Host', 47)).toBe(
       '47'
     );
-    const progress = { credits: 20_300, xpPoints: 2 };
+    const progress = { credits: 20_300 };
     expect(
       menuValue(control('PlayerNick'), snap, en, null, 'Host', 20_300, progress)
-    ).toBe('Host · 2 XP');
+    ).toBe('Host');
     expect(
       menuValue(
         control('PlayerCredits'),
