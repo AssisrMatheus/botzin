@@ -11,6 +11,8 @@ import { decodeQuat16 } from './shape.ts';
 /** One sequence plus the arrays its record indexes, from the DTS itself or from a DSQ file. */
 export type SequenceSource = {
   readonly alignedScales: Float32Array;
+  /** Whether this sequence was declared by the shape's `TSShapeConstructor` (`tsShapeConstruct.cc:78-99`). */
+  readonly constructorSequence?: boolean;
   readonly groundRotations: Int16Array;
   readonly groundTranslations: Float32Array;
   readonly name: string;
@@ -287,6 +289,7 @@ export const buildAnimations = (
           blend,
           carrier: channels === 0,
           cyclic: (record.flags & SEQUENCE_FLAGS.cyclic) !== 0,
+          ...(source.constructorSequence ? { declared: true } : {}),
           duration: record.duration,
           ground,
           iflNodes: record.iflMatters,

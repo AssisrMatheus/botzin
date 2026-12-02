@@ -4,6 +4,7 @@ import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
 import { describe, expect, test } from 'bun:test';
 import {
+  AnimationClip,
   BoxGeometry,
   DataTexture,
   Group,
@@ -17,6 +18,7 @@ import { createGpuContentCache } from '../../engine/assets/gpu-cache.ts';
 import {
   acquireShapeSource,
   rigBytes,
+  selectNamedClips,
   shapeBytes,
   type ShapeSource
 } from './shape-source.ts';
@@ -193,5 +195,58 @@ describe('acquireShapeSource', () => {
     );
 
     expect(cache.bytes()).toBe(shapeBytes(source.scene, RIG));
+  });
+});
+
+/** Makes a stub clip carrying converter `extras.dts` metadata. */
+const makeClip = (
+  name: string,
+  duration: number,
+  dts?: { readonly declared?: boolean; readonly origin?: string }
+) => {
+  const clip = new AnimationClip(name, duration, []);
+
+  if (dts !== undefined) {
+    clip.userData = { dts };
+  }
+
+  return clip;
+};
+
+// spec: docs/specs/game/engine/render-kit.md#shape-templates-and-views
+describe('selectNamedClips', () => {
+  test('prefers constructor-declared sequences over an earlier colliding disk DSQ', () => {
+    const filenameMatch = makeClip('root', 0.2, { origin: 'player_root.dsq' });
+    const idle = makeClip('root', 10.03, {
+      declared: true,
+      origin: 'player_idle.dsq'
+    });
+    const view = makeClip('root', 10.03, { origin: 'player_view.dsq' });
+
+    const clips = selectNamedClips([filenameMatch, idle, view]);
+
+    expect(clips.get('root')).toBe(idle);
+  });
+
+  test('falls back to player_<name>.dsq for already-converted GLBs without declared metadata', () => {
+    const headside = makeClip('root', 0.2, { origin: 'player_headside.dsq' });
+    const idle = makeClip('root', 10.03, { origin: 'player_root.dsq' });
+    const view = makeClip('root', 10.03, { origin: 'player_view.dsq' });
+
+    const clips = selectNamedClips([headside, idle, view]);
+
+    expect(clips.get('root')).toBe(idle);
+  });
+
+  test('keeps the first clip on equal priority, matching TSShape::findSequence case-insensitively', () => {
+    const first = makeClip('Root', 10.03, { origin: 'player_root.dsq' });
+    const second = makeClip('root', 10.03, { origin: 'player_view.dsq' });
+    const plainFirst = makeClip('Ambient', 1.2);
+    const plainSecond = makeClip('ambient', 2.4);
+
+    const clips = selectNamedClips([first, second, plainFirst, plainSecond]);
+
+    expect(clips.get('root')).toBe(first);
+    expect(clips.get('ambient')).toBe(plainFirst);
   });
 });

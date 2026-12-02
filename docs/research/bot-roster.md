@@ -33,8 +33,15 @@ the gesture DSQs. Each body GLB records the DSQ filename and the original trigge
 
 The port also offers **Bot07Shape** as a G1 match choice at the owner's request. The shipped
 `PlayerData` inherits `DefaultShape` and selects `player/bot07/player.dts`
-(`script:base/server/player.cs:775-778`). Its constructor provides 27 animation aliases, including eight gestures
-(`script:base/data/shapes/player/bot07/player.cs`). The original shop has no Bot07 registration. Its port row uses item 44, the label G1 BOT-07,
+(`script:base/server/player.cs:775-778`). Its constructor provides 27 animation aliases, including all four weapon
+stances (`shot{rifle,backpack,pistol,launcher}{root,look}`), movement (`run`, `back`, `strafeL`, `strafeR`, `fall`,
+`land`, `jump`, `standjump`), eight gestures (`gr01`–`gr08`) and `impact`
+(`script:base/data/shapes/player/bot07/player.cs:1-30`). The unreferenced disk file
+`originals/game/base/data/shapes/player/bot07/player_headside.dsq` carries internal sequence name `root` (0.20 s,
+4 keyframes, rotating only `Bip01 Head`), so `dts-to-gltf` emits `TSShapeConstructor` sequences first in declaration
+order (marking them `extras.dts.declared: true`) before additional compatible DSQs from disk, and `shape-source.ts`
+prefers constructor-declared clips (or `player_<name>.dsq` on older GLBs) over colliding undeclared DSQs. The original
+shop has no Bot07 registration. Its port row uses item 44, the label G1 BOT-07,
 a payload capacity of 10 and 100 in each attribute, following the G1 starter’s item fields.
 Use `?match&roster=Bot07Shape` for both clients or `?match&roster=Bot07Shape,Bot12Shape` for a mixed match.
 

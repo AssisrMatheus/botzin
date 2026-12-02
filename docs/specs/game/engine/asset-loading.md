@@ -171,7 +171,8 @@ load)` is the same for a builder that loads (callers of one id in flight share o
   `builds()` counts the builders run, for the debug seam. The over-budget diagnostic goes to an injected `warn`, once.
 - **What a shape caches** (T-390, T-401). The cached value of a shape is its **source**
   (`render-kit/shapes/shape-source.ts`): the loaded glTF with its collision details dropped, the loader's own
-  materials, the sequence table and the rig data. Its key is `idOf(file.sha256)` from the pinned assets index and
+  materials, the sequence table (preferring `TSShapeConstructor`-declared clips over colliding undeclared disk DSQs,
+  [render-kit.md](render-kit.md#shape-templates-and-views)) and the rig data. Its key is `idOf(file.sha256)` from the pinned assets index and
   bundle manifests (`engine/assets/file-hashes.ts`; the caller passes the dev bundle it reads, `select`, so the engine
   lookup names no bundle). A dev URL absent from the dev manifest falls back to `idOf(url)`;
   a released URL absent from its manifest fails. Its bytes are the geometry attributes and index, each texture's upload

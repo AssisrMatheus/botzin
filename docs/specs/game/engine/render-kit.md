@@ -64,7 +64,11 @@ target: pipeline })` (`render-kit/stack/graphics-settings.ts`): it starts with e
 - Repeated static geometry uses instancing (ADR 0026) inside the view factory; a scene asks for "the statics of this
   map", not for instanced meshes.
 
-The GPU cache shares a source by its file's content hash (T-401). The scene template derives the detail header from its
+The GPU cache shares a source by its file's content hash (T-401). When building a source's sequence lookup table
+(`shape-source.ts` `selectNamedClips`), sequences declared by the shape's `TSShapeConstructor`
+(`extras.dts.declared: true`, emitted first in constructor order by `dts-to-gltf`) outrank undeclared disk DSQs
+that share a name, with `player_<name>.dsq` acting as the tie-breaker for older GLBs before first-wins
+(`TSShape::findSequence`). The scene template derives the detail header from its
 own URL and selects its own visual detail nodes after cloning, so aliases cannot change one another's detail choice.
 Terrain, statics and shape views read the scene's
 [Geometry detail scale](../../../modern-rendering/quality-tiers.md#geometry-detail) when selecting levels. Statics

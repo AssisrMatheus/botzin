@@ -162,6 +162,69 @@ export type ShapeSource = {
 };
 
 /**
+ * Priority of a glTF clip when multiple sequences share one lowercase name.
+ * `TSShapeConstructor`-declared sequences (`extras.dts.declared: true`) outrank undeclared disk DSQs
+ * (`tsShapeConstruct.cc:78-99`), and for already-converted player GLBs that predate `extras.dts.declared`, a DSQ
+ * named `player_<sequence>.dsq` outranks unrelated files such as `bot07/player_headside.dsq` (whose raw DSQ name is
+ * `root`). Ties keep the first clip (`TSShape::findSequence`).
+ */
+const clipNamePriority = (clip: AnimationClip, lowerName: string) => {
+  const userData: unknown = Reflect.get(clip, 'userData');
+
+  if (
+    typeof userData !== 'object' ||
+    userData === null ||
+    !('dts' in userData)
+  ) {
+    return 0;
+  }
+
+  const { dts } = userData as { dts?: unknown };
+
+  if (typeof dts !== 'object' || dts === null) {
+    return 0;
+  }
+
+  if (Object.hasOwn(dts, 'declared') && Reflect.get(dts, 'declared') === true) {
+    return 2;
+  }
+
+  if (
+    Object.hasOwn(dts, 'origin') &&
+    typeof Reflect.get(dts, 'origin') === 'string' &&
+    (Reflect.get(dts, 'origin') as string).toLowerCase() ===
+      `player_${lowerName}.dsq`
+  ) {
+    return 1;
+  }
+
+  return 0;
+};
+
+/**
+ * Indexes glTF animations by lowercase name, preferring constructor-declared sequences over undeclared disk DSQs
+ * when names collide and keeping the first clip on a tie (`TSShape::findSequence`).
+ */
+// spec: docs/specs/game/engine/render-kit.md#shape-templates-and-views
+export const selectNamedClips = (animations: readonly AnimationClip[]) => {
+  const clips = new Map<string, AnimationClip>();
+  const priorities = new Map<string, number>();
+
+  for (const clip of animations) {
+    const name = clip.name.toLowerCase();
+    const priority = clipNamePriority(clip, name);
+    const current = priorities.get(name);
+
+    if (current === undefined || priority > current) {
+      clips.set(name, clip);
+      priorities.set(name, priority);
+    }
+  }
+
+  return clips;
+};
+
+/**
  * Loads the URL-independent source with every visual detail level. Each template chooses its levels after cloning.
  */
 export const loadShapeSource = async (
@@ -195,16 +258,7 @@ export const loadShapeSource = async (
     node.removeFromParent();
   }
 
-  // Sequence names are looked up without case, first one wins (`TSShape::findSequence`; `player.glb` holds two `root`).
-  const clips = new Map<string, AnimationClip>();
-
-  for (const clip of gltf.animations) {
-    const name = clip.name.toLowerCase();
-
-    if (!clips.has(name)) {
-      clips.set(name, clip);
-    }
-  }
+  const clips = selectNamedClips(gltf.animations);
 
   const sequenceNames = [...clips.keys()];
   const rig = extractRig(gltf.scene, [...clips.values()]);

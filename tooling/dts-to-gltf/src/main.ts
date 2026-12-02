@@ -160,10 +160,15 @@ if (command !== 'convert') {
 
 const single = statSync(inputPath).isFile();
 const inputRoot = single ? dirname(inputPath) : inputPath;
-const mirrorRoot =
-  single && isInside(inputPath, join(workRoot, 'assets'))
-    ? join(workRoot, 'assets')
-    : inputRoot;
+const workAssetsRoot = join(workRoot, 'assets');
+const originalsAssetsRoot = join(root, 'originals', 'game', 'base');
+const mirrorRoot = single
+  ? isInside(inputPath, workAssetsRoot)
+    ? workAssetsRoot
+    : isInside(inputPath, originalsAssetsRoot)
+      ? originalsAssetsRoot
+      : inputRoot
+  : inputRoot;
 const scriptsRoot = resolve(root, values.scripts);
 const constructors = existsSync(scriptsRoot)
   ? loadConstructors(scriptsRoot)
@@ -180,7 +185,8 @@ for (const plan of plans) {
     plan.dtsPath,
     plan.dsqPaths,
     format,
-    plan.sequenceNames
+    plan.sequenceNames,
+    plan.constructorOrder
   );
   const shown = shownPath(root, plan.dtsPath);
 

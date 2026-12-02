@@ -75,15 +75,59 @@ export type ShapeConversion = {
 };
 
 /**
+ * Orders DSQ files so sequences declared by `TSShapeConstructor` come first in declaration order
+ * (`sequence0`, `sequence1`, ..., matching stock `TSShapeConstructor::preloadShape`, `tsShapeConstruct.cc:78-99`),
+ * followed by any remaining compatible DSQs in alphabetical order. That prevents an unreferenced disk DSQ whose
+ * internal sequence name collides with a constructor alias (such as `bot07/player_headside.dsq`, raw name `root`)
+ * from shadowing the declared sequence (`sequence0 = "./player_root.dsq root"`).
+ */
+const orderDsqPaths = (
+  dsqPaths: readonly string[],
+  constructorOrder: readonly string[]
+) => {
+  const rank = new Map<string, number>();
+
+  for (const name of constructorOrder) {
+    const key = name.toLowerCase();
+
+    if (!rank.has(key)) {
+      rank.set(key, rank.size);
+    }
+  }
+
+  return dsqPaths.toSorted((left, right) => {
+    const leftRank = rank.get(basename(left).toLowerCase());
+    const rightRank = rank.get(basename(right).toLowerCase());
+
+    if (leftRank !== undefined && rightRank !== undefined) {
+      return leftRank - rightRank;
+    }
+
+    if (leftRank !== undefined) {
+      return -1;
+    }
+
+    if (rightRank !== undefined) {
+      return 1;
+    }
+
+    return left.localeCompare(right);
+  });
+};
+
+/**
  * Converts one DTS and the DSQ files beside it that fit, returning the `.glb` bytes. `sequenceNames` maps a
  * lowercase DSQ file name to the name the shape's `TSShapeConstructor` gives it: stock `TSShapeConstructor::
  * preloadShape` imports the file and renames the last sequence it added (`tsShapeConstruct.cc:78-99`, TGE 1.4).
+ * `constructorOrder` lists the lowercase DSQ filenames declared by the constructor in declaration order; when
+ * omitted, it defaults to `sequenceNames` insertion order.
  */
 export const convertShape = async (
   dtsPath: string,
   dsqPaths: readonly string[],
   format: TextureFormat,
-  sequenceNames: ReadonlyMap<string, string> = new Map()
+  sequenceNames: ReadonlyMap<string, string> = new Map(),
+  constructorOrder: readonly string[] = [...sequenceNames.keys()]
 ) => {
   const shape = parseShape(new Uint8Array(readFileSync(dtsPath)));
 
@@ -91,11 +135,20 @@ export const convertShape = async (
     return shape;
   }
 
+  const declared = new Set(constructorOrder.map((name) => name.toLowerCase()));
+
+  for (const key of sequenceNames.keys()) {
+    declared.add(key.toLowerCase());
+  }
+
   const external: ExternalSequences[] = [];
   const skipped: SequenceMismatchError[] = [];
   const renamed: { from: string; origin: string; to: string }[] = [];
 
-  for (const dsqPath of dsqPaths.toSorted()) {
+  for (const dsqPath of orderDsqPaths(dsqPaths, [
+    ...constructorOrder,
+    ...sequenceNames.keys()
+  ])) {
     const file = basename(dsqPath);
     const dsq = parseDsq(new Uint8Array(readFileSync(dsqPath)));
 
@@ -110,7 +163,9 @@ export const convertShape = async (
       continue;
     }
 
-    const given = sequenceNames.get(file.toLowerCase());
+    const key = file.toLowerCase();
+    const given = sequenceNames.get(key);
+    const isDeclared = declared.has(key);
     const last = dsq.sequences.at(-1);
 
     if (given !== undefined && last !== undefined) {
@@ -121,6 +176,9 @@ export const convertShape = async (
       origin: file,
       sequences: dsq.sequences.map(({ name, record }) => ({
         alignedScales: dsq.alignedScales,
+        ...(record === last?.record && isDeclared
+          ? { constructorSequence: true }
+          : {}),
         groundRotations: dsq.groundRotations,
         groundTranslations: dsq.groundTranslations,
         name: record === last?.record && given !== undefined ? given : name,
@@ -187,6 +245,8 @@ export const convertShape = async (
 
 /** One planned conversion: a DTS and the DSQ files in its directory. */
 export type ConversionPlan = {
+  /** Lowercase DSQ file names listed by the shape's `TSShapeConstructor` in declaration order; empty without one. */
+  readonly constructorOrder: readonly string[];
   readonly dsqPaths: readonly string[];
   readonly dtsPath: string;
   readonly outPath: string;
@@ -196,7 +256,7 @@ export type ConversionPlan = {
 
 /**
  * Plans a conversion for every `.dts` under `inputRoot`; its DSQ candidates are the `.dsq` files beside it. A shape
- * that a `TSShapeConstructor` in `constructors` names as `baseShape` takes its sequence names from it.
+ * that a `TSShapeConstructor` in `constructors` names as `baseShape` takes its sequence names and order from it.
  */
 export const planConversions = (
   inputRoot: string,
@@ -221,15 +281,20 @@ export const planConversions = (
       const shown = relative(inputRoot, dtsPath).split(sep).join('/');
       const constructor = constructors.get(shown.toLowerCase());
       const directory = posix.dirname(shown).toLowerCase();
+      const localSequences = (constructor?.sequences ?? []).filter(
+        (sequence) => posix.dirname(sequence.resolved) === directory
+      );
 
       return {
+        constructorOrder: localSequences.map((sequence) =>
+          posix.basename(sequence.resolved)
+        ),
         dsqPaths: byDirectory.get(dirname(dtsPath)) ?? [],
         dtsPath,
         outPath: join(outputRoot, shown.replace(/\.dts$/i, '.glb')),
         sequenceNames: new Map(
-          (constructor?.sequences ?? []).flatMap((sequence) =>
-            sequence.name !== undefined &&
-            posix.dirname(sequence.resolved) === directory
+          localSequences.flatMap((sequence) =>
+            sequence.name !== undefined
               ? [[posix.basename(sequence.resolved), sequence.name] as const]
               : []
           )
