@@ -22,7 +22,7 @@ export const chatWindowParts = {
    * bottom and the oldest leave at the top (`chatHud.cs:131` `scrollToBottom`). A reversed column holding one block of
    * rows. Its auto bottom margin takes spare height while short and collapses once the rows overflow.
    */
-  list: 'absolute flex flex-col-reverse overflow-hidden'
+  list: 'pointer-events-auto absolute flex flex-col-reverse overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:none]'
 } as const;
 
 /**

@@ -124,8 +124,7 @@ pushed (`F2`, T-161).
 
 The chat log (`MainChatHud`, `chatHud.gui:58-136`) at 19,445 435x80: a scrim (`chatHud.gui:75-83`, 1,1 433x78) and the
 message vector, Arial 16, `lineSpacing 0`: the first row at the top, and once the rows are taller than the window,
-scrolled to its bottom (`chatHud.cs:131`, `ChatScrollHud.scrollToBottom`). Both logs do this with CSS alone: a reversed
-column holding one block of lines. The match HUD uses a non-shrinking block with an auto bottom margin to keep short logs at the top and overflowing logs at the newest line. Each line in its colour code's
+scrolled to its bottom (`chatHud.cs:131`, `ChatScrollHud.scrollToBottom`). The log uses a reversed column holding one block of lines. The match HUD uses a non-shrinking block with an auto bottom margin to keep short logs at the top and overflowing logs at the newest line. Players can scroll back through history. New lines return the viewport to the bottom unless the pointer is over the log and the reader has scrolled up. Leaving the log resumes following the newest line. Each line in its colour code's
 tone (`ChatHudMessageProfile`, `customProfiles.cs:41-52`: entry 0 `fontColor`, 1 to 6 `fontColors[1..6]`; the tokens
 `--game-color-fg-message-*`). Lines wrap at the width (`HYPOTHESIS`: CSS word wrapping for the engine's message vector).
 

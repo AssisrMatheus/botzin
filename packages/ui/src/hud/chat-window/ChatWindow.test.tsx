@@ -37,12 +37,22 @@ describe('ChatWindow', () => {
   test('a new message joins the bottom', () => {
     const [lines, setLines] = createSignal<readonly ChatWindowLine[]>([]);
     renderGame(() => <ChatWindow lines={lines()} />);
+    const log = screen.getByRole('log', { name: 'Chat' });
+    log.scrollTop = -64;
     setLines([{ colour: 4, text: 'Player: hi' }]);
     flush();
+    expect(log.scrollTop).toBe(0);
+    log.dispatchEvent(new Event('pointerenter'));
+    log.scrollTop = -64;
+    setLines([{ colour: 1, text: 'Kill' }]);
+    flush();
+    expect(log.scrollTop).toBe(-64);
+    log.dispatchEvent(new Event('pointerleave'));
+    expect(log.scrollTop).toBe(0);
     expect(
       screen.getByRole('log', { name: 'Chat' }).firstElementChild
         ?.lastElementChild
-    ).toHaveTextContent('Player: hi');
+    ).toHaveTextContent('Kill');
   });
 
   test('renders on the server without a DOM and mounts to the same markup', async () => {

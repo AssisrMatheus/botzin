@@ -1,5 +1,5 @@
 // spec: docs/specs/ui/hud.md#chatwindow
-import { For, omit, useContext } from 'solid-js';
+import { createEffect, For, omit, useContext } from 'solid-js';
 
 import type { ElementProps } from '../../lib/props.ts';
 import type { PresetThemeProps } from '../../lib/variants.ts';
@@ -42,6 +42,15 @@ const toneOf = (colour: number): string =>
  * @returns the log element
  */
 export function ChatWindow(props: ChatWindowProps) {
+  let log: HTMLDivElement | undefined;
+  let hovered = false;
+  createEffect(
+    () => props.lines.at(-1),
+    () => {
+      // In a reversed column the newest row is at scrollTop zero.
+      if (log && !(hovered && log.scrollTop < 0)) log.scrollTop = 0;
+    }
+  );
   const messages = useContext(MessagesContext);
   const rest = omit(props, 'class', 'lines', 'preset', 'theme');
   return (
@@ -65,6 +74,16 @@ export function ChatWindow(props: ChatWindowProps) {
         aria-label={resolveText(messages, 'port_aria_chat_log', {})}
         aria-live="polite"
         class={chatWindowParts.list}
+        onPointerEnter={() => {
+          hovered = true;
+        }}
+        onPointerLeave={() => {
+          hovered = false;
+          if (log) log.scrollTop = 0;
+        }}
+        ref={(element) => {
+          log = element;
+        }}
         role="log"
         style={GEOMETRY.value('lines')}
       >
