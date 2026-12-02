@@ -1,5 +1,13 @@
 # @botzin/game
 
+## 2026.12.2-21.20.21
+
+### Patch Changes
+
+- 69dbf79: Fixed a hard polygonal band across the sky where the Modern sky met the Classic fog bans, and a colour mismatch between the bans and the painted sky box under the Modern output.
+- Publish main commit `869d948ed786ebd6fa2e8de0e0662648a42178cb`.
+- 869d948: Swamp ground fog: lower and thinner, a smaller bot wake, and projectiles, impacts, jump landings and care packages now push the fog away.
+
 ## 2026.12.2-20.57.51
 
 ### Patch Changes
