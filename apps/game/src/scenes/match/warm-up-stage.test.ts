@@ -343,6 +343,15 @@ describe('running the stage', () => {
     expect(log).toContain('effects.end');
   });
 
+  test('slow asset loading still submits the first real-target frame before teardown', async () => {
+    const { deps, log, signal } = make({ spentAfter: 0 });
+
+    await runStage(deps, ROSTER, signal);
+
+    expect(log.filter((entry) => entry === 'frame')).toHaveLength(1);
+    expect(log.at(-1)).toBe('camera.restore');
+  });
+
   test('the spent budget stops the frames and still tears down', async () => {
     const { deps, log, signal } = make({ spentAfter: 2 });
 

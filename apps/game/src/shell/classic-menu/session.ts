@@ -1,4 +1,5 @@
 // spec: docs/specs/ui/classic-menu.md#match-return
+import { lanAddress } from '@botzin/transport/lan';
 import { createSignal, onCleanup } from 'solid-js';
 
 import {
@@ -33,7 +34,11 @@ export function menuSession(
   onLost: () => void,
   onRoom: (room: null | RoomSnapshot) => void
 ) {
-  const requestedSim = new URL(href).searchParams.get('sim');
+  const page = new URL(href);
+  const localNetwork = page.protocol === 'https:' && lanAddress(page.hostname);
+  /** OS internet reachability may be false on an isolated LAN while the host is reachable. */
+  const reachable = () => localNetwork || navigator.onLine;
+  const requestedSim = page.searchParams.get('sim');
   const configuredSim = import.meta.env.PUBLIC_BOTZIN_SIM_VERSION;
   const client = createClassicNetwork({
     href,
@@ -52,7 +57,7 @@ export function menuSession(
   const [selected, setSelected] = createSignal<null | string>(null);
   const lifetime = new AbortController();
   const [disconnected, setDisconnected] = createSignal(
-    !navigator.onLine && client.hasSeat()
+    !reachable() && client.hasSeat()
   );
   let restoring: ((value: RoomSnapshot) => void) | undefined;
   let epoch = 0;
@@ -82,7 +87,7 @@ export function menuSession(
   // spec: docs/specs/networking/classic-directory.md#global-lobby-chat
   /** Loads retained global lobby chat without blocking login, navigation, offline play or room discovery. */
   const refreshGlobalChat = async () => {
-    if (globalBusy || lifetime.signal.aborted || !navigator.onLine) return;
+    if (globalBusy || lifetime.signal.aborted || !reachable()) return;
     globalBusy = true;
     const current = globalRevision;
     try {
@@ -120,7 +125,7 @@ export function menuSession(
         setDisconnected(false);
         onLost();
       } else if (channel !== null) {
-        if (!navigator.onLine || (background && tabHidden())) return;
+        if (!reachable() || (background && tabHidden())) return;
         const found = await client.list(channel);
         if (expected === epoch) {
           setRooms(found);
@@ -130,7 +135,7 @@ export function menuSession(
       }
     } catch (error) {
       if (expected === epoch) {
-        if (error instanceof TypeError || !navigator.onLine) {
+        if (error instanceof TypeError || !reachable()) {
           setDisconnected(client.hasSeat());
           return;
         }
@@ -150,9 +155,13 @@ export function menuSession(
     }
   };
   void refreshGlobalChat();
-  window.addEventListener('offline', () => setDisconnected(client.hasSeat()), {
-    signal: lifetime.signal
-  });
+  window.addEventListener(
+    'offline',
+    () => setDisconnected(!localNetwork && client.hasSeat()),
+    {
+      signal: lifetime.signal
+    }
+  );
   window.addEventListener(
     'online',
     () => {

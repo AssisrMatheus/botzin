@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "@botzin/classic-directory": "workspace:*",
     "@botzin/codec": "workspace:*",
     "@botzin/transport": "workspace:*"
   },
@@ -14,6 +15,7 @@
   "name": "@botzin/lobby",
   "private": true,
   "scripts": {
+    "lan": "bun src/lan/main.ts",
     "lint": "bun lint --no-script --max-warnings 0",
     "lint:fix": "bun lint --no-script --fix --max-warnings 0",
     "start": "bun src/server.ts",

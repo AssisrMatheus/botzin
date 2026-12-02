@@ -9,7 +9,13 @@
 // spec: docs/modern-rendering/global-illumination.md#0-the-static-bvh
 import { MeshBVH } from 'three-mesh-bvh';
 import { BVHComputeData } from 'three-mesh-bvh/webgpu';
-import { type BufferGeometry, DoubleSide, Mesh, Ray } from 'three/webgpu';
+import {
+  type BufferGeometry,
+  DoubleSide,
+  Mesh,
+  Ray,
+  Sphere
+} from 'three/webgpu';
 
 import type { BakeContents } from './bake-geometry.ts';
 
@@ -35,6 +41,8 @@ export type StaticBvh = {
    * storage node a `wgslTagFn` template indexes by a hit's `indices` (T-464's probe rays).
    */
   readonly attributes: unknown;
+  /** World-space sphere enclosing all static casters. */
+  readonly bounds: Sphere;
   /** What went in, the build time and the packed sizes. */
   readonly describe: () => {
     readonly buildMs: number;
@@ -138,6 +146,8 @@ export const buildStaticBvh = async (
     return error instanceof Error ? error : new Error(String(error));
   }
 
+  const bounds = (geometry.boundingSphere ??= new Sphere());
+  geometry.computeBoundingSphere();
   const packed = performance.now();
   const ray = new Ray();
   let disposed = false;
@@ -158,6 +168,7 @@ export const buildStaticBvh = async (
       );
     },
     attributes: (data.storage as unknown as { attributes: unknown }).attributes,
+    bounds,
     /** What went in and how long it took. */
     describe: () => ({
       buildMs: built - started,

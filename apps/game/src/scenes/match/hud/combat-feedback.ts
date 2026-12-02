@@ -6,14 +6,19 @@ import {
   clamp,
   dot,
   float,
+  Fn,
+  If,
+  ivec2,
   length,
+  Loop,
   select,
   texture,
+  textureLoad,
   trunc,
   uniform,
   uniformArray,
-  uv,
   varying,
+  vec2,
   vec3,
   vec4
 } from 'three/tsl';
@@ -21,8 +26,10 @@ import {
   BufferAttribute,
   BufferGeometry,
   CustomBlending,
+  DataArrayTexture,
   DoubleSide,
   DynamicDrawUsage,
+  FloatType,
   Matrix4,
   Mesh,
   MeshBasicNodeMaterial,
@@ -38,8 +45,8 @@ import type { HudWire } from '../hud.ts';
 import type { CombatFeedbackAtlas } from './combat-feedback-font.ts';
 
 import { cameraViewInverse } from '../../../renderer/camera-view.ts';
-import { glyphLayout, glyphOf } from '../../../shell/hud/gui-font-metrics.ts';
 import { combatFeedbackLabel } from './combat-feedback-rules.ts';
+import { GLYPH_COLUMNS, packGlyphBuckets } from './glyph-buckets.ts';
 import {
   CONE_SLACK,
   plateBoxOf,
@@ -49,8 +56,8 @@ import {
 
 /** Each live message owns a slot of glyph quads. The ring overwrites its oldest slot at capacity. */
 const CAPACITY = 128;
-/** Space for 16 ASCII characters, with a shadow copy for each. */
-const VERTICES_PER_SLOT = 16 * 2 * 6;
+/** One rectangle for the text and one for its optional shadow. */
+const VERTICES_PER_SLOT = 2 * 6;
 const CORNERS = [0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1] as const;
 
 /** A single GPU batch of fixed, server-supplied world anchors in the match's post-resolve overlay. */
@@ -72,6 +79,10 @@ export const createCombatFeedback = (
   const screen = uniform(new Vector2(1, 1));
   const box = uniform(new Vector4(0, 0, 1, 1));
 
+  const layout = new Float32Array(CAPACITY * GLYPH_COLUMNS * 12);
+  const table = new DataArrayTexture(layout, GLYPH_COLUMNS, 3, CAPACITY);
+  table.type = FloatType;
+  table.needsUpdate = true;
   const geometry = new BufferGeometry();
   // The shader places screen-space glyphs. Transparent sorting needs the mesh origin, while CPU
   // bounds computed from the two-component glyph offsets would read a nonexistent Z component.
@@ -156,11 +167,53 @@ export const createCombatFeedback = (
     ),
     vec4(2, 2, 2, 1)
   );
-  const sample = texture(atlas.texture, uv());
-  const alpha = sample.a.mul(opacity);
+  const local = varying(
+    offset.sub(vec2(float(1).sub(attribute('ink', 'float'))))
+  );
+  const column = varying(attribute('uv', 'vec2').x)
+    .mul(GLYPH_COLUMNS)
+    .floor()
+    .clamp(0, GLYPH_COLUMNS - 1)
+    .toInt();
+  const layer = varying(attribute('slot', 'float')).toInt();
+  const sample = Fn(() => {
+    const range = textureLoad(table, ivec2(column, 0)).depth(layer);
+    const result = vec4(0).toVar();
+    Loop(
+      { end: range.y.toInt(), start: range.x.toInt(), type: 'int' },
+      ({ i }) => {
+        const rect = textureLoad(table, ivec2(i, 1)).depth(layer);
+        const xy = local.sub(rect.xy);
+        If(
+          xy.x
+            .greaterThanEqual(0)
+            .and(xy.y.greaterThanEqual(0))
+            .and(xy.x.lessThan(rect.z))
+            .and(xy.y.lessThan(rect.w)),
+          () => {
+            const origin = textureLoad(table, ivec2(i, 2)).depth(layer).xy;
+            const pixel = origin.add(xy.floor()).add(0.5);
+            const ink = texture(
+              atlas.texture,
+              vec2(
+                pixel.x.div(atlas.width),
+                float(1).sub(pixel.y.div(atlas.height))
+              )
+            ).level(float(0));
+            const a = ink.a.mul(opacity);
+            result.assign(
+              vec4(ink.rgb.mul(a), a).add(result.mul(float(1).sub(a)))
+            );
+          }
+        );
+      }
+    );
+    return result;
+  })();
+
   material.fragmentNode = vec4(
-    sample.rgb.mul(varying(attribute('ink', 'float'))).mul(alpha),
-    alpha
+    sample.rgb.mul(varying(attribute('ink', 'float'))),
+    sample.a
   );
 
   const mesh = new Mesh(geometry, material);
@@ -182,7 +235,15 @@ export const createCombatFeedback = (
   const push = (event: Extract<GameEvent, { kind: 'combatFeedback' }>) => {
     const label = combatFeedbackLabel(event.feedback, event.amount);
     const face = atlas.faces[label.face];
-    const { width, xs } = glyphLayout(face.metrics, label.text);
+    const bounds = packGlyphBuckets(
+      layout,
+      next,
+      face.metrics,
+      face.row,
+      label.text
+    );
+    table.addLayerUpdate(next);
+    table.needsUpdate = true;
     const start = next * VERTICES_PER_SLOT;
     const anchor = anchors[next];
     const timing = timings[next];
@@ -204,27 +265,14 @@ export const createCombatFeedback = (
     let cursor = start;
 
     for (let shadow = label.shadow ? 1 : 0; shadow >= 0; shadow -= 1) {
-      for (let index = 0; index < label.text.length; index += 1) {
-        const glyph = glyphOf(face.metrics, label.text.charCodeAt(index));
-
-        if (glyph === undefined || glyph.width === 0 || glyph.height === 0)
-          continue;
-
-        const x =
-          (xs[index] ?? 0) + glyph.xOrigin - Math.floor(width / 2) + shadow;
-        const y = face.metrics.baseline - glyph.yOrigin + shadow;
-
-        for (let corner = 0; corner < CORNERS.length; corner += 2) {
-          const cx = (CORNERS[corner] ?? 0) * glyph.width;
-          const cy = (CORNERS[corner + 1] ?? 0) * glyph.height;
-
-          offsets[cursor * 2] = x + cx;
-          offsets[cursor * 2 + 1] = y + cy;
-          uvs[cursor * 2] = (glyph.x + cx) / atlas.width;
-          uvs[cursor * 2 + 1] = 1 - (face.row + glyph.y + cy) / atlas.height;
-          shades[cursor] = 1 - shadow;
-          cursor += 1;
-        }
+      for (let corner = 0; corner < CORNERS.length; corner += 2) {
+        const u = CORNERS[corner] ?? 0;
+        offsets[cursor * 2] = (u === 0 ? bounds.left : bounds.right) + shadow;
+        offsets[cursor * 2 + 1] =
+          (CORNERS[corner + 1] === 0 ? bounds.top : bounds.bottom) + shadow;
+        uvs[cursor * 2] = u;
+        shades[cursor] = 1 - shadow;
+        cursor++;
       }
     }
     offsets.fill(0, cursor * 2, (start + VERTICES_PER_SLOT) * 2);
@@ -332,6 +380,7 @@ export const createCombatFeedback = (
       mesh.removeFromParent();
       geometry.dispose();
       material.dispose();
+      table.dispose();
       atlas.texture.dispose();
     },
     mesh,

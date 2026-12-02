@@ -11,6 +11,7 @@ import {
   mock,
   test
 } from 'bun:test';
+import { onSettled } from 'solid-js';
 
 import type { createObserverEnd } from '../classic-network/match-connection.ts';
 
@@ -63,8 +64,10 @@ void mock.module('./leave-guard.ts', () => ({
 void mock.module('./Game.tsx', () => ({
   /** Gives the page's match owner the bus, as the real Game does. */
   Game: (props: { readonly attachBus: (bus: GameBus) => unknown }) => {
-    bus = createGameBus();
-    props.attachBus(bus);
+    onSettled(() => {
+      bus = createGameBus();
+      props.attachBus(bus);
+    });
     return <canvas />;
   }
 }));

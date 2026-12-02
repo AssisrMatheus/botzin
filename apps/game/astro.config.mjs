@@ -298,15 +298,20 @@ export default defineConfig({
   ],
   vite: {
     // Supply the local directory only to the dev server. A static release requires an explicit endpoint.
-    define:
-      astroCommand() === 'dev'
+    define: {
+      'import.meta.env.PUBLIC_BOTZIN_LAN_BROWSER_URL': JSON.stringify(
+        buildVariables().PUBLIC_BOTZIN_LAN_BROWSER_URL ||
+          'http://127.0.0.1:8790/'
+      ),
+      ...(astroCommand() === 'dev'
         ? {
             'import.meta.env.PUBLIC_BOTZIN_LOBBY_URL': JSON.stringify(
               loadEnv('development', APP, 'PUBLIC_').PUBLIC_BOTZIN_LOBBY_URL ||
                 'ws://127.0.0.1:8788'
             )
           }
-        : {},
+        : {})
+    },
     // spec: docs/specs/ui/components.md#the-apps-global-stylesheet
     // ui-sdk's install step: the app and `@ui-sdk/solid` share one copy of `@ui-sdk/core` in development.
     optimizeDeps: { exclude: ['@ui-sdk/core'] },

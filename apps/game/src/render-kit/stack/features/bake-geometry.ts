@@ -341,6 +341,9 @@ export type BakeContents = {
  */
 // spec: docs/modern-rendering/global-illumination.md#0-the-static-bvh
 export const bakesNode = (node: Object3D) => {
+  // The original primitives carry the individual albedo and emissive values used by probe rays.
+  if (node.userData.staticSlotVariant === 'classic') return true;
+  if (node.userData.staticSlotVariant === 'merged') return false;
   const size = detailSizeOf(node);
 
   if (size === undefined) return node.visible;

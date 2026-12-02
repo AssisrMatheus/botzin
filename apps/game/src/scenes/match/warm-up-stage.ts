@@ -376,7 +376,8 @@ export const runStage = async (
     hud.feedback(setup.events);
     deps.reveal(() => {
       for (let index = 0; index < STAGE_FRAMES; index += 1) {
-        if (deps.spent() || signal.aborted) return;
+        // Even a slow shape download must prime the actual scene-pass attachments once before activation.
+        if (signal.aborted || (index > 0 && deps.spent())) return;
         deps.frame(setup.snapshot);
         effects?.advance(STAGE_STEP_MS);
         deps.driver.place(setup.snapshot);

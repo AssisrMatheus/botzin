@@ -670,7 +670,12 @@ export const composeMatch = async (
           bot,
           content,
           undefined,
-          botModels.get(defId)?.actions
+          botModels.get(defId)?.actions,
+          () =>
+            groundDropParams.mode === 'ik' &&
+            (matchWorld.activePresetId() === 'modern' ||
+              matchWorld.graphics.current().params['lighting.model'] ===
+                'realtime')
         ),
       /** Makes a bot from the match's bot model. */
       create: (defId) => {

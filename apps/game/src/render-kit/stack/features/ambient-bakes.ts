@@ -19,6 +19,8 @@ import {
 import type { AmbientGrid } from './ambient-grid.ts';
 import type { StaticBvh } from './static-bvh.ts';
 
+export { createVirtualShadow } from './virtual-shadow.ts';
+
 /** Texels per chunk: one 64 x 64 tile's worth (lighting-rebakes.md, "Chunks"). */
 export const CHUNK_TEXELS = 4096;
 

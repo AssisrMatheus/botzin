@@ -405,6 +405,9 @@ importers:
 
   apps/lobby:
     dependencies:
+      '@botzin/classic-directory':
+        specifier: workspace:*
+        version: link:../../packages/classic-directory
       '@botzin/codec':
         specifier: workspace:*
         version: link:../../packages/codec

@@ -49,6 +49,7 @@ import {
 import { type HazeAt, markFogOrigin } from '../stack/world-fog-shapes.ts';
 import { worldFogHaze } from '../stack/world-fog.ts';
 import { applyTreeSway, isSwayingStatic } from './foliage-wind.ts';
+import { prepareStaticMaterialSlots } from './static-material-slots.ts';
 import { WORLD_DETAIL_HEIGHT } from './world-view-cells.ts';
 
 /** `TSStatic::prepRenderImage` raises a distance under 0.01 to 0.01 before fogging it (`bin:0x4e0720`, `tsStatic.cc:172`). */
@@ -214,9 +215,21 @@ export const createMatchStatics = (
   entries: readonly StaticEntry[],
   shapes: ReadonlyMap<string, StaticShape>,
   /** The map's whole haze (`FogModel.hazeAt`, volumes included); world_1's distance ramp by default. */
-  fogHaze: HazeAt = worldFogHaze
+  fogHaze: HazeAt = worldFogHaze,
+  lighting?: SceneLighting
 ) => {
   const group = new Group();
+  const classicPrimitives: Object3D[] = [];
+  const mergedPrimitives: Object3D[] = [];
+  let mergedVisible: boolean | undefined;
+  /** Switch prepared detail draws only when the lighting quality changes. */
+  const selectPrimitives = () => {
+    const merged = lighting?.model() === 'realtime';
+    if (merged === mergedVisible) return;
+    mergedVisible = merged;
+    for (const node of classicPrimitives) node.visible = !merged;
+    for (const node of mergedPrimitives) node.visible = merged;
+  };
   const items: {
     detail: number | undefined;
     readonly entry: StaticEntry;
@@ -248,6 +261,10 @@ export const createMatchStatics = (
 
     const visuals: FadeVisual[] = [];
     model.traverse((node) => {
+      if (node.userData.staticSlotVariant === 'classic')
+        classicPrimitives.push(node);
+      if (node.userData.staticSlotVariant === 'merged')
+        mergedPrimitives.push(node);
       const size = detailSizeOf(node);
       if (size !== undefined) visuals.push(createFadeVisual(node, size));
       else if (typeof node.userData.role === 'string') node.visible = false;
@@ -263,6 +280,8 @@ export const createMatchStatics = (
     });
   }
 
+  selectPrimitives();
+
   /** The inputs and result of each static's size, `PIXEL_*` slots. */
   const pixelCells = new Float64Array(PIXEL_SLOTS);
 
@@ -273,6 +292,7 @@ export const createMatchStatics = (
     view: Float64Array,
     detail?: GeometryDetail
   ) => {
+    selectPrimitives();
     // The detail height comes through the view's cell: a double passed as an argument would be boxed (P4, T-330).
     detailScaleInto(
       pixelCells,
@@ -337,6 +357,7 @@ export const createMatchStatics = (
    * moved the restart check's first-start counts, T-220). `update` restores what each static shows.
    */
   const warm = (drawFrame: () => void) => {
+    selectPrimitives();
     const culled: { readonly culled: boolean; readonly mesh: Object3D }[] = [];
 
     for (const item of items) {
@@ -413,6 +434,7 @@ export const loadStatics = async (
     if (bytes instanceof Error) return bytes;
     const header = readShapeHeader(bytes);
     if (header instanceof Error) return header;
+    prepareStaticMaterialSlots(gltf.scene, lighting);
     convertNodeMaterials(gltf.scene, lighting);
     // The trees sway with the wind under Modern (`foliage-wind.ts`); every static of the shape shares the materials.
     if (isSwayingStatic(shape)) applyTreeSway(gltf.scene);
@@ -422,5 +444,5 @@ export const loadStatics = async (
       sizes: detailSizesOf(gltf.scene)
     });
   }
-  return createMatchStatics(entries, shapes, fogHaze);
+  return createMatchStatics(entries, shapes, fogHaze, lighting);
 };

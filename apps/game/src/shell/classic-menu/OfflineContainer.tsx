@@ -1,8 +1,9 @@
 // spec: docs/specs/release/offline.md#readiness
 import { Button } from '@botzin/ui/button';
-import { createSignal, For, onSettled } from 'solid-js';
+import { createSignal, For, onSettled, Show } from 'solid-js';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import { getLocale } from '../../../__generated__/paraglide/runtime.js';
 import { offlineClient } from '../../pwa/browser.ts';
 import { soloMatchUrl } from '../../pwa/solo.ts';
 import { offlineActions, soloMap } from './offline-view.ts';
@@ -20,6 +21,7 @@ export type OfflineContainerProps = {
 /** Shows only the actions the player can take once background preparation has finished or needs attention. */
 export function OfflineContainer(props: OfflineContainerProps) {
   const client = offlineClient();
+  const [lanOpen, setLanOpen] = createSignal(false);
   const [state, setState] = createSignal(client.state());
   onSettled(() => {
     const stop = client.subscribe(setState);
@@ -61,6 +63,30 @@ export function OfflineContainer(props: OfflineContainerProps) {
 
   return (
     <div class="pointer-events-auto absolute top-172 right-24 flex gap-8 empty:hidden">
+      <Button
+        aria-expanded={lanOpen() ? 'true' : 'false'}
+        size="sm"
+        onClick={() => setLanOpen((value) => !value)}
+      >
+        {m.offline_lan()}
+      </Button>
+      <Show when={lanOpen()}>
+        <div class="absolute top-full right-0 z-10 mt-4 w-200 bg-slate-900 p-8 text-white">
+          <p>{m.offline_lan_companion()}</p>
+          <a
+            href={
+              new URL(
+                '?lang=' + (getLocale() === 'pt-BR' ? 'br' : 'en'),
+                import.meta.env.PUBLIC_BOTZIN_LAN_BROWSER_URL
+              ).href
+            }
+            rel="noreferrer"
+            target="_blank"
+          >
+            {m.offline_lan_browse()}
+          </a>
+        </div>
+      </Show>
       <For each={offlineActions(state())}>
         {(action) => (
           <Button

@@ -742,7 +742,7 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
     /**
      * Every material in the loaded scene, with its owner, whether it is a node material, and the class of its colour
      * graph (T-084: a TSL node, never a fixed-function colour); `custom` marks graphs other than the default
-     * `materialColor`, that is the terrain blend.
+     * `materialColor`, including terrain blending and static material slots.
      */
     materialAudit: () => {
       const audit: {
@@ -758,6 +758,7 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
         parent: string;
         /** The owner's vertex count and its colour texture's name, to name an unnamed owner (T-466). */
         shape: string;
+        staticSlots: boolean;
         type: string;
       }[] = [];
 
@@ -790,6 +791,7 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
             owner: node.name || node.type,
             parent: node.parent?.name ?? '',
             shape: shapeOf(node, item),
+            staticSlots: node.userData.staticSlotVariant === 'merged',
             type: record.type ?? 'unknown'
           });
         }

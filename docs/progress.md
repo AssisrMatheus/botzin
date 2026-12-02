@@ -6,6 +6,8 @@ Update this file whenever a task changes state. Figures come from `tasks/`, neve
 
 _Last updated: 2026-12-02_
 
+Modern rendering batches static materials, caches static sun pages and blends foot targets. The optional relay supports HTTP/3 and local hosts can advertise lobbies on a disconnected LAN. [Rendering and networking checks](handoff/2026-12-02-skate-techniques.md).
+
 T-539 adds safe walking routes, teleport placement checks and spectator readouts for CPU matches. [CPU navigation](handoff/2026-12-02-cpu-ground-navigation.md).
 
 T-518 adds CPU players: seats the simulation plays through a deterministic behaviour tree, at Novice, Advanced and Pro, added by the room host while a team has a free slot (ADR 0061, T-519 to T-522). [CPU players](handoff/2026-11-30-cpu-players.md).
@@ -61,9 +63,9 @@ T-482 passed independent feature validation on the shoreline worktree. Repositor
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 101   |
+| Open    | 102   |
 | Blocked | 0     |
-| Done    | 386   |
+| Done    | 393   |
 
 ## Queued
 

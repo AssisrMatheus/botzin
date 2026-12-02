@@ -149,6 +149,7 @@ Notes); the code is the port's own, no library.
   samples and the sole's up direction in each foot bone's frame are the bind-data sole rig of
   [Ground drop](#ground-drop) "Samples". Bone lengths and directions come from the pose each frame; none is typed in
   (Bot01's calf bone is 0.03 m and not a skin joint, so its leg folds by about 6 cm only).
+- **Modern clip transitions.** With foot IK enabled, each leg captures its outgoing ankle in the thigh parent’s frame. The incoming clip supplies a second ankle target each frame. The presentation interpolates those positions at the action thread’s blend weight and solves both bone lengths before ground placement. Interrupting the transition captures the ankle currently shown. Classic uses its original clip composition.
 - **How a rig is recognised (T-536).** By node names only, never by bot: a foot node matching `L/R[ _]Foot$` must
   hang directly off a `Calf` that hangs directly off a `Thigh` on both sides; the sole rig needs a skinned mesh whose
   skeleton has both foot bones. Without both feet (or without a skinned mesh) the bot gets no drop at all; with feet but

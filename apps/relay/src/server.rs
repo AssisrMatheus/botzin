@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// How long a connection may stay silent before its `join`.
-const JOIN_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const JOIN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What an operator configures.
 #[derive(Clone, Debug, Default)]
@@ -34,12 +34,11 @@ pub struct Config {
 
 /// Accepts connections on `listener` until the task is dropped.
 pub async fn serve(listener: TcpListener, config: Config) {
-    serve_limited(listener, config, 512).await;
+    serve_shared(listener, config, Arc::new(Hub::new()), 512).await;
 }
 
 /// Accepts connections until shutdown, dropping excess sockets before allocating a task.
-async fn serve_limited(listener: TcpListener, config: Config, limit: usize) {
-    let hub = Arc::new(Hub::new());
+pub async fn serve_shared(listener: TcpListener, config: Config, hub: Arc<Hub>, limit: usize) {
     let config = Arc::new(config);
 
     let capacity = Arc::new(tokio::sync::Semaphore::new(limit));
@@ -214,7 +213,12 @@ mod tests {
     async fn excess_tcp_connections_are_dropped() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let task = tokio::spawn(serve_limited(listener, Config::default(), 1));
+        let task = tokio::spawn(serve_shared(
+            listener,
+            Config::default(),
+            Arc::new(Hub::new()),
+            1,
+        ));
         let _first = TcpStream::connect(addr).await.unwrap();
         let second = TcpStream::connect(addr).await.unwrap();
         tokio::time::timeout(Duration::from_secs(1), second.readable())

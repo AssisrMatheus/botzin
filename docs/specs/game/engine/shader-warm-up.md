@@ -107,7 +107,7 @@ sim starts (`warm-up-stage.ts`, `warm-up-camera.ts`).
   pump) in `activate`, after the warm-up and its GPU wait, and once: peers start together only when each side is ready.
 - **Budget.** The 2 s optional-frames idea is kept (the second base frame and the scenery stay optional under 2 s). The stop
   deadline is widened from 5 s to 8 s because the stage adds frames the old budget did not have: it keeps its shape
-  (priority frames first, the stage last, each frame loop checks the deadline, submitted work still drains). No measured
+  (priority frames first, the stage last, the loaded roster always draws its first frame through the active stack with its actual pass attachments, additional frames check the deadline, and submitted work still drains). No measured
   stage time exists yet; the first real-GPU `stage` run sets it (`HYPOTHESIS`: under 8 s on the RTX 3070).
 
 ## Rules

@@ -20,6 +20,7 @@ import { m } from '../../__generated__/paraglide/messages.js';
 import { getLocale } from '../../__generated__/paraglide/runtime.js';
 import { menuArtRoot } from './classic-menu/menu-assets.ts';
 import { clockText, powerText, TICK_DIGITS, writeDigits } from './live-text.ts';
+import { LoadingActivity } from './LoadingActivity.tsx';
 import { useHotkey } from './shortcuts/bindings.ts';
 
 /** Everything the HUD shows. */
@@ -466,7 +467,12 @@ export const PureHud = (props: PureHudProps) => {
                 'background-image': `url("${menuArtRoot(getLocale())}/common/popup/${shown().role === 'status' ? 'bg_loading' : 'bg_singlebutton'}.png")`
               }}
             >
-              <span>{shown().text()}</span>
+              <span>
+                {shown().text()}
+                <Show when={shown().role === 'status'}>
+                  <LoadingActivity />
+                </Show>
+              </span>
               <Show when={props.status === 'loading'}>
                 <div
                   aria-label={m.port_status_loading()}

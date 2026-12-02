@@ -8,9 +8,8 @@ interface as with peer-to-peer. Frames the game sends are opaque bytes to the re
 
 ## Transport and encoding
 
-- One `WebSocket` per peer to `wss://<relay>/` (or `ws://` to a loopback host in development; the client refuses any
-  other `ws://`, INV-NET-003). Every message is a binary frame holding one MessagePack array, encoded with
-  `packages/codec` or `botzin-codec-rs` (INV-NET-004). The first element is an integer kind.
+- For an allowlisted `wss://` relay, a browser with WebTransport first connects to the same host, port and path over HTTPS. On the client-initiated bidirectional stream both sides exchange the byte 1 (MessagePack integer protocol version one), client first. No room credentials are sent during negotiation. If HTTP/3 is unavailable or negotiation exceeds 1.5 seconds, the browser opens the configured WebSocket. Development loopback `ws://` goes straight to WebSocket.
+- Both listeners share one room hub. Control messages and reliable frames travel on the ordered stream with a four-byte big-endian envelope length. Each unreliable envelope that fits the negotiated datagram size travels in one datagram. Oversized frames use the stream. A WebSocket binary message carries exactly one envelope on either channel. Every envelope uses the same MessagePack arrays and end-to-end encryption.
 - Limits: a payload is at most 262 208 B (a 256 KiB wire frame, 12 B nonce, 16 B tag, slack); a message at most 262 464 B.
   Bigger messages close the connection. A peer id is 16 to 64 characters of `A-Z a-z 0-9 _ -`.
 
@@ -36,7 +35,7 @@ it (constant-time compare). An empty room is dropped. `--origin` (repeatable) pi
 
 The native relay bounds admission and backpressure:
 
-- At most 512 accepted connections, including pending upgrades and joins; excess sockets are dropped before spawning
+- Each listener admits up to 512 connections, including pending upgrades and joins; excess sockets are dropped before spawning
   a task. One 10 s deadline from TCP accept covers both the upgrade and the first join. Refusal writes and closes
   are bounded too.
 - At most 256 occupied rooms, with 32 members per room including spectators; a full room table still admits members
@@ -71,6 +70,8 @@ pnpm --filter @botzin/relay start -- --port 8787        # cargo run; prints "lis
 pnpm --filter @botzin/game dev                          # then open  http://localhost:4321/?match&host&relay=ws://127.0.0.1:8787
 pnpm --filter @botzin/game test:e2e:relay               # the two-browser match through a relay it starts itself
 ```
+
+To enable HTTP/3 on the native relay, supply `--wt-cert CHAIN.pem --wt-key KEY.pem` and expose UDP on the configured port. Use a certificate trusted by the players’ browsers. The TCP listener continues serving WebSockets behind the deployment’s TLS ingress. Both routes must reach this relay instance to share rooms. A WebSocket-only deployment accepts fallback connections.
 
 Configuration on the game side: `PUBLIC_BOTZIN_RELAY_URL` selects the default relay; empty selects peer-to-peer.
 `PUBLIC_BOTZIN_RELAY_ALLOWLIST` is a comma-separated list of additional permitted URLs. Both are public build-time
@@ -116,8 +117,7 @@ pnpm --filter @botzin/game exec bun run e2e/run.ts --mode relay --configuration 
 
 ## Known limits
 
-No reconnection (a dropped socket reports every peer as left), no per-connection rate limit, TLS is terminated outside
-the server, keys are not rotated within a match, and `unreliable` is as ordered as TCP makes it.
+No reconnection (a dropped socket reports every peer as left), no per-connection rate limit, TCP TLS is terminated outside the server, and keys are not rotated within a match.
 
 ## Covers
 

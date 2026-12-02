@@ -31,6 +31,7 @@ type Audit = {
   isNode: boolean;
   isTslNode: boolean;
   owner: string;
+  staticSlots: boolean;
   type: string;
 }[];
 
@@ -204,7 +205,8 @@ export const materialChecks = async (browser: Browser, url: string) => {
   );
 
   const custom = liveAudit.filter(
-    (entry) => entry.custom && !owners.includes(entry.owner)
+    (entry) =>
+      entry.custom && !entry.staticSlots && !owners.includes(entry.owner)
   );
 
   const world = liveAudit.filter((entry) => !owners.includes(entry.owner));
@@ -220,6 +222,14 @@ export const materialChecks = async (browser: Browser, url: string) => {
       custom[0]?.isTslNode === true &&
       custom[0].type === 'MeshStandardNodeMaterial',
     `custom: ${JSON.stringify(custom)}`
+  );
+
+  const slots = liveAudit.filter((entry) => entry.staticSlots);
+  add(
+    'materials: merged world statics use a custom TSL slot table and scene fog',
+    slots.length > 0 &&
+      slots.every((entry) => entry.custom && entry.isTslNode && entry.fogged),
+    `${String(slots.length)} slot materials`
   );
 
   for (const owner of owners) {

@@ -25,6 +25,7 @@ import {
   dot,
   float,
   Fn,
+  If,
   instancedArray,
   instanceIndex,
   inverseSqrt,
@@ -371,6 +372,9 @@ export const createAmbient = (context: AmbientContext) => {
   /** Next chunk of the running geometry bake, or -1 when none runs. */
   let skyCursor = -1;
   let skyReady = false;
+  let virtualShadow:
+    ReturnType<typeof BakesModule.createVirtualShadow> | undefined;
+  const virtualBias = uniform(tuning.staticSunBias);
   let sunGrid: BakesModule.GridBuffers | undefined;
   let sunBake: ReturnType<typeof BakesModule.createStaticSunBake> | undefined;
   let removeSunEntry: (() => void) | undefined;
@@ -819,14 +823,19 @@ export const createAmbient = (context: AmbientContext) => {
       .greaterThan(0)
       .select(smoothstep(sunNear.mul(0.95), sunNear.mul(1.1), depth), float(1));
 
-    return mix(
-      vis,
-      float(1),
-      max(
-        clamp(positionWorld.y.sub(groundY).div(sunFade), 0, 1),
-        float(1).sub(far)
-      )
-    );
+    const heightFade = clamp(positionWorld.y.sub(groundY).div(sunFade), 0, 1);
+    const horizon = mix(vis, float(1), heightFade);
+    const paged =
+      virtualShadow?.sample(positionWorld, normalWorld, virtualBias, horizon) ??
+      horizon;
+
+    return Fn(() => {
+      const shade = float(1).toVar();
+      If(far.greaterThan(0), () => {
+        shade.assign(mix(float(1), paged, far));
+      });
+      return shade;
+    })();
   };
 
   /** Removes every contribution, then adds the ones the built pieces give; the pipeline rebuilds once per call. */
@@ -977,6 +986,8 @@ export const createAmbient = (context: AmbientContext) => {
     retire(skyGrid);
     retire(sunBake);
     retire(sunGrid);
+    retire(virtualShadow);
+    virtualShadow = undefined;
     skyBake = undefined;
     skyGrid = undefined;
     sunBake = undefined;
@@ -1028,6 +1039,7 @@ export const createAmbient = (context: AmbientContext) => {
       // Two texels per terrain square, the grid of the original's terrain lightmap (lighting-shadows.md 2).
       sunGrid = createGridBuffers(createAmbientGrid(world.terrain, 2));
       sunBake = createStaticSunBake(bvh, sunGrid);
+      virtualShadow = modules.bakes.createVirtualShadow(bvh, renderer);
 
       const registered = scheduler.register(sunEntry);
 
@@ -1339,6 +1351,12 @@ export const createAmbient = (context: AmbientContext) => {
       if (signal.aborted || disposed || setup === undefined) return;
 
       advanceSkyVisibility(skyBake?.chunks ?? 0);
+      virtualShadow?.frame(
+        camera,
+        lighting.sun.position,
+        sunNear.value,
+        tuning.virtualShadowTexel
+      );
       const mask = lightingChanged();
 
       if (mask !== 0) scheduler.runNow(mask);
@@ -1415,7 +1433,8 @@ export const createAmbient = (context: AmbientContext) => {
                 sunBake.values.toSun.value.z
               ]
             },
-      timings: { ...timings }
+      timings: { ...timings },
+      virtualShadow: virtualShadow?.describe() ?? null
     }),
     /** Frees everything now (the match ends). */
     dispose: () => {
@@ -1454,6 +1473,12 @@ export const createAmbient = (context: AmbientContext) => {
 
       if (setup === undefined) return;
 
+      virtualShadow?.frame(
+        camera,
+        lighting.sun.position,
+        sunNear.value,
+        tuning.virtualShadowTexel
+      );
       const mask = lightingChanged();
 
       if (mask !== 0) scheduler.event(mask);
@@ -1468,6 +1493,7 @@ export const createAmbient = (context: AmbientContext) => {
       (bvh === undefined ? 0 : 1) +
       (skyBake === undefined ? 0 : 3) +
       (sunBake === undefined ? 0 : 5) +
+      (virtualShadow === undefined ? 0 : 1) +
       (aoNode === undefined ? 0 : 1) +
       (bounceNode === undefined ? 0 : 1) +
       probes.ownedResources(),
@@ -1641,6 +1667,7 @@ export const createAmbient = (context: AmbientContext) => {
       intensity.value = skyLevel();
       lift.value = tuning.skyLift;
       sunFade.value = tuning.staticSunFade;
+      virtualBias.value = tuning.staticSunBias;
       aoDirect.value = tuning.aoDirect;
       writeAoTuning();
       if (effects.has('look')) scheduler.event(LightingInput.AmbientLook);

@@ -40,6 +40,7 @@ import {
   transitionBodySequence
 } from '../../render-kit/animation/thread-pose.ts';
 import { torqueNodeMatrices } from '../../render-kit/animation/torque-nodes.ts';
+import { transitionLegs } from '../../render-kit/animation/transition-feet.ts';
 import {
   bodySequences,
   imageTimeoutMs,
@@ -110,7 +111,8 @@ export const createBotAnimator = (
   bot: BotInstance,
   content: unknown,
   warn = log.warn,
-  actions?: readonly number[]
+  actions?: readonly number[],
+  useTransitionIk?: () => boolean
 ) => {
   // The bot's pose state over its shape's shared data (animation.md, "Per-instance pose state").
   const bodyPose = bot.rig === undefined ? undefined : createPoseState(bot.rig);
@@ -119,6 +121,8 @@ export const createBotAnimator = (
   /** The pinned root position and a full transition progress for the dev pose. */
   const pinCells = new Float64Array(2);
   const { bones } = bot;
+  const legs = useTransitionIk ? transitionLegs(bones) : [];
+  let hasFootTargets = false;
   /** The arm thread (`Player+0x8c0`): never advances, the look pitch scrubs it. */
   const arm: BlendThread = { cell: Float64Array.of(0.5), sequence: -1 };
   /** The `look` thread (`Player+0x8c4`), the same. */
@@ -298,6 +302,12 @@ export const createBotAnimator = (
         threadCells
       );
       setBodyStateCells(bodyPose, bodyCells, (lastCells[LAST_BLEND] ?? 0) < 1);
+      const captureFeet = useTransitionIk?.() === true && legs.length > 0;
+      if (captureFeet) {
+        pose();
+        for (const leg of legs) leg.capture();
+      }
+      hasFootTargets = captureFeet;
       transitionBodySequence(bodyPose, index, entityPosition, 0);
     }
 
@@ -508,8 +518,23 @@ export const createBotAnimator = (
       return;
     }
 
+    const blendFeet =
+      hasFootTargets &&
+      useTransitionIk?.() === true &&
+      bodyPose.body.inTransition;
+    const progress = bodyPose.body.progress;
+    if (blendFeet && progress < 1) {
+      bodyPose.body.progress = 1;
+      poseBones(bodyPose, bones, !adopted);
+      adopted = true;
+      for (const leg of legs) leg.incoming();
+      bodyPose.body.progress = progress;
+    }
     poseBones(bodyPose, bones, !adopted);
     adopted = true;
+    if (blendFeet && progress < 1) {
+      for (const leg of legs) leg.solve(progress);
+    }
   };
 
   /** Puts the pinned threads at their positions and poses the meshes there (dev pose only). */

@@ -7,6 +7,33 @@ const url = process.argv[2];
 if (!url) throw new Error('Pass the URL of a staged release.');
 const page = createBrowser({ realDisplay: true });
 const ready = '[data-offline-action=solo]:not(:disabled)';
+/** A fresh tab enters through the released login screen before the solo controls appear. */
+const enterMenu = async () => {
+  await page.run([
+    'wait',
+    '[data-login-mode], [data-offline-action]',
+    '--timeout',
+    '380000'
+  ]);
+  if (
+    await page.evaluate<boolean>(
+      "!!document.querySelector('[data-login-mode]')"
+    )
+  ) {
+    const guest = await page.evaluate<string>(
+      "document.documentElement.lang === 'pt-BR' ? 'CONVIDADO' : 'GUEST'"
+    );
+    await page.run([
+      'find',
+      'role',
+      'button',
+      'click',
+      '--name',
+      guest ?? 'GUEST',
+      '--exact'
+    ]);
+  }
+};
 /** Verifies a downloaded solo match advances and draws the wind speed and unit from its pinned fonts. */
 const launchSolo = async () => {
   await page.run(['click', ready]);
@@ -26,6 +53,7 @@ const launchSolo = async () => {
 };
 try {
   await page.run(['open', url]);
+  await enterMenu();
   await page.run([
     'wait',
     ready + ', [data-offline-action=retry]',
@@ -41,6 +69,7 @@ try {
   )
     throw new Error('Offline preparation rendered a banner or install button.');
   await page.run(['tab', 'new', '--label', 'takeover', url]);
+  await enterMenu();
   await page.run(['wait', ready]);
   await page.run(['tab', 't1']);
   await page.run(['wait', '[data-duplicate-session]']);
@@ -54,6 +83,7 @@ try {
     );
   await launchSolo();
   await page.run(['open', url]);
+  await enterMenu();
   await page.run(['wait', ready]);
   await page.run(['set', 'offline', 'on']);
   await page.run(['reload']);

@@ -175,6 +175,10 @@ export const ambientLevers = defineLevers(
     staticSunRays: {
       cite: 'static sun shadow rays per texel (`shadows.staticSunRays`, proposal 8, lighting-shadows.md 2); rebakes',
       number: [8, 1, 32, 1]
+    },
+    virtualShadowTexel: {
+      cite: 'world metres per virtual static-shadow texel (lighting-shadows.md, Virtual shadow pages)',
+      number: [0.5, 0.125, 2, 0.125]
     }
   },
   {
@@ -199,6 +203,7 @@ export type AmbientTuning = {
   staticSunDisc: number;
   staticSunFade: number;
   staticSunRays: number;
+  virtualShadowTexel: number;
 };
 
 /**
@@ -230,5 +235,6 @@ export const TUNING_EFFECT: Readonly<
   staticSunBias: 'sun-bake',
   staticSunDisc: 'sun-bake',
   staticSunFade: 'live',
-  staticSunRays: 'sun-bake'
+  staticSunRays: 'sun-bake',
+  virtualShadowTexel: 'live'
 };

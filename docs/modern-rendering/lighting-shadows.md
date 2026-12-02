@@ -738,7 +738,22 @@ Beyond the shared oracles in [`frame.md`](frame.md):
    `programs` unchanged.
 6. **Pool steal rule** as a pure test.
 
+## Virtual shadow pages
+
+Modern shadows keep a 512 × 512 R32F physical atlas for static casters beyond the cascades. Sixteen 128 × 128
+pages address an unbounded grid in the sun’s orthographic plane. The camera requests a four-page-wide window centred
+one cascade range ahead. Each frame fills the nearest missing page by tracing one closest hit per texel against the
+match’s static BVH. A stationary window submits no more page work once resident. Each page records the first caster’s
+light-space depth so elevated receivers can test their own depth. Four comparison taps filter across page boundaries.
+Each missing tap falls back to the horizon bake. The atlas costs 1 MiB per active static world.
+
+Moving the sun, changing the texel-size lever or replacing the static world invalidates page ownership. The existing
+cascades handle moving casters in the near field. The atlas and fill kernel retire with their static world.
+
 ## Covers
+
+- `apps/game/src/render-kit/stack/features/virtual-shadow.ts`
+- `apps/game/src/render-kit/stack/features/virtual-shadow-pages.ts`
 
 - `apps/game/src/render-kit/stack/features/sun-shadow-params.ts` what a level asks for, the rebuild rule, the
   `shadows` levers and the per-cascade values

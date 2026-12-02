@@ -137,6 +137,10 @@ a part on the customisation bot. The scene owns that hierarchy; there is no gene
   material clones.
 - The shape templates follow this: the cached source keeps the loader's materials and is never edited, and each
   scene's template owns its converted copy (T-390).
+- Mission statics with two to four compatible opaque glTF primitives in a visual detail share one draw under
+  real-time lighting. Asset preparation assigns every vertex a material slot. The shader reads that slot's tint
+  and samples its original base map. Each placement retains its own culling, fog and detail fade. Baked lighting
+  uses the original primitives, and incompatible draw states and reflection classes keep their separate draws.
 - A DTS image file list (IFL) keeps its original slot's render flags. The converted GLB exposes the first frame as
   the drawable material and places the remaining frame materials immediately after it. The slot's `extras.dts`
   records its IFL index and cumulative frame ends. The shape cache owns all the frame textures, and the scene

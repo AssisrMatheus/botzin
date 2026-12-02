@@ -17,6 +17,8 @@ import {
   parseServerMessage,
   type ServerMessage
 } from './protocol.ts';
+import { relayLink } from './relay-link.ts';
+import { relayQueues } from './relay-queues.ts';
 
 const log = createLogger().scope('transport.relay');
 /** Largest socket backlog before a send is refused; as in the P2P transport, unreliable frames are dropped, not queued. */
@@ -24,7 +26,7 @@ const MAX_BUFFERED_BYTES = {
   reliable: 8 * 1024 * 1024,
   unreliable: 256 * 1024
 } as const satisfies Record<Channel, number>;
-const OPEN = 1;
+
 /** Peer ids are 16 random bytes in hex. */
 const ID_BYTES = 16;
 const LOOPBACK = new Set(['127.0.0.1', '[::1]', 'localhost']);
@@ -81,8 +83,7 @@ const randomId = () =>
  * Connects to a relay room and exposes it as a `Transport`. Every frame is sealed with AES-GCM under keys derived
  * from the room secret before it leaves the page, so the relay forwards ciphertext. A peer is announced only after
  * its `hello` opens under the secret, which proves it knows it (INV-NET-003); the relay also refuses a joiner whose
- * auth token differs from the room's. Both channels share one `WebSocket`, so `unreliable` is as ordered and
- * lossless as TCP makes it, which the contract allows.
+ * auth token differs from the room's. The relay link negotiates HTTP/3 streams and datagrams, with WebSocket fallback.
  *
  * Throws `InvalidRelayUrlError` when the URL is not allowed; `checkRelayUrl` returns the same verdict as a value.
  */
@@ -111,13 +112,13 @@ export const createRelayTransport = (options: RelayTransportOptions) => {
   const nextCounter: Record<Channel, number> = { reliable: 0, unreliable: 0 };
   const room = deriveRoom(options.roomId, options.secret);
   const ownKey = room.then(({ base }) => deriveFrameKey(base, localId));
-  let socket: undefined | WebSocket;
+  let socket: ReturnType<typeof relayLink> | undefined;
   // `closing`: the caller asked to close, so nothing new is accepted or announced. `dead`: the socket is gone.
   let closing = false;
   let dead = false;
   // Frames leave and arrive through these chains: encryption is asynchronous, and order must not depend on which
   // promise settles first.
-  let outbound = Promise.resolve();
+  const outbound = relayQueues();
   let inbound = Promise.resolve();
   /** Settles `socketClosed`; the executor below replaces this placeholder at once. */
   let resolveClosed: () => void = () => undefined;
@@ -127,7 +128,7 @@ export const createRelayTransport = (options: RelayTransportOptions) => {
   });
 
   /** Reports whether frames can be written now. */
-  const isOpen = () => !closing && !dead && socket?.readyState === OPEN;
+  const isOpen = () => !closing && !dead && socket?.open === true;
 
   /** Lists the peers whose `hello` has opened. */
   const readyPeers = () =>
@@ -136,21 +137,18 @@ export const createRelayTransport = (options: RelayTransportOptions) => {
   /** Seals a plain wire frame for a peer and queues it behind everything sent before it. */
   const transmit = (peer: string, channel: Channel, plain: Wire) => {
     const counter = nextCounter[channel]++;
-    const sealed = ownKey.then((key) =>
-      seal(key, channel, counter, peer, plain)
-    );
-
-    outbound = outbound
-      .then(() => sealed)
-      .then((payload) => {
-        // Frames queued before `close` still go out; only a dead socket loses them.
-        if (!dead && socket?.readyState === OPEN) {
-          socket.send(encodeData(peer, channel, payload));
-        }
-      })
-      .catch((error: unknown) => {
+    outbound.send(
+      channel,
+      plain.byteLength,
+      async () => {
+        if (dead || !socket?.open) return;
+        const payload = await seal(await ownKey, channel, counter, peer, plain);
+        await socket.send(encodeData(peer, channel, payload), channel);
+      },
+      (error) => {
         log.warn('could not send a frame', { error: String(error) });
-      });
+      }
+    );
   };
 
   /** Introduces ourselves to a peer; it announces us once this opens under the secret. */
@@ -265,44 +263,34 @@ export const createRelayTransport = (options: RelayTransportOptions) => {
         return;
       }
 
-      const connection = new WebSocket(checked.url);
-
-      socket = connection;
-      connection.binaryType = 'arraybuffer';
-      connection.addEventListener('open', () => {
-        connection.send(encodeJoin(roomKey, auth, localId));
-      });
-      connection.addEventListener('message', (event: MessageEvent<unknown>) => {
-        const data = event.data;
-
-        if (!(data instanceof ArrayBuffer)) {
-          counters.rejected += 1;
-
-          return;
-        }
-
-        const message = parseServerMessage(new Uint8Array(data));
-
-        if (message === undefined) {
-          counters.rejected += 1;
-
-          return;
-        }
-
-        inbound = inbound
-          .then(() => handle(message))
-          .catch((error: unknown) => {
-            log.warn('could not handle a relay message', {
-              error: String(error)
+      socket = relayLink(checked.url, {
+        /** Finish processing incoming messages before reporting departures. */
+        close: () => {
+          inbound = inbound.then(onSocketClosed);
+        },
+        /** Validates envelope and delivery class before decrypting. */
+        message: (bytes, datagram) => {
+          const message = parseServerMessage(bytes);
+          if (
+            message === undefined ||
+            (datagram &&
+              (message.kind !== 'data' || message.channel !== 'unreliable'))
+          ) {
+            counters.rejected++;
+            return;
+          }
+          inbound = inbound
+            .then(() => handle(message))
+            .catch((error: unknown) => {
+              log.warn('could not handle a relay message', {
+                error: String(error)
+              });
             });
-          });
-      });
-      connection.addEventListener('close', () => {
-        // Whatever was already received is delivered before the peers are reported gone.
-        inbound = inbound.then(onSocketClosed);
-      });
-      connection.addEventListener('error', () => {
-        log.warn('relay connection error');
+        },
+        /** Introduces this member once the negotiated link is open. */
+        open: () => {
+          void socket?.send(encodeJoin(roomKey, auth, localId));
+        }
       });
 
       return;
@@ -319,7 +307,7 @@ export const createRelayTransport = (options: RelayTransportOptions) => {
       return new ChannelNotOpenError(peer, channel);
     }
 
-    const buffered = socket?.bufferedAmount ?? 0;
+    const buffered = outbound.bytes[channel] + (socket?.bufferedAmount ?? 0);
 
     if (buffered > MAX_BUFFERED_BYTES[channel]) {
       return new BackpressureError(peer, channel, buffered);
@@ -345,7 +333,7 @@ export const createRelayTransport = (options: RelayTransportOptions) => {
     joinEmitter.clear();
     leaveEmitter.clear();
     // Frames already queued go out first, then the socket closes.
-    await outbound;
+    await outbound.drain(500);
     socket?.close();
 
     if (socket === undefined) {

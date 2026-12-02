@@ -110,6 +110,7 @@ const LAYOUTS: MenuLayouts = {
   ],
   'gameLobbyGui.gui': [
     control(42, 'GuiControl', 'LobbyInventory'),
+    control(467, 'GuiTextCtrl', 'GameLobbyServerName'),
     button(
       56,
       './menu/lobby/b01',

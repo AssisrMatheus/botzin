@@ -140,6 +140,18 @@ body {
   text-align: left;
 }
 
+.loading-activity {
+  width: 1.5em;
+  height: 0.5em;
+  margin-inline-start: 0.3em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-activity {
+    display: none;
+  }
+}
+
 .match-loading-meter {
   position: absolute;
   left: 2.5%;

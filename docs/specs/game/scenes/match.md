@@ -555,7 +555,7 @@ loads the metrics for the name baseline and nominal size.
   tick: the aid has no changed-inputs check of its own. Before `wire`, `onTick` and `receive` do nothing, and `wire` itself
   publishes nothing.
 - **Combat feedback (T-343).** Fresh, confirmed `combatFeedback` events supply a fixed world position and either a
-  damage or heal number or a pickup description. The HUD lays each message out on arrival into a pooled glyph batch.
+  damage or heal number or a pickup description. The HUD lays each message out on arrival into a pooled texture layer. Each horizontal bucket indexes the overlapping glyphs in the bitmap atlas. One quad draws the message and a second draws the optional shadow. A slot update uploads only its layer.
   Released matches load the original Pixel EX damage and Pixel EX Green heal faces from their pinned game files.
   The batch shares the nameplate overlay after the resolve and evaluates projection, screen-space rise and opacity in
   TSL from the camera and frame clock. The match's terrain and static ray supplies anchor visibility on a camera or

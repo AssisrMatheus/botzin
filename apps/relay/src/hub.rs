@@ -21,14 +21,19 @@ pub const MAX_ROOMS: usize = 256;
 
 /// One encoded message waiting for a member's socket.
 pub struct Outbound {
-    /// Encoded websocket message.
+    /// Encoded relay message.
     pub bytes: Vec<u8>,
     /// Returns this frame's byte budget when written or dropped.
     _reservation: OwnedSemaphorePermit,
 }
 
+/// Attempts one nonblocking datagram. False means the envelope must use the ordered queue.
+pub(crate) type DatagramSink = Box<dyn Fn(&[u8]) -> bool + Send + Sync>;
+
 /// What the hub keeps for one connected member.
 struct Member {
+    /// A negotiated datagram path, independent of stream flow control.
+    datagram: Option<DatagramSink>,
     /// Available outbound bytes.
     budget: Arc<Semaphore>,
     /// Set when the member's queue overflowed on a reliable frame: the connection must close.
@@ -94,6 +99,17 @@ impl Hub {
         auth: [u8; DIGEST_BYTES],
         id: &str,
     ) -> Result<Joined, ErrorCode> {
+        self.join_with_datagrams(key, auth, id, None)
+    }
+
+    /// Registers an optional datagram writer alongside this member's ordered queue.
+    pub(crate) fn join_with_datagrams(
+        &self,
+        key: [u8; DIGEST_BYTES],
+        auth: [u8; DIGEST_BYTES],
+        id: &str,
+        datagram: Option<DatagramSink>,
+    ) -> Result<Joined, ErrorCode> {
         let mut rooms = self.lock();
         if rooms.len() >= MAX_ROOMS && !rooms.contains_key(&key) {
             return Err(ErrorCode::RoomFull);
@@ -124,6 +140,7 @@ impl Hub {
         // The welcome goes first, so the member sees the room before anything else. The queue is empty and bounded
         // above one message, so this cannot fail.
         let member = Member {
+            datagram,
             budget: Arc::new(Semaphore::new(QUEUE_BYTES)),
             kick: Arc::clone(&kick),
             queue,
@@ -200,6 +217,9 @@ impl Hub {
 /// Queues a message for a member. A full queue drops an unreliable frame and disconnects a member that cannot keep up
 /// with reliable ones, so one slow receiver never holds the relay's memory or reorders a reliable stream.
 fn deliver(member: &Member, bytes: Vec<u8>, channel: Channel) {
+    if channel == Channel::Unreliable && member.datagram.as_ref().is_some_and(|send| send(&bytes)) {
+        return;
+    }
     let reservation = u32::try_from(bytes.len())
         .ok()
         .and_then(|len| member.budget.clone().try_acquire_many_owned(len).ok());
