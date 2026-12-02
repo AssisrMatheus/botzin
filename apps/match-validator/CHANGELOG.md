@@ -1,5 +1,16 @@
 # @botzin/match-validator
 
+## 2026.12.2-23.21.38
+
+### Patch Changes
+
+- d35d8d9: Award 200 points per enemy kill and 300 for victory in ranked matches, with equal credits. The player information panel shows earned XP and committed credits.
+- Publish main commit `d35d8d9a87f9f213722bd67ad7b4cb85395efac1`.
+- Updated dependencies [d35d8d9](https://github.com/AssisrMatheus/botzin/commit/d35d8d9a87f9f213722bd67ad7b4cb85395efac1)
+  - @botzin/progression-wasm@2026.12.2-23.21.38
+  - @botzin/classic-directory@2026.12.2-23.21.38
+  - @botzin/validator@2026.12.2-23.21.38
+
 ## 2026.12.2-23.14.0
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @botzin/ui
 
+## 2026.12.2-23.21.38
+
+### Patch Changes
+
+- Publish main commit `d35d8d9a87f9f213722bd67ad7b4cb85395efac1`.
+- d35d8d9: Show the archived weapon statistics and localized descriptions on shop tiles.
+
 ## 2026.12.2-19.15.2
 
 ### Patch Changes
