@@ -1,5 +1,12 @@
 # @botzin/graphics-presets
 
+## 2026.12.2-20.57.51
+
+### Patch Changes
+
+- Publish main commit `9479d87dc9af89e76bd34c9322ff5d25578e7dd8`.
+- 9479d87: Make the swamp ground fog denser and brighter, and let bots and projectiles carve trails through it from Volumetrics quality medium.
+
 ## 2026.12.2-20.15.3
 
 ### Minor Changes
