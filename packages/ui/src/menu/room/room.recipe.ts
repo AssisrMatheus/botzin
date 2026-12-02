@@ -106,9 +106,9 @@ export const roomModeFlagRecipe = cva({
   variants: baseVariants
 });
 
-/** Share icon button at the right end of the room name strip (`GameLobbyServerName`, 18 high, strip edge x = 783). */
+/** Share icon button inline with the room name strip (`GameLobbyServerName`, 18 high). */
 export const roomShareButtonRecipe = cva({
-  base: 'classic-lobby-share pointer-events-auto absolute top-166 right-17 box-border block size-18 cursor-pointer appearance-none border-0 bg-transparent p-0 text-game-fg-default hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-40',
+  base: 'classic-lobby-share pointer-events-auto box-border block size-18 shrink-0 cursor-pointer appearance-none border-0 bg-transparent px-2 py-2 text-game-fg-default hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-40',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });

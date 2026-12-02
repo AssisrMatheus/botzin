@@ -291,7 +291,7 @@ export function RoomModeFlag(props: { readonly mode?: RoomMode }) {
   return <UiRoomModeFlag label={m.menu_sandbox_mode()} mode={props.mode} />;
 }
 
-/** Renders the Share icon button at the right end of the room name. */
+/** Renders the Share icon button next to the room name. */
 export function RoomShareButton(props: {
   readonly disabled?: boolean;
   readonly onClick: () => void;
