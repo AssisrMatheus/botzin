@@ -5,6 +5,8 @@
 Findings about the original game. Every claim cites evidence; unverified claims are labelled `HYPOTHESIS`
 ([`../architecture/reverse-engineering.md`](../architecture/reverse-engineering.md)).
 
+The original release-note audit covers [1.13–1.17](changelog-recent.md), [1.11–1.12](changelog-middle.md) and [1.00–1.10](changelog-early.md).
+
 | Page                                                                     | Covers                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`binary-survey.md`](binary-survey.md)                                   | The install: executables, packing, asset inventory                                                                                                                                                                                                                                                                                                                        |

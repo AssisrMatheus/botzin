@@ -1,5 +1,14 @@
 import type { CombatFeedback } from '@botzin/snapshot/types';
 
+import { m } from '../../../../__generated__/paraglide/messages.js';
+
+/** The localized item description is resolved when the pickup is shown. */
+const pickupLabels = {
+  boobyTrap: m.menu_item_boobytrap,
+  doubleDamage: m.menu_item_doubledamage,
+  healthPack: m.menu_item_healthpack
+};
+
 /** The numeric and item profiles of ShapeNameHud, in authored GUI pixels and milliseconds. */
 // spec: docs/research/damage-counters.md#profiles-and-motion
 const NUMBER = { delay: 4000, offset: -20, shadow: false, travel: 50 } as const;
@@ -16,11 +25,7 @@ export const combatFeedbackLabel = (
     case 'heal':
       return { ...NUMBER, face: 1 as const, text: `+ ${String(amount)}` };
     default: {
-      const text = {
-        boobyTrap: 'SURPRISE!!!',
-        doubleDamage: 'DOUBLE DAMAGE',
-        healthPack: 'HEALTH'
-      }[feedback];
+      const text: string = pickupLabels[feedback]();
 
       return {
         delay: 3000,

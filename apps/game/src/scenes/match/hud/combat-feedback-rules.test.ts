@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
+import {
+  getLocale,
+  setLocale
+} from '../../../../__generated__/paraglide/runtime.js';
 import { combatFeedbackLabel } from './combat-feedback-rules.ts';
 
 // spec: docs/research/damage-counters.md#profiles-and-motion
@@ -21,6 +25,18 @@ describe('world-space combat feedback', () => {
       text: '+ 25',
       travel: 50
     });
+  });
+
+  test('uses the Portuguese descriptions on the Portuguese page', async () => {
+    const previous = getLocale();
+    try {
+      await setLocale('pt-BR', { reload: false });
+      expect(combatFeedbackLabel('boobyTrap', 0).text).toBe('SURPRESA!!!');
+      expect(combatFeedbackLabel('doubleDamage', 0).text).toBe('DANO DUPLO');
+      expect(combatFeedbackLabel('healthPack', 0).text).toBe('VIDA');
+    } finally {
+      await setLocale(previous, { reload: false });
+    }
   });
 
   test('shows the three original pickup descriptions with the item profile', () => {

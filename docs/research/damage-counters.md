@@ -19,6 +19,7 @@
   accumulation (`player.cs:1317-1322`).
 - Trap, double damage and health pickups broadcast the user's transform with profile 2
   (`script:base/server/item.cs:235,270,307`). Their English descriptions come from `lang/en-us.lng:43-45`.
+  The HUD resolves all three descriptions through the page locale using the inventory catalog.
   The health pack announces the pickup immediately. Its repair amount is a separate message from the repair step.
 - `clientCmdPushDisplay` forwards the text, position and type to `ShapeNameHud.pushDisplayText`
   (`script:base/client/game.cs:56-59`). These call sites and drawing routines use strings and bitmap glyphs for all

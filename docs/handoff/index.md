@@ -5,6 +5,8 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Original changelog audit](2026-12-02-original-changelog.md) traces historical fixes and the Portuguese pickup-label regression.
+
 [Client localization](2026-12-02-client-localization.md) records the English and Portuguese catalog checks and the client surfaces moved to Paraglide.
 
 [Projectile glow shadows](2026-12-02-projectile-shadows.md) covers the NovaGun lens and Modern sun shadow casters.
