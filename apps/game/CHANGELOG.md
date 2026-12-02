@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.12.2-18.34.28
+
+### Patch Changes
+
+- e8ff599: Show surprise-box pickup labels in the selected game language.
+- Publish main commit `e8ff599808916362102f2643e9cae4464293309d`.
+
 ## 2026.12.2-18.30.7
 
 ### Patch Changes
