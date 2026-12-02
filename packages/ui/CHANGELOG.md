@@ -1,5 +1,11 @@
 # @botzin/ui
 
+## 2026.12.2-19.15.2
+
+### Patch Changes
+
+- a23987e: Place the Share button beside the room name, with breathing room around its icon.
+
 ## 2026.12.2-18.19.27
 
 ### Patch Changes

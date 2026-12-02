@@ -1,5 +1,19 @@
 # @botzin/game
 
+## 2026.12.2-19.15.2
+
+### Minor Changes
+
+- c0052b2: The game now lives at `/en/game/` and `/br/game/`, the whole game scene. `/`, `/en/` and `/br/` redirect there, keeping the query and the fragment, so bookmarks, pinned versions and room or match links still open their game.
+
+### Patch Changes
+
+- Publish main commit `7a0ff9d33d6c2b67230aca127740957f6a6ea712`.
+- a23987e: Place the Share button beside the room name, with breathing room around its icon.
+- 7197a5e: Show live spectators the End game card after a round finishes or the last player leaves, and return them home like a player.
+- Updated dependencies [a23987e](https://github.com/AssisrMatheus/botzin/commit/a23987ee5a5c43f1d0cee93e6d37c3ec24e90069)
+  - @botzin/ui@2026.12.2-19.15.2
+
 ## 2026.12.2-18.34.28
 
 ### Patch Changes

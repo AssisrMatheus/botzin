@@ -1,5 +1,15 @@
 # @botzin/classic-directory-worker
 
+## 2026.12.2-19.15.2
+
+### Minor Changes
+
+- c0052b2: The game now lives at `/en/game/` and `/br/game/`, the whole game scene. `/`, `/en/` and `/br/` redirect there, keeping the query and the fragment, so bookmarks, pinned versions and room or match links still open their game.
+
+### Patch Changes
+
+- Publish main commit `7a0ff9d33d6c2b67230aca127740957f6a6ea712`.
+
 ## 2026.12.2-13.23.11
 
 ### Patch Changes

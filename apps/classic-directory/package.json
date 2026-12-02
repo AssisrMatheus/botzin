@@ -19,5 +19,5 @@
     "typecheck": "tsc --noEmit"
   },
   "type": "module",
-  "version": "2026.12.2-13.23.11"
+  "version": "2026.12.2-19.15.2"
 }
