@@ -2,7 +2,15 @@
 // A spectator's End game card: it shows when the verdict arrives, when the last player leaves mid-round, in either
 // event order, and Back or the automatic kick return home as a player leaving the card does.
 import { flush, render, screen } from '@botzin/ui-testing/render';
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test
+} from 'bun:test';
 import { useContext } from 'solid-js';
 
 import type { createObserverEnd } from '../classic-network/match-connection.ts';
@@ -41,6 +49,13 @@ void mock.module('../pages/_spectator-setup.ts', () => ({
   /** Any setup launches the match. */
   spectatorSetup: () => ({ match: 'x' })
 }));
+const actual = {
+  connection: await import('../classic-network/match-connection.ts'),
+  // The real page pulls the built WASM; where it is not built there is nothing to restore.
+  game: await import('./Game.tsx').catch(() => undefined),
+  proof: await import('../classic-network/round-proof.ts'),
+  setup: await import('../pages/_spectator-setup.ts')
+};
 const guard = await import('./leave-guard.ts');
 void mock.module('./leave-guard.ts', () => ({
   ...guard,
@@ -94,6 +109,20 @@ beforeEach(() => {
     if (ms === 10_000) timers.push({ fn, ms });
     return realSetTimeout(fn, ms);
   }) as never;
+});
+afterAll(() => {
+  // Bun's module mocks outlive the file: put the real modules back for the rest of the run.
+  void mock.module(
+    '../classic-network/match-connection.ts',
+    () => actual.connection
+  );
+  void mock.module('../classic-network/round-proof.ts', () => actual.proof);
+  void mock.module('../pages/_spectator-setup.ts', () => actual.setup);
+  void mock.module('./leave-guard.ts', () => guard);
+  if (actual.game) {
+    const { game } = actual;
+    void mock.module('./Game.tsx', () => game);
+  }
 });
 afterEach(() => {
   globalThis.setTimeout = realSetTimeout;
