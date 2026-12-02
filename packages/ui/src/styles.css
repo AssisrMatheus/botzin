@@ -37,6 +37,24 @@
  * a square bevel on the sliding thumb and a dark groove down the center of the track.
  * spec: docs/specs/ui/classic-menu.md#options-access */
 @layer components {
+  [data-game-ui] {
+    user-select: none;
+  }
+
+  [data-game-ui]
+    :where(
+      input,
+      textarea,
+      [contenteditable]:not([contenteditable='false']),
+      [role='log']
+    ) {
+    user-select: text;
+  }
+
+  [data-game-ui] [role='log'] {
+    pointer-events: auto;
+  }
+
   @supports selector(::-webkit-scrollbar) {
     [data-game-preset='classic'] *::-webkit-scrollbar {
       width: 15px;
