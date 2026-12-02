@@ -560,3 +560,140 @@ fn a_match_on_world_2_replays_deterministically() -> Check<()> {
     assert_eq!(again.events, reference.events, "two runs' events differ");
     Ok(())
 }
+
+/// Pushes a `RollingGrenade` (`TerraSeg`, `armingDelay 5000`, so it rolls) and returns its id.
+fn launch_rolling(state: &mut MatchState, position: Vec3, velocity: Vec3) -> u32 {
+    let id = botzin_sim::access::alloc_entity_id(state);
+    let (owner_bot, owner_client) = state
+        .bots
+        .first()
+        .map_or((0, 0), |bot| (bot.id, bot.client_id));
+
+    state
+        .projectiles
+        .push(botzin_game_schema::state::ProjectileState {
+            id,
+            weapon_id: "RollingGrenade".to_owned(),
+            owner_bot,
+            owner_client,
+            position,
+            velocity,
+            spawned_at_ms: state.tick * 32,
+            counter: 8,
+            exploded_at_ms: None,
+            follow: false,
+            launch_position: None,
+            pending_inheritance: false,
+            guided_velocity: None,
+        });
+    id
+}
+
+/// Changelog 1.17 lines 7 and 97-99 ("Terraseg falling off terrain", "Terraseg enters/sticks in ground", space map):
+/// on `world_2` a `TerraSeg` dropped on the real `spacemap.dif` deck rests on it (never below the deck's hit height,
+/// not armed before `armingDelay`), and one released over open space below the deck is contained by the
+/// `MissionArea` clamp (`bin:0x4b5bde`): it is removed or exploded within 34 ticks of leaving the area's `bottom`,
+/// and never reaches the `DeepSpace` kill volume as a live rolling shell.
+#[test]
+#[ignore = "reads the original DIF and DTS files from work/ (git-ignored)"]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "the assertions are the test; the Result only carries setup failures"
+)]
+fn a_rolling_terraseg_rests_on_the_space_deck_and_is_contained_over_the_void() -> Check<()> {
+    let pack = content()?;
+    let map = map(&pack)?;
+    let world = world(&pack)?;
+    let (mut state, _) = start_match(&pack, &world, &config([21, 22]), &clients())?;
+    let spawn = map.spawns.first().ok_or("no spawn")?;
+    let [px, py, pz] = spawn.position;
+    let deck = world
+        .cast_hit([px, py, pz + 5.0], [px, py, pz - 40.0])
+        .ok_or("the spawn sphere has no deck")?;
+    let moving = launch_rolling(&mut state, [px, py, deck.point[2] + 0.2], [12.0, 0.0, -2.0]);
+    let mut contact_x = None;
+    let mut rolled = false;
+    let resting = launch_rolling(&mut state, [px, py, deck.point[2] + 3.0], [0.0; 3]);
+    // The void: a grid column of the mission area where nothing lies between the top and well below `bottom`.
+    let [x0, y0, w, h] = map.mission_area.area;
+    let bottom = map.mission_area.bottom;
+    let hole = (0..40_u16)
+        .flat_map(|i| (0..40_u16).map(move |j| (i, j)))
+        .map(|(i, j)| {
+            [
+                x0 + w * (f32::from(i) + 0.5) / 40.0,
+                y0 + h * (f32::from(j) + 0.5) / 40.0,
+            ]
+        })
+        .find(|[x, y]| {
+            world
+                .cast_hit([*x, *y, bottom + 80.0], [*x, *y, bottom - 400.0])
+                .is_none()
+        })
+        .ok_or("no open column in the area")?;
+    let falling = launch_rolling(&mut state, [hole[0], hole[1], bottom + 4.0], [0.0; 3]);
+    let mut left_at = None;
+
+    for tick in 1_u32..=200 {
+        let input = TickInputs {
+            tick: state.tick + 1,
+            inputs: Vec::new(),
+        };
+        let _ = step_tick(&pack, &mut state, &input, &world)?;
+        if let Some(shell) = state.projectiles.iter().find(|p| p.id == moving) {
+            if let Some(x) = contact_x {
+                rolled |= shell.position[0] > x + 1.0 && shell.position[2] >= deck.point[2] - 0.1;
+            } else if shell.velocity[2] >= 0.0 && shell.position[2] < deck.point[2] + 0.2 {
+                contact_x = Some(shell.position[0]);
+            }
+        }
+        if let Some(shell) = state.projectiles.iter().find(|p| p.id == resting) {
+            assert!(
+                shell.position[2] >= deck.point[2] - 0.1,
+                "tick {tick}: the resting shell sank to {:?} through the deck at {}",
+                shell.position,
+                deck.point[2]
+            );
+        }
+        if left_at.is_none()
+            && state
+                .projectiles
+                .iter()
+                .find(|p| p.id == falling)
+                .is_some_and(|p| p.position[2] < bottom)
+        {
+            left_at = Some(tick);
+        }
+        if let Some(left) = left_at {
+            let alive = state
+                .projectiles
+                .iter()
+                .find(|p| p.id == falling)
+                .is_some_and(|p| p.exploded_at_ms.is_none());
+
+            assert!(
+                !alive || tick <= left + 34,
+                "tick {tick}: still a live rolling shell {} ticks after leaving the area",
+                tick - left
+            );
+            if !alive {
+                break;
+            }
+        }
+    }
+    assert!(
+        rolled,
+        "the moving shell must keep rolling after its first deck contact: {contact_x:?}"
+    );
+    let left = left_at.ok_or("the shell never left the area")?;
+
+    assert!(
+        state
+            .projectiles
+            .iter()
+            .find(|p| p.id == falling)
+            .is_none_or(|p| p.exploded_at_ms.is_some()),
+        "the shell left the area at tick {left} and is still rolling"
+    );
+    Ok(())
+}

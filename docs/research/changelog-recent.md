@@ -10,6 +10,8 @@ release; those requests are not proof that they shipped. The pickup-label change
 "Check" means narrowly scoped evidence or regression coverage is still needed; "historical" means obsolete
 implementation detail or an earlier behaviour superseded by 1.17.
 
+The [simulation follow-up](../handoff/2026-12-02-changelog-sim-audit.md) checks shield contacts, Space World rolling, spawn offsets, billboard collision, Rio Bravo teleports and the two-second firing boundary.
+
 ## 1.17 (lines 1–58)
 
 | Lines             | Changelog item                                                                                                                 | Port coverage / disposition                                                                                                                                                                                                                                                                                                                                                                                                         |

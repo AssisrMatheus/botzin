@@ -557,3 +557,65 @@ fn next_turn_levels_the_turn_clients_aim() {
         }
     }
 }
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// Changelog 1.11 line 384, "the shot must work with two seconds remaining": a charge held with the real
+/// trigger input and released exactly 2000 ms before the clock would end the turn (`game.cs:234`: 4000, the 15000 clock
+/// and 2000) still fires. `onStartFire` cancels the clock (`game.cs:367`..`:369`), `onFire` runs after `StartFire`'s
+/// 1000 ms, and the real stepper launches a shell at the charged power, not a tap's.
+fn charged_shot_released_two_seconds_before_expiry_still_fires() {
+    use crate::flight::BallisticFlight;
+
+    let expiry_ms = 4000 + 15_000 + 2000;
+    let release_ms = expiry_ms - 2000;
+    let mut sim = Sim::new(&[1, 2], [1, 2]);
+
+    sim.run_to(6000);
+    let shooter = sim.turn_client();
+
+    // Hold from 17 s (a two second charge) up to the release tick at 19 s.
+    while (sim.state.tick + 1) * TICK_MS < 17_000 {
+        sim.step_with(&[], &BallisticFlight);
+    }
+    while (sim.state.tick + 1) * TICK_MS < release_ms {
+        sim.step_with(&[shooter], &BallisticFlight);
+    }
+    assert_eq!(sim.state.turn.phase, TurnPhase::Active);
+    assert_eq!(sim.state.schedules.end_turn, Some(expiry_ms));
+    sim.step_with(&[], &BallisticFlight);
+    let releasing = sim.entered(TurnPhase::Releasing);
+
+    assert_eq!(releasing.len(), 1);
+    assert!(releasing[0].at_ms >= release_ms && releasing[0].at_ms < release_ms + TICK_MS);
+    assert_eq!(sim.state.turn.fire_client, Some(shooter));
+    assert_eq!(
+        sim.state.schedules.end_turn, None,
+        "the shot cancelled the clock"
+    );
+
+    while sim.state.tick * TICK_MS < expiry_ms && sim.entered(TurnPhase::Flying).is_empty() {
+        sim.step_with(&[], &BallisticFlight);
+    }
+    let fired = sim.game(|event| matches!(event, GameEvent::ShotFired { .. }).then_some(()));
+
+    assert_eq!(fired.len(), 1);
+    assert!(
+        fired[0].0.at_ms < expiry_ms,
+        "the shell left the barrel at {} ms",
+        fired[0].0.at_ms
+    );
+    let shell = sim.state.projectiles.first().expect("a flying shell");
+    let speed = shell.velocity.iter().map(|v| v * v).sum::<f32>().sqrt();
+
+    // `muzzleVelocity 60` times the two seconds of charge, not a tap's near-zero power.
+    assert!(
+        speed > 30.0,
+        "the shell has the charged launch velocity, got {speed}"
+    );
+    assert_eq!(
+        sim.entered(TurnPhase::Ending).len(),
+        0,
+        "the turn is still waiting on the shell"
+    );
+}

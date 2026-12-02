@@ -1,0 +1,31 @@
+# Changelog sim audit: rolling TerraSeg, Rio Bravo placements, last-two-seconds shot
+
+> **Status:** Built (tests only; no sim rule changed)
+
+Scope: the three families `docs/research/changelog-recent.md` and `changelog-middle.md` left at "check". Rio Bravo is
+`world_1` (`menu_mission_world_1_name`). Evidence order: decompiled scripts and the final `content.mvp.json`, then the
+real `.ter`, DTS and DIF files under `work/`. Nothing was played.
+
+## Added tests
+
+| Test                                                                                                                       | Pins                                                                                                                                                                                                                          | Evidence                                                        |
+| -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `sim/src/tests/turns.rs::charged_shot_released_two_seconds_before_expiry_still_fires`                                      | Real trigger input held from 17 s, released 2000 ms before the clock end (21 000 ms): `Releasing`, clock cancelled, one `ShotFired` before the old expiry, shell launched at charged speed, no `Ending` while the shell flies | `game.cs:234`, `:367`..`:369`, `singlecannon.cs` shot timings   |
+| `sim/src/tests/engineering.rs::rolling_grenade_stops_at_the_physical_shield_faces`                                         | Rolling `RollingGrenade` (`armingDelay 5000`) driven at the deployed `EnergyWall` faces from +y, -x and +x never passes the wall's centre and stops at its first face                                                         | `rollinggrenade.cs` datablock, `bin:0x4b610f` bounce            |
+| `sim/src/tests/engineering.rs::rolling_grenade_outside_the_mission_area_is_contained`                                      | A rolling shell under `MissionArea.bottom` or past the rectangle is armed or gone within 34 ticks                                                                                                                             | `bin:0x4b5bde` (`ballistics::next_counter`)                     |
+| `sim/tests/world_2.rs::a_rolling_terraseg_rests_on_the_space_deck_and_is_contained_over_the_void` (ignored, needs `work/`) | On the real `spacemap.dif` a shell rests on the deck and a shell over an open column is contained after leaving `bottom`                                                                                                      | same, real space geometry                                       |
+| `sim/tests/world_1.rs::spawns_stand_on_the_ground_clear_of_every_static_and_the_river` (ignored)                           | 300 seeds: every bot stands 1 above the ground, inside the area, clear of statics and the `DeepWater` trigger                                                                                                                 | `game.cs:1139`                                                  |
+| `sim/tests/world_1.rs::teleports_into_the_river_follow_the_scripted_landing_and_the_kill_trigger` (ignored)                | Real `TeleportGun` shells on the 25 river-bed cells: landing is on the `sc` 0..3.2 ladder, earlier boxes blocked, bot dies of `DeepWater` only where the trigger (z 23.06..43.06) is reached                                  | `teleportgun.cs:69`..`:99`, `fxdata.cs:2441`, `world_1.mis:903` |
+| `sim/tests/world_1.rs::teleports_at_the_statics_land_in_the_first_empty_box_or_refund` (ignored)                           | Teleports at 25 real faces of the bridges, trees, moai, skull and ribbons land in the first empty box or refund                                                                                                               | `teleportgun.cs:99`, `:120`                                     |
+
+Run: `cargo test -p botzin-sim --lib -- charged_shot rolling_grenade` and
+`cargo test -p botzin-sim --test world_1 --test world_2 --test statics -- --ignored`. All pass; clippy is clean.
+
+## Final geometry checks
+
+- A moving TerraSeg continues at least one world unit horizontally after its first Space World deck contact. The void test checks the 34-tick deadline on every live tick.
+- The original `weapons/wall/wall.dts` has five collision slots. `deployed_wall_original_collision` compares the extracted triangles and casts through the centre from both sides at eight heights. At local z = 0, the first face from negative y is at about +2.07, beyond the object origin. The sim hit agrees within 0.02 units. In the synthetic flat-floor setup a downward wall normal can displace the shell just below the floor. No original runtime trace establishes a divergence at that seam.
+- The OUTDOOR billboard DTS has zero collision planes. At both authored positions in Metal World v2 (`metalworld_2.mis:282-295`) the projectile ray crosses the billboard. The original-map metal spawn suite also passes.
+- Clipping static triangles against the unrotated bot box at every integer spawn offset found two overlapping cells on Arquipélago (BotG202Shape, sphere 7, offsets (-4,3) and (-4,4)). On Pântano, sphere 12 has one such cell for multiple bots (1,-3) and two more for BotG202Shape (0,-3 and 0,-2). All other sampled placements clear the static faces. These are contacts in the shipped geometry. The final spawn script casts down and normally accepts the point without a test against surrounding trees (`game.cs:617-635,1139`). A static overlap alone does not establish that movement is blocked after spawning.
+- Rio Bravo's landing checks independently clip polygons to the candidate box, including every earlier step of a successful landing. The final scripts apply the DeepWater trigger on overlap, without a teleport-specific damage exception.
+- The charged-shot check uses the first 32 ms simulation tick at or after the two-second boundary and requires a shot before the original deadline.

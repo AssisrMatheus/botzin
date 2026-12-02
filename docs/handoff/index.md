@@ -9,6 +9,8 @@ one before starting work.
 
 [Original changelog audit](2026-12-02-original-changelog.md) traces historical fixes and the Portuguese pickup-label regression.
 
+[Changelog sim audit](2026-12-02-changelog-sim-audit.md) adds regression tests for rolling TerraSeg containment and shields, Rio Bravo spawns and teleports, and the last-two-seconds shot.
+
 [Client localization](2026-12-02-client-localization.md) records the English and Portuguese catalog checks and the client surfaces moved to Paraglide.
 
 [Projectile glow shadows](2026-12-02-projectile-shadows.md) covers the NovaGun lens and Modern sun shadow casters.

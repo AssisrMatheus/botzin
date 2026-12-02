@@ -12,6 +12,7 @@
 //! `#[ignore]`d in a clean checkout. Run them with `cargo test -p botzin-sim --test swamp -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]
 
+mod placement_support;
 mod tick_support;
 
 use tick_support::tick_with;
@@ -578,6 +579,15 @@ fn every_spawn_is_above_the_terrain_and_clear_of_the_water() -> Check<()> {
                         let z = hit + SPAWN_OFFSET;
                         let body = WorldBox::player([x, y, z], *size);
 
+                        // The final mission still has these peripheral overlaps. Check all other eligible cells.
+                        let known_overlap = sphere.name == "spawnpoit_12"
+                            && ((dx == 1 && dy == -3)
+                                || (id == "BotG202Shape" && dx == 0 && matches!(dy, -3 | -2)));
+                        assert!(
+                            known_overlap || !placement_support::blocked(&world, &body, true),
+                            "{} {id} at {x},{y}",
+                            sphere.name
+                        );
                         assert!(killing_volume(map, &body).is_none(), "{} {id}", sphere.name);
                         assert_eq!(
                             water_coverage(block, world.fluid_masks().first(), &body),

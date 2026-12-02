@@ -799,3 +799,39 @@ fn a_match_on_metalworld_2_replays_deterministically() -> Check<()> {
     assert_eq!(again.events, reference.events, "two runs' events differ");
     Ok(())
 }
+
+/// The two OUTDOOR boards (M:282-295) have no authored collision detail. A projectile segment
+/// crossing either placement above its foot must be able to keep flying.
+#[test]
+#[ignore = "reads the original billboard DTS, mission and world geometry"]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "asserts collision at the two authored placements"
+)]
+fn billboard_placements_do_not_obstruct_teleport_projectiles() -> Check<()> {
+    let bytes = fs::read(root().join("work/assets/data/shapes/scene/outdoor.dts"))?;
+    let shape = botzin_dts_collision::CollisionShape::parse(&bytes)?;
+    assert_eq!(shape.plane_count(), 0);
+    let world = world(&content()?)?;
+    let mut boards = 0;
+    for object in mission_objects(&mission()?, "StaticShape") {
+        if object
+            .get("dataBlock")
+            .is_none_or(|name| name != "outdoorflash")
+        {
+            continue;
+        }
+        let [x, y, z]: Vec3 = floats(&object, "position")?
+            .try_into()
+            .map_err(|_| "invalid board position")?;
+        let height = z + f32::midpoint(shape.bounds()[0][2], shape.bounds()[1][2]);
+        assert!(
+            world
+                .cast_hit([x - 1.0, y, height], [x + 1.0, y, height])
+                .is_none()
+        );
+        boards += 1;
+    }
+    assert_eq!(boards, 2);
+    Ok(())
+}
