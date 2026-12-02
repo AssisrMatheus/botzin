@@ -129,6 +129,7 @@ describe('messages', () => {
       expect(Object.keys(messages).sort()).toEqual(Object.keys(base).sort());
 
       for (const [key, text] of Object.entries(base)) {
+        expect(messages[key]?.trim(), `${locale}: ${key}`).toBeTruthy();
         expect([key, placeholders(messages[key] ?? '')]).toEqual([
           key,
           placeholders(text)

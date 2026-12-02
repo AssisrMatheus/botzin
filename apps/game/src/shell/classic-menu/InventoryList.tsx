@@ -25,13 +25,10 @@ export type MenuItem = {
   readonly st: number;
 };
 
-/** Bot category label shared by both `en-us.lng` and `pt-br.lng` (`ItemType_Bot=Bot`). */
-const botCategoryLabel = () => 'Bot';
-
 /** Localized category names matching `$ItemTypeName[1..5]` (`base/main.cs:624-628`). */
 const CATEGORY_LABELS = {
   1: m.menu_weapon,
-  2: botCategoryLabel,
+  2: m.menu_bot_category,
   3: m.menu_item,
   4: m.menu_engineering,
   5: m.menu_drone
@@ -96,7 +93,10 @@ export function InventoryList(props: {
     });
   });
   const activeStripText = createMemo(() =>
-    props.artRoot.endsWith('/br') ? 'ativado' : 'active'
+    m.menu_inventory_active(
+      {},
+      { locale: props.artRoot.endsWith('/br') ? 'pt-BR' : 'en' }
+    )
   );
   const itemsById = createMemo(
     () => new Map(visibleItems().map((item) => [item.id, item] as const))

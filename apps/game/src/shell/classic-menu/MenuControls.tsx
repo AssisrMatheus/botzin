@@ -18,7 +18,7 @@ import { createMemo, Show } from 'solid-js';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { menuAction } from './commands.ts';
-import { buttonLabels } from './labels.ts';
+import { buttonLabels, meterLabels } from './labels.ts';
 import {
   type MenuControl,
   type MenuLayouts,
@@ -73,7 +73,7 @@ const textFieldSurface = (profile: string | undefined): TextFieldSurface =>
 const inputLabel = (name: string) => {
   if (name === 'txtgamepass') return m.menu_lock();
   if (name === 'txtgamename') return m.menu_name();
-  if (name === 'FindID') return 'ID';
+  if (name === 'FindID') return m.menu_player_id();
   if (name === 'FindNick') return m.menu_nickname();
   return m.menu_chat();
 };
@@ -405,7 +405,7 @@ export function MenuControls(props: {
             : 'meter';
       const gauge = (
         <Gauge
-          aria-label={c.name || m.menu_setting()}
+          aria-label={meterLabels[c.name]?.() ?? m.menu_setting()}
           class={menuPart({
             class: pattern === 'meter' ? undefined : 'border-0',
             part: 'meter'

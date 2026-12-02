@@ -88,9 +88,9 @@ test('clicking any position on a volume bar sets that percentage and other meter
       null
     );
     for (const [name, fill] of [
-      ['GameLobbyCargoProgress', '--game-mask-cargo-cells'],
-      ['HTValProgress', '--game-pattern-avatar-fill'],
-      ['mvolume', '--game-mask-meter-stripes']
+      ['Cargo', '--game-mask-cargo-cells'],
+      ['HT', '--game-pattern-avatar-fill'],
+      ['Master volume', '--game-mask-meter-stripes']
     ] as const) {
       const meter = view.container.querySelector(
         `[role="meter"][aria-label="${name}"]`

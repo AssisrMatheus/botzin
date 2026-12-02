@@ -11,6 +11,8 @@ import type {
 import type { MenuControl } from './layout.ts';
 import type { MenuData } from './model.ts';
 
+import { m } from '../../../__generated__/paraglide/messages.js';
+
 /** The authored GUI filenames in Rust screen and overlay order. */
 export const screens = [
   'mainMenuGui.gui',
@@ -31,125 +33,93 @@ export const overlays = [
   'endGameDlg.gui'
 ] as const;
 
-type LocalizedMission = {
-  readonly br: { readonly desc: string; readonly name: string };
-  readonly en: { readonly desc: string; readonly name: string };
-};
-
-// Original mission names and tooltips from `missionList.cs:1-103`, `en-us.lng:475-494`, and `pt-br.lng:431-446`.
-// `pt-br.lng` ends at `Map_Islands_name`, so G2 maps (`metalworld_2`, `deadcolony`) keep the shipped English strings.
-const MISSION_TEXT: Readonly<Record<string, LocalizedMission>> = {
+// Original mission names and tooltips from missionList.cs:1-103, en-us.lng:475-494 and pt-br.lng:431-446.
+const MISSION_TEXT = {
   deadcolony: {
-    br: {
-      desc: 'Where the vanishes has no signs...',
-      name: 'Ghost Zone'
-    },
-    en: {
-      desc: 'Where the vanishes has no signs...',
-      name: 'Ghost Zone'
-    }
+    desc: m.menu_mission_deadcolony_desc,
+    name: m.menu_mission_deadcolony_name
   },
   iceland: {
-    br: {
-      desc: 'Aqui boa pontaria e essencial',
-      name: 'Mundo Gelado'
-    },
-    en: {
-      desc: 'Marksmanship is essential here',
-      name: 'Ice World'
-    }
+    desc: m.menu_mission_iceland_desc,
+    name: m.menu_mission_iceland_name
   },
   islands: {
-    br: {
-      desc: 'Paraíso Tropical',
-      name: 'Arquipélago'
-    },
-    en: {
-      desc: 'Tropical Paradise',
-      name: 'Archipelago'
-    }
+    desc: m.menu_mission_islands_desc,
+    name: m.menu_mission_islands_name
   },
   metalworld_2: {
-    br: {
-      desc: 'Far away from Metal World...',
-      name: 'Acid World'
-    },
-    en: {
-      desc: 'Far away from Metal World...',
-      name: 'Acid World'
-    }
+    desc: m.menu_mission_metalworld_2_desc,
+    name: m.menu_mission_metalworld_2_name
   },
-  swamp: {
-    br: {
-      desc: 'Fase de terror',
-      name: 'Pântano'
-    },
-    en: {
-      desc: 'Horror World',
-      name: 'Swamp'
-    }
-  },
+  swamp: { desc: m.menu_mission_swamp_desc, name: m.menu_mission_swamp_name },
   world_1: {
-    br: {
-      desc: 'Aqui boa pontaria e essêncial',
-      name: 'Rio Bravo'
-    },
-    en: {
-      desc: 'Marksmanship is essential here',
-      name: 'Brave River'
-    }
+    desc: m.menu_mission_world_1_desc,
+    name: m.menu_mission_world_1_name
   },
   world_2: {
-    br: {
-      desc: 'Não caia no vazio... Você não voltará!',
-      name: 'Mundo Espacial'
-    },
-    en: {
-      desc: "Don't fall into the void... You will not be back!",
-      name: 'Space World'
-    }
+    desc: m.menu_mission_world_2_desc,
+    name: m.menu_mission_world_2_name
   },
   world_3: {
-    br: {
-      desc: 'O Reino de Netuno',
-      name: 'Mundo Maritimo'
-    },
-    en: {
-      desc: "Neptune's Kingdom",
-      name: 'Water World'
-    }
+    desc: m.menu_mission_world_3_desc,
+    name: m.menu_mission_world_3_name
   },
   world_4: {
-    br: {
-      desc: 'Mire com cuidado e nao caia na Lava!',
-      name: 'Mundo Vulcânico'
-    },
-    en: {
-      desc: "Aim carefully and don't fall in the Lava!",
-      name: 'Vulcan World'
-    }
+    desc: m.menu_mission_world_4_desc,
+    name: m.menu_mission_world_4_name
   },
   world_5: {
-    br: {
-      desc: 'Nenhuma forma de vida biológica pode habitar este mundo.',
-      name: 'Mundo Metalico'
-    },
-    en: {
-      desc: 'No biological life form can survive in this world.',
-      name: 'Metal World'
-    }
+    desc: m.menu_mission_world_5_desc,
+    name: m.menu_mission_world_5_name
   }
-};
+} satisfies Record<string, { desc: () => string; name: () => string }>;
 
-// Original bot display names from `originals/scripts/decompiled/base/main.cs:672-682` (`scanItems()`).
-const BOT_NAMES: Readonly<Record<string, string>> = {
-  bot01shape: 'G1 BABYBOY',
-  bot02shape: 'G1 SMARTY-M',
-  bot04shape: 'G1 BABYFAT',
-  bot05shape: 'G1 SATURN',
-  bot06shape: 'G1 LEGSPHERE',
-  botg201shape: 'G2 BOT-G201',
-  botg202shape: 'G2 BOT-G202'
+// Original item descriptions from the language overlay and scanItems() bot display names.
+const ITEM_NAMES = {
+  assaultpistol: m.port_weapon_AssaultPistol,
+  assaultrifle: m.ItemDesc_AssaultRifle,
+  boobytrap: m.menu_item_boobytrap,
+  bot01shape: m.menu_item_bot01shape,
+  bot02shape: m.menu_item_bot02shape,
+  bot04shape: m.menu_item_bot04shape,
+  bot05shape: m.menu_item_bot05shape,
+  bot06shape: m.menu_item_bot06shape,
+  bot10shape: m.menu_item_bot10shape,
+  bot11shape: m.menu_item_bot11shape,
+  bot12shape: m.menu_item_bot12shape,
+  botg201shape: m.menu_item_botg201shape,
+  botg202shape: m.menu_item_botg202shape,
+  decoyproducer: m.ItemDesc_DecoyProducer,
+  doubledamage: m.menu_item_doubledamage,
+  dualcannon: m.ItemDesc_DualCannon,
+  dualcannong2: m.port_weapon_DualCannonG2,
+  flakcannon: m.ItemDesc_FlakCannon,
+  grenadelauncher: m.ItemDesc_GrenadeLauncher,
+  guidedmissile: m.ItemDesc_GuidedMissile,
+  guidedteleport: m.port_weapon_GuidedTeleport,
+  healthpack: m.menu_item_healthpack,
+  lightdualcannon: m.ItemDesc_LightDualCannon,
+  lightdualcannong2: m.port_weapon_LightDualCannonG2,
+  lightflakcannon: m.ItemDesc_LightFlakCannon,
+  lightrocketlauncher: m.ItemDesc_LightRocketLauncher,
+  lightrollinggrenade: m.ItemDesc_LightRollingGrenade,
+  lightsniperrifle: m.ItemDesc_LightSniperRifle,
+  lightsubflakcannon: m.port_weapon_LightSubFlakCannon,
+  lightvulcangun: m.port_weapon_LightVulcanGun,
+  machinegun: m.ItemDesc_MachineGun,
+  novagun: m.ItemDesc_NovaGun,
+  repairdrone: m.menu_item_repairdrone,
+  repairdroneg2: m.menu_item_repairdroneg2,
+  rocketlauncher: m.ItemDesc_RocketLauncher,
+  rollinggrenade: m.ItemDesc_RollingGrenade,
+  shielddrone: m.menu_item_shielddrone,
+  shielddroneg2: m.menu_item_shielddroneg2,
+  singlecannon: m.ItemDesc_SingleCannon,
+  sniperrifle: m.ItemDesc_SniperRifle,
+  subflakcannon: m.port_weapon_SubFlakCannon,
+  teleportgun: m.ItemDesc_TeleportGun,
+  vulcangun: m.port_weapon_VulcanGun,
+  wallpistol: m.ItemDesc_WallPistol
 };
 
 /** Selects the active language overlay key from the loaded menu art root. */
@@ -161,34 +131,36 @@ export const missionName = (data: MenuData, stem: string) =>
   localizedMissionName(stem, menuLocale(data));
 
 /** Reads an original mission label for a screen with its own locale context. */
-export function localizedMissionName(
-  stem: string,
-  locale: keyof LocalizedMission
-) {
+export function localizedMissionName(stem: string, locale: 'br' | 'en') {
   const key = stem.toLowerCase();
   const entry = Object.hasOwn(MISSION_TEXT, key)
-    ? MISSION_TEXT[key]
+    ? MISSION_TEXT[key as keyof typeof MISSION_TEXT]
     : undefined;
-  return entry ? entry[locale].name : stem;
+  return entry
+    ? entry.name({}, { locale: locale === 'br' ? 'pt-BR' : 'en' })
+    : stem;
 }
 
 /** Resolves a mission's localized tooltip description from the original language tables. */
 export const missionDescription = (data: MenuData, stem: string) => {
   const key = stem.toLowerCase();
   const entry = Object.hasOwn(MISSION_TEXT, key)
-    ? MISSION_TEXT[key]
+    ? MISSION_TEXT[key as keyof typeof MISSION_TEXT]
     : undefined;
-  return entry ? entry[menuLocale(data)].desc : '';
+  return entry
+    ? entry.desc({}, { locale: menuLocale(data) === 'br' ? 'pt-BR' : 'en' })
+    : '';
 };
 
 /** Resolves an item or bot through the current locale's original .lng table and `scanItems()` names. */
 export const itemName = (data: MenuData, className: string) => {
   const key = className.toLowerCase();
-  return (
-    (Object.hasOwn(data.text.items, key) ? data.text.items[key] : undefined) ??
-    (Object.hasOwn(BOT_NAMES, key) ? BOT_NAMES[key] : undefined) ??
-    className
-  );
+  const message = Object.hasOwn(ITEM_NAMES, key)
+    ? ITEM_NAMES[key as keyof typeof ITEM_NAMES]
+    : undefined;
+  return message
+    ? message({}, { locale: menuLocale(data) === 'br' ? 'pt-BR' : 'en' })
+    : (data.text.items[key] ?? className);
 };
 
 /** Host settings reflect the latest acknowledged server snapshot in a room. */

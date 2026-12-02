@@ -21,7 +21,7 @@ const messages: Readonly<Record<string, () => string>> = {
   'unknown-room': m.port_lobby_room
 };
 
-/** Preserves unexpected diagnostics while giving players an actionable message for known rejections. */
+/** Resolves directory rejections in the active language. */
 export const lobbyNotice = (message: string) => {
   if (message.startsWith('Invalid room fragment:')) return m.port_lobby_room();
   const generation =
@@ -29,7 +29,8 @@ export const lobbyNotice = (message: string) => {
       message
     )?.[1];
   if (generation) return m.port_lobby_room_generation({ generation });
-  return Object.hasOwn(messages, message)
-    ? (messages[message]?.() ?? message)
-    : message;
+  const resolve = Object.hasOwn(messages, message)
+    ? messages[message]
+    : undefined;
+  return resolve ? resolve() : m.menu_error();
 };

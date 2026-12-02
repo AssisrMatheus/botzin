@@ -61,3 +61,18 @@ export const buttonLabels: Readonly<Record<string, () => string>> = {
   'serverlist/b04': m.menu_create,
   'serverlist/b05': m.menu_play
 };
+
+/** Accessible names for original progress controls and volume meters. */
+export const meterLabels: Readonly<Record<string, () => string>> = {
+  GameLobbyCargoProgress: m.menu_meter_cargo,
+  gvolume: m.menu_meter_effects,
+  HTValProgress: m.menu_meter_ht,
+  IQValProgress: m.menu_meter_iq,
+  ivolume: m.menu_meter_music,
+  mvolume: m.menu_meter_master,
+  OP_GammaSlider: m.menu_meter_gamma,
+  precision: m.menu_precision,
+  smouse: m.menu_meter_mouse,
+  SPValProgress: m.menu_meter_sp,
+  STValProgress: m.menu_meter_st
+};

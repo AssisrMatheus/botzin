@@ -92,10 +92,11 @@ describe('the status overlays', () => {
     expect(bar?.[0]).not.toContain('aria-valuenow');
   });
 
-  test('an error overlay appends the error detail to the message', () => {
+  test('an error overlay shows localized copy without raw diagnostic text', () => {
     const message = m.port_status_error({}, { locale: 'en' });
 
-    expect(renderStatus('error')).toContain(message.concat(' detail'));
+    expect(renderStatus('error')).toContain(message);
+    expect(renderStatus('error')).not.toContain(message.concat(' detail'));
   });
 
   test('ready shows no overlay', () => {

@@ -7,6 +7,7 @@ import { parseRoomFragment } from '@botzin/transport/room-url';
 import type { ActiveMatchRecord, RecordStorage } from './active-match.ts';
 import type { Versions } from './versions.ts';
 
+import { m } from '../../../__generated__/paraglide/messages.js';
 import { clearActiveMatch, readActiveMatch } from './active-match.ts';
 import { parseClientReleases, ReleaseFileError } from './release-files.ts';
 
@@ -87,14 +88,14 @@ export const decideBoot = (input: {
     if (input.published === undefined) {
       return {
         kind: 'unavailable',
-        reason: `the match in room ${record.room} needs client ${required}, and the list of published clients could not be read`
+        reason: m.port_boot_unavailable({ required, room: record.room })
       };
     }
 
     if (!input.published.includes(required)) {
       return {
         kind: 'cleared',
-        reason: `the match in room ${record.room} needs client ${required}, which is no longer published`
+        reason: m.port_boot_cleared({ required, room: record.room })
       };
     }
 
@@ -200,7 +201,7 @@ export const bootNotice = (decision: PageDecision): string | undefined => {
       return undefined;
     }
     case 'invite': {
-      return `You are in a match in room ${decision.room}: open your invite link to rejoin it.`;
+      return m.port_boot_invite({ room: decision.room });
     }
   }
 };

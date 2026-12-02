@@ -133,7 +133,7 @@ describe('the turn-start messages (script:base/server/game.cs:220-224)', () => {
 });
 
 describe('the end of the game (script:base/server/game.cs:1305-1309)', () => {
-  test('one client sees "Fim de jogo" for EndDelay and it replaces the turn line', () => {
+  test('one client sees the localized game-over notice for EndDelay and it replaces the turn line', () => {
     const [, over] = run([
       tick(0, 1, 0, 'starting', { clients: 1 }),
       tick(500, 1, 0, 'over', { clients: 1, gameOver: true })
@@ -141,7 +141,7 @@ describe('the end of the game (script:base/server/game.cs:1305-1309)', () => {
 
     expect(over?.center).toEqual({
       lines: 1,
-      text: 'Fim de jogo',
+      text: 'Game over',
       untilMs: 500 + END_MS
     });
   });

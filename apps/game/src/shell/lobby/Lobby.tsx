@@ -245,7 +245,7 @@ export function Lobby(props: {
         });
         if (!mounted) return;
         if (decision instanceof Error) {
-          setNotice(decision.message);
+          setNotice(m.port_status_error());
           return;
         }
         const bootMessage = bootNotice(decision);
@@ -276,8 +276,8 @@ export function Lobby(props: {
             });
         });
       };
-      void start().catch((error: unknown) => {
-        if (mounted) setNotice(String(error));
+      void start().catch(() => {
+        if (mounted) setNotice(m.port_status_error());
       });
       /** Releases the socket before this document enters the back-forward cache. */
       const stop = () => {

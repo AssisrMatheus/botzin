@@ -130,8 +130,8 @@ export function ClassicOptions(props: {
         if (!alive || controller.signal.aborted) return;
         benchmarkAbort = undefined;
         const message =
-          error instanceof Error && error.message
-            ? error.message
+          error instanceof Error && error.message === 'WebGPU device lost'
+            ? m.menu_benchmark_error_device_lost()
             : m.menu_benchmark_error_unknown();
         setBenchmark({ message, phase: 'error' });
       }

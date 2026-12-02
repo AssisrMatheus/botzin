@@ -114,7 +114,7 @@ test('the Precision row steps and clamps precision and shows on the Misc panel o
     /** The Precision meter's reading. */
     const reading = () =>
       view.container
-        .querySelector('[role="meter"][aria-label="precision"]')
+        .querySelector('[role="meter"][aria-label="Precision"]')
         ?.getAttribute('aria-valuenow');
     expect(reading()).toBe('50');
     expect(
@@ -146,7 +146,7 @@ test('the Precision row steps and clamps precision and shows on the Misc panel o
     expect(reading()).toBe('20');
     setTab(0);
     flush();
-    expect(view.container.querySelector('[aria-label="precision"]')).toBe(null);
+    expect(view.container.querySelector('[aria-label="Precision"]')).toBe(null);
     expect(view.container.querySelector('[data-menu-value]')).toBe(null);
   } finally {
     view.unmount();

@@ -185,18 +185,30 @@ const MatchPanel = (props: {
   readonly live: LiveText | undefined;
   readonly match: MatchHud;
 }) => (
-  <section aria-label="Match" class="panel match" data-testid="hud-match">
-    <h2>Match</h2>
+  <section
+    aria-label={m.port_debug_match()}
+    class="panel match"
+    data-testid="hud-match"
+  >
+    <h2>{m.port_debug_match()}</h2>
     <dl>
-      <Field label="Phase" testId="hud-phase" value={props.match.phase} />
-      <Field label="Turn" testId="hud-turn" value={props.match.turnNum} />
       <Field
-        label="Active"
+        label={m.port_debug_phase()}
+        testId="hud-phase"
+        value={props.match.phase}
+      />
+      <Field
+        label={m.port_debug_turn()}
+        testId="hud-turn"
+        value={props.match.turnNum}
+      />
+      <Field
+        label={m.port_debug_active()}
         testId="hud-turn-client"
         value={props.match.turnClient ?? '-'}
       />
       <LiveField
-        label="Clock"
+        label={m.port_debug_clock()}
         live={props.live}
         liveKey="clock"
         testId="hud-clock"
@@ -211,17 +223,25 @@ const MatchPanel = (props: {
           />
         )}
       </For>
-      <Field label="Ammo" testId="hud-ammo" value={props.match.ammo ?? '-'} />
+      <Field
+        label={m.port_debug_ammo()}
+        testId="hud-ammo"
+        value={props.match.ammo ?? '-'}
+      />
       <LiveField
-        label="Power"
+        label={m.port_debug_power()}
         live={props.live}
         liveKey="power"
         testId="hud-power"
         value={powerText(props.match.power)}
       />
-      <LiveDigits label="Tick" live={props.live} testId="hud-tick" />
+      <LiveDigits
+        label={m.port_debug_tick()}
+        live={props.live}
+        testId="hud-tick"
+      />
       <Field
-        label="Event"
+        label={m.port_debug_event()}
         testId="hud-last-event"
         value={props.match.lastEvent ?? '-'}
       />
@@ -231,31 +251,37 @@ const MatchPanel = (props: {
 
 /** The network panel of a rollback match: the module's status and counters. */
 const NetPanel = (props: { readonly net: NetHud }) => (
-  <section aria-label="Network" class="panel net" data-testid="hud-net">
-    <h2>Network</h2>
+  <section
+    aria-label={m.port_debug_network()}
+    class="panel net"
+    data-testid="hud-net"
+  >
+    <h2>{m.port_debug_network()}</h2>
     <dl>
-      <dt>Link</dt>
+      <dt>{m.port_debug_link()}</dt>
       <dd data-testid="hud-net-status">
         {props.net.status === 'failed'
-          ? 'Connection failed'
+          ? m.port_debug_connection_failed()
           : props.net.status === 'reconnecting'
-            ? 'Reconnecting…'
+            ? m.port_debug_reconnecting()
             : props.net.status}
       </dd>
-      <dt>Client</dt>
+      <dt>{m.port_debug_client()}</dt>
       <dd data-testid="hud-net-client">{props.net.client ?? '-'}</dd>
-      <dt>Delay</dt>
+      <dt>{m.port_debug_delay()}</dt>
       <dd data-testid="hud-net-delay">{props.net.delay}</dd>
-      <dt>Confirmed</dt>
+      <dt>{m.port_debug_confirmed()}</dt>
       <dd data-testid="hud-net-confirmed">{props.net.confirmedTick}</dd>
-      <dt>Rollbacks</dt>
+      <dt>{m.port_debug_rollbacks()}</dt>
       <dd data-testid="hud-net-rollbacks">{props.net.rollbacks}</dd>
-      <dt>Stalls</dt>
+      <dt>{m.port_debug_stalls()}</dt>
       <dd data-testid="hud-net-stalls">{props.net.stalls}</dd>
-      <dt>Predicted</dt>
+      <dt>{m.port_debug_predicted()}</dt>
       <dd data-testid="hud-net-predicted">{props.net.predicted}</dd>
-      <dt>Desync</dt>
-      <dd data-testid="hud-net-desync">{props.net.desync ? 'yes' : 'no'}</dd>
+      <dt>{m.port_debug_desync()}</dt>
+      <dd data-testid="hud-net-desync">
+        {props.net.desync ? m.port_debug_yes() : m.port_debug_no()}
+      </dd>
     </dl>
   </section>
 );
@@ -278,22 +304,26 @@ const ShellPanel = (
     | 'terrain'
   >
 ) => (
-  <section aria-label="Shell panel" class="panel" data-testid="hud-panel">
-    <h1>Botzin shell</h1>
+  <section
+    aria-label={m.port_debug_shell_panel()}
+    class="panel"
+    data-testid="hud-panel"
+  >
+    <h1>{m.port_debug_botzin_shell()}</h1>
     <dl>
-      <dt>Status</dt>
+      <dt>{m.port_debug_status()}</dt>
       <dd data-testid="hud-status">{props.status}</dd>
-      <dt>Backend</dt>
-      <dd data-testid="hud-backend">{props.backend ?? 'none'}</dd>
-      <dt>Canvas</dt>
+      <dt>{m.port_debug_backend()}</dt>
+      <dd data-testid="hud-backend">{props.backend ?? m.port_debug_none()}</dd>
+      <dt>{m.port_debug_canvas()}</dt>
       <dd data-testid="hud-device">{props.device}</dd>
-      <dt>HUD scale</dt>
+      <dt>{m.port_debug_hud_scale()}</dt>
       <dd data-testid="hud-scale">{props.scale}</dd>
-      <dt>Terrain</dt>
+      <dt>{m.port_debug_terrain()}</dt>
       <dd data-testid="hud-terrain">
-        {props.terrain ? 'dev terrain' : 'flat'}
+        {props.terrain ? m.port_debug_dev_terrain() : m.port_debug_flat()}
       </dd>
-      <dt>Laps</dt>
+      <dt>{m.port_debug_laps()}</dt>
       <dd data-testid="hud-laps">{props.laps}</dd>
     </dl>
     <div class="buttons">
@@ -306,7 +336,7 @@ const ShellPanel = (
         }}
         type="button"
       >
-        Labels
+        {m.port_debug_labels()}
       </button>
       <button
         aria-pressed={props.paused ? 'true' : 'false'}
@@ -316,7 +346,7 @@ const ShellPanel = (
         }}
         type="button"
       >
-        Pause
+        {m.port_debug_pause()}
       </button>
       <button
         data-testid="hud-reset"
@@ -325,10 +355,10 @@ const ShellPanel = (
         }}
         type="button"
       >
-        Reset
+        {m.port_debug_reset()}
       </button>
       <button
-        aria-label="Smaller HUD"
+        aria-label={m.port_debug_hud_smaller()}
         data-testid="hud-smaller"
         onClick={() => {
           props.onStepScale(-1);
@@ -338,7 +368,7 @@ const ShellPanel = (
         A-
       </button>
       <button
-        aria-label="Larger HUD"
+        aria-label={m.port_debug_hud_larger()}
         data-testid="hud-larger"
         onClick={() => {
           props.onStepScale(1);
@@ -398,7 +428,7 @@ const DebugPanels = (props: PureHudProps) => {
           }}
           type="button"
         >
-          Debug
+          {m.port_debug_debug()}
         </button>
       </Show>
       <Show when={props.match}>
@@ -436,11 +466,7 @@ export const PureHud = (props: PureHudProps) => {
                 'background-image': `url("${menuArtRoot(getLocale())}/common/popup/${shown().role === 'status' ? 'bg_loading' : 'bg_singlebutton'}.png")`
               }}
             >
-              <span>
-                {props.status === 'error'
-                  ? `${shown().text()} ${props.message}`
-                  : shown().text()}
-              </span>
+              <span>{shown().text()}</span>
               <Show when={props.status === 'loading'}>
                 <div
                   aria-label={m.port_status_loading()}

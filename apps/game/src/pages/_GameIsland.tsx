@@ -91,7 +91,7 @@ export function GameIsland() {
           watch: watching ? link : null
         });
       })
-      .catch((reason: unknown) => setError(String(reason)));
+      .catch(() => setError(m.port_status_error()));
     return removeLeaveGuard;
   });
   return (
@@ -293,7 +293,7 @@ function MatchEntry(props: {
             startOnLogin,
             verifyToken
           });
-      } catch (failure: unknown) {
+      } catch {
         if (!mounted()) return;
         retryOnNetwork = Boolean(savedRoom());
         if (retryOnNetwork && navigator.onLine)
@@ -302,10 +302,7 @@ function MatchEntry(props: {
           }, 5000);
         if (retryOnNetwork && !navigator.onLine)
           setError(m.menu_reconnecting());
-        else
-          setError(
-            failure instanceof Error ? failure.message : m.menu_unavailable()
-          );
+        else setError(m.menu_unavailable());
       }
     };
     /** Lets the player explicitly move the session back to this window. */
