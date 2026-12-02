@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.12.2-13.5.46
+
+### Patch Changes
+
+- ead629e: Restore Bot 07’s full idle animation when no weapon is equipped.
+- Publish main commit `ead629efa208f7edce8b77e9c7d15875617421e4`.
+
 ## 2026.12.2-3.3.53
 
 ### Patch Changes

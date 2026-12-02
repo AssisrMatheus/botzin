@@ -1,5 +1,11 @@
 # @botzin/dts-to-gltf
 
+## 2026.12.2-13.5.46
+
+### Patch Changes
+
+- Publish main commit `ead629efa208f7edce8b77e9c7d15875617421e4`.
+
 ## 2026.11.28-19.42.33
 
 ### Patch Changes
