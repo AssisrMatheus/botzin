@@ -87,13 +87,18 @@ describe('the status overlays', () => {
     }
   );
 
-  test('loading without a reported fraction exposes indeterminate progress', () => {
-    const bar = /<div[^>]*role="progressbar"[^>]*>/u.exec(
-      renderStatus('loading')
-    );
-    expect(bar).not.toBeNull();
-    expect(bar?.[0]).not.toContain('aria-valuenow');
-  });
+  test.each(['booting', 'loading'] as const)(
+    '%s without a reported fraction shows the indeterminate power gauge',
+    (status) => {
+      const html = renderStatus(status);
+      expect(html).toContain('match-loading-fill');
+      expect(html).not.toContain('loading-activity');
+      expect(html).toContain('--gui-gauge-fraction:1');
+      const bar = /<div[^>]*role="progressbar"[^>]*>/u.exec(html);
+      expect(bar).not.toBeNull();
+      expect(bar?.[0]).not.toContain('aria-valuenow');
+    }
+  );
 
   test('an error overlay shows the failure reason and recovery action', () => {
     const message = m.port_status_error({}, { locale: 'en' });

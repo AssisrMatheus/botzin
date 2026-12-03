@@ -20,7 +20,6 @@ import { m } from '../../__generated__/paraglide/messages.js';
 import { getLocale } from '../../__generated__/paraglide/runtime.js';
 import { menuArtRoot } from './classic-menu/menu-assets.ts';
 import { clockText, powerText, TICK_DIGITS, writeDigits } from './live-text.ts';
-import { LoadingActivity } from './LoadingActivity.tsx';
 import { useHotkey } from './shortcuts/bindings.ts';
 
 /** Everything the HUD shows. */
@@ -484,9 +483,6 @@ export const PureHud = (props: PureHudProps) => {
                   <br />
                   {props.message}
                 </Show>
-                <Show when={shown().role === 'status'}>
-                  <LoadingActivity />
-                </Show>
               </span>
               <Show when={shown().role === 'alert'}>
                 <button
@@ -497,7 +493,7 @@ export const PureHud = (props: PureHudProps) => {
                   {m.menu_ok()}
                 </button>
               </Show>
-              <Show when={props.status === 'loading'}>
+              <Show when={shown().role === 'status'}>
                 <div
                   aria-label={m.port_status_loading()}
                   aria-valuemax={1}
@@ -515,10 +511,10 @@ export const PureHud = (props: PureHudProps) => {
                     max={1}
                     min={0}
                     pattern="meter"
-                    value={props.loading ?? 0}
+                    value={props.loading ?? 1}
                   >
                     <GaugeTrack>
-                      <GaugeFill />
+                      <GaugeFill class="match-loading-fill" />
                     </GaugeTrack>
                   </Gauge>
                 </div>

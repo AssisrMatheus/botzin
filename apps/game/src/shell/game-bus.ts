@@ -109,7 +109,7 @@ export type GameState = {
   /** Name of the three.js backend, `WebGPUBackend` when the renderer is up. */
   readonly backend: null | string;
   /**
-   * Share of the loading scene's blocking bundles that has arrived, 0 to 1, or null when nothing is loading. It only
+   * Share of the loading scene's blocking bundles that has arrived, 0 to 1, or null until a total is known or after loading. It only
    * moves forward: a manifest that raises the byte total never lowers the shown share.
    */
   // spec: docs/specs/game/engine/engine-and-scene.md#the-ui-boundary
@@ -361,8 +361,8 @@ export const reduce = (state: GameState, action: GameAction): GameState => {
   switch (action.type) {
     case 'assets/progress': {
       // spec: docs/specs/game/engine/engine-and-scene.md#the-ui-boundary
-      const share =
-        action.total > 0 ? Math.min(1, action.loaded / action.total) : 0;
+      if (!(action.total > 0)) return state;
+      const share = Math.min(1, action.loaded / action.total);
       const loading = Math.max(state.loading ?? 0, share);
 
       return loading === state.loading ? state : { ...state, loading };
@@ -404,7 +404,7 @@ export const reduce = (state: GameState, action: GameAction): GameState => {
     case 'renderer/failed':
       return { ...state, message: action.message, status: action.status };
     case 'renderer/loading':
-      return { ...state, loading: 0, status: action.status };
+      return { ...state, loading: null, status: action.status };
     case 'renderer/ready':
       return {
         ...state,

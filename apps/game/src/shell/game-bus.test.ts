@@ -351,13 +351,20 @@ describe('PureHud', () => {
 
 // spec: docs/specs/game/engine/engine-and-scene.md#the-ui-boundary
 describe('loading progress', () => {
-  test('only moves forward, starts at 0 on loading and clears on ready (T-364)', () => {
+  test('only moves forward, starts indeterminate on loading and clears on ready (T-364)', () => {
     const loading = reduce(INITIAL_STATE, {
       status: 'loading',
       type: 'renderer/loading'
     });
 
-    expect(loading.loading).toBe(0);
+    expect(loading.loading).toBeNull();
+    expect(
+      reduce(loading, { loaded: 0, total: 0, type: 'assets/progress' })
+    ).toBe(loading);
+    expect(
+      reduce(loading, { loaded: 0, total: 100, type: 'assets/progress' })
+        .loading
+    ).toBe(0);
 
     const half = reduce(loading, {
       loaded: 50,

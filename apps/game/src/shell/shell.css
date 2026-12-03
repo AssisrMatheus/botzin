@@ -164,24 +164,32 @@ body {
   text-align: left;
 }
 
-.loading-activity {
-  width: 1.5em;
-  height: 0.5em;
-  margin-inline-start: 0.3em;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .loading-activity {
-    display: none;
-  }
-}
-
 .match-loading-meter {
   position: absolute;
   left: 2.5%;
   top: 32%;
   width: 89.75%;
   height: 27%;
+}
+
+/* Reveal the charge paint from the left until the loader reports its first byte total. */
+.match-loading-meter:not([aria-valuenow]) .match-loading-fill {
+  clip-path: inset(0 50% 0 0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .match-loading-meter:not([aria-valuenow]) .match-loading-fill {
+    animation: match-loading-charge 1.5s linear infinite;
+  }
+}
+
+@keyframes match-loading-charge {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
 }
 
 .hud > .notice {

@@ -5,6 +5,8 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Loading power gauge](2026-12-02-loading-power-gauge.md) covers the loading dialog’s activity and measured progress.
+
 [Onboarding screen](2026-12-02-onboarding.md) covers the Classic or Modern starting experience and its gate.
 
 [Rank screen layout](2026-12-02-rank-layout.md) records the inset and standing changes.

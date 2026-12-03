@@ -201,8 +201,8 @@ restart --reload` flushes the cache (`window.botzin.gpu.flush()`, the engine's d
 - The engine talks to the UI **only through the shell bus**: status, the active scene's name and `Versions`, loading
   progress, asset integrity diagnostics, and whatever UI-boundary state a scene publishes. Per-frame values never cross.
 - Loading progress published to the bus only moves forward; a recalculation that would move it backwards is clamped.
-  The bus action is `assets/progress` (`loaded`, `total` bytes); its state `loading` is the share, set to 0 by
-  `renderer/loading` and cleared by `renderer/ready`; the reducer keeps the largest share seen (T-364).
+  The bus action is `assets/progress` (`loaded`, `total` bytes); its state `loading` is the share, cleared by
+  `renderer/loading` and `renderer/ready`; the reducer keeps the largest share seen (T-364).
 
 ## Open
 
