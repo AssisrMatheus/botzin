@@ -20,6 +20,8 @@ The following browser-port exceptions depart from the original online MASE clien
    this tab. `MenuAction::ContinueAsGuest` (the original's OFFLINE button) and Back return to `MainMenu`. `Login` has
    no `InfoGui` strip and opens only from an out-of-room screen without an overlay. Accounts are optional
    ([accounts](../networking/accounts.md), owner 2026-11-28; T-507).
+   A profile that leaves `Login` for the first time picks a starting experience on the shell's onboarding screen
+   before the menu ([onboarding](../ui/classic-menu.md#onboarding), owner 2026-12-02; T-549).
 2. **Free shop.** In the original online client (`base/mase.cs:642-688`, `OpenMASE src/shop/shop.go:45-55`), buying an
    item requires sufficient credits and gold. In the port's default `ShopMode::Free` (matching `$OfflineMode` in
    `base/client/ui/avatarMenuGui.gui:1081-1094`, without the original script's typo on line 1084 that stored class id

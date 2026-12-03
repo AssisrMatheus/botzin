@@ -55,6 +55,27 @@ export const menuPart = cva({
         'classic-offline-meter relative block h-10 w-120 shrink-0 overflow-hidden border border-game-display-rim bg-game-bg-backdrop-deep before:absolute before:inset-0 before:origin-left before:scale-x-(--offline-progress) before:bg-game-fg-accent',
       offlineStatus:
         'classic-offline-status min-w-0 flex-1 truncate data-[tone=error]:text-game-fg-accent',
+      onboarding:
+        'classic-onboarding pointer-events-auto absolute top-158 left-0 block h-442 w-800 bg-no-repeat',
+      onboardingAction: 'classic-onboarding-action block h-22 w-full shrink-0',
+      onboardingBody:
+        'classic-onboarding-body absolute top-41 left-21 box-border flex h-358 w-740 flex-col items-center justify-center gap-8 px-8 text-game-fg-display',
+      onboardingCard:
+        'classic-onboarding-card box-border flex min-w-0 flex-col items-center gap-6 border border-game-display-rim bg-game-display-face-soft p-8 [border-style:inset]',
+      onboardingCardTitle:
+        'classic-onboarding-card-title m-0 shrink-0 text-center font-game-menu-value text-[14px] leading-[16px] font-normal uppercase',
+      onboardingDescription:
+        'classic-onboarding-description m-0 h-30 w-full shrink-0 overflow-hidden text-center font-game-body text-[11px] leading-[15px] font-bold',
+      onboardingGrid: 'classic-onboarding-grid grid w-full grid-cols-2 gap-12',
+      onboardingHeading:
+        'classic-onboarding-heading m-0 shrink-0 text-center font-game-body text-[12px] leading-[16px] font-bold',
+      onboardingSettingsList:
+        'classic-onboarding-settings-list m-0 grid w-full shrink-0 list-inside list-disc grid-cols-2 gap-x-8 p-0 font-game-body text-[10px] leading-[13px] font-bold [&>li]:truncate',
+      onboardingThumb:
+        'classic-onboarding-thumb block aspect-video w-300 shrink-0 border border-game-display-rim bg-game-bg-backdrop-deep object-cover [border-style:inset]',
+      // The frame's own brushed metal from left of the baked CREDITS title (600..776, 4..36 in `bg_credit`; the Portuguese CRÉDITOS is the wider one).
+      onboardingTitleCover:
+        'classic-onboarding-title-cover absolute top-4 left-600 block h-32 w-176 bg-position-[-420px_-4px] bg-no-repeat',
       optionField:
         'classic-option-field grid min-h-25 grid-cols-[minmax(0,1fr)_minmax(0,min(156px,45%))] items-center gap-8 py-2 wrap-anywhere',
       optionGroup:

@@ -328,7 +328,12 @@ test('the game opens on the login screen; without the service LOGIN stays disabl
       true
     );
     await user.click(ui.getByRole('button', { name: 'GUEST' }));
+    // spec: docs/specs/ui/classic-menu.md#onboarding
+    // A profile that has not chosen a starting experience picks one before the menu (T-549).
+    expect(ui.queryByRole('button', { name: /NOVICE/i })).toBeNull();
+    await user.click(await ui.findByRole('button', { name: 'Choose Classic' }));
     await ui.findByRole('button', { name: /NOVICE/i });
+    expect(ui.queryByRole('button', { name: 'Choose Classic' })).toBeNull();
     expect(window.sessionStorage.getItem('botzin.account.v1.guest')).toBe('1');
   } finally {
     ui.unmount();

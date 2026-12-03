@@ -28,6 +28,12 @@ export {
   type OfflineAction,
   type OfflinePanelProps
 } from './OfflinePanel.tsx';
+export {
+  OnboardingScreen,
+  type OnboardingChoice,
+  type OnboardingOption,
+  type OnboardingScreenProps
+} from './onboarding/OnboardingScreen.tsx';
 export { ResultsTable, type ResultsTableProps } from './ResultsTable.tsx';
 export { RoomCard, type RoomCardProps } from './RoomCard.tsx';
 export { SettingsGroups, type SettingsGroupsProps } from './SettingsGroups.tsx';

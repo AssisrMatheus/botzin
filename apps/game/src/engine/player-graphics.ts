@@ -65,6 +65,16 @@ const videoIds = new Set<string>([
 export const playerVideoSettings = playerGraphicsSettings.filter(({ id }) =>
   videoIds.has(id)
 );
+/** The effect switches a starting experience turns on; the frame limiter is a display choice, not an effect. */
+const effectToggles = new Set<string>(
+  playerGraphicsSettings
+    .filter(
+      ({ control, id }) =>
+        control === 'toggle' &&
+        (playerGraphicsSections.effects as readonly string[]).includes(id)
+    )
+    .map(({ id }) => id)
+);
 const storageKey = 'botzin.player.graphics.v1';
 type Values = Record<string, SettingValue>;
 
@@ -160,6 +170,34 @@ export function resetClassicVideoSettings() {
       ])
     )
   );
+}
+
+/** What the Modern starting experience sets apart from each setting's `medium` level (owner, 2026-12-02, T-549). */
+// spec: docs/specs/ui/classic-menu.md#onboarding
+export const MODERN_EXPERIENCE_OVERRIDES: Readonly<Values> = {
+  bloomIntensity: 0.15,
+  dynamicResolution: false,
+  geometryDetail: 2,
+  motionBlur: 0,
+  resampleSharpness: 0.2
+};
+
+/** The Video values of the Modern starting experience: `medium`, every effect switch on, then the overrides. */
+// spec: docs/specs/ui/classic-menu.md#onboarding
+export const modernExperienceSettings = (): Values => ({
+  ...Object.fromEntries(
+    playerVideoSettings.map((setting) => [
+      setting.id,
+      effectToggles.has(setting.id) || valueAtLevel(setting, 'medium')
+    ])
+  ),
+  ...MODERN_EXPERIENCE_OVERRIDES
+});
+
+/** Saves and applies the Modern starting experience as one transaction. */
+// spec: docs/specs/ui/classic-menu.md#onboarding
+export function applyModernVideoSettings() {
+  return applyPlayerGraphicsSettings(modernExperienceSettings());
 }
 
 /** Applies an approved edit before saving it. Refused changes leave the last good choice intact. */

@@ -33,6 +33,14 @@ const enterMenu = async () => {
       '--exact'
     ]);
   }
+  // spec: docs/specs/ui/classic-menu.md#onboarding
+  // A profile that has not chosen a starting experience gets the onboarding screen next (T-549).
+  if (
+    await page.evaluate<boolean>(
+      "!!document.querySelector('[data-onboarding-choice]')"
+    )
+  )
+    await page.run(['click', '[data-onboarding-choice=classic]']);
 };
 /** Verifies a downloaded solo match advances and draws the wind speed and unit from its pinned fonts. */
 const launchSolo = async () => {

@@ -3,8 +3,10 @@ import { valueAtLevel } from '@botzin/graphics-presets/settings';
 import { expect, test } from 'bun:test';
 
 import {
+  applyModernVideoSettings,
   applyPlayerGraphicsSettings,
   attachPlayerGraphics,
+  modernExperienceSettings,
   playerGraphicsSettings,
   playerVideoSettings,
   resetClassicVideoSettings,
@@ -97,4 +99,47 @@ test('Classic reset applies every Video default together and retains camera pref
   }
   attachPlayerGraphics(renderer)();
   expect(batches.at(-1)).toEqual({ ...classic, cameraFov: 80 });
+});
+
+// spec: docs/specs/ui/classic-menu.md#onboarding
+test('the Modern starting experience is medium with every effect switch on and the owner overrides', () => {
+  const batches: Record<string, unknown>[] = [];
+  const detach = attachPlayerGraphics({
+    /** Uses profile values for reads. */
+    get: () => undefined,
+    /** Individual edits are outside this batch fixture. */
+    set: () => undefined,
+    /** Records the one transaction. */
+    setMany: (values) => batches.push({ ...values })
+  });
+  try {
+    batches.length = 0;
+    expect(applyModernVideoSettings()).toBe(true);
+    expect(batches).toHaveLength(1);
+    const [applied] = batches;
+    expect(Object.keys(applied ?? {}).toSorted()).toEqual(
+      playerVideoSettings.map(({ id }) => id).toSorted()
+    );
+    expect(applied).toMatchObject({
+      aoQuality: 'medium',
+      bloomIntensity: 0.15,
+      chromaticAberration: true,
+      cloudsQuality: 'medium',
+      dynamicResolution: false,
+      geometryDetail: 2,
+      giQuality: 'medium',
+      lensDistortion: true,
+      limitFps: false,
+      liquidQuality: 'medium',
+      motionBlur: 0,
+      particleQuality: 'medium',
+      reflectionQuality: 'medium',
+      resampleSharpness: 0.2,
+      shadowQuality: 'medium',
+      volumetricsQuality: 'medium'
+    });
+    expect(applied).toEqual(modernExperienceSettings());
+  } finally {
+    detach();
+  }
 });

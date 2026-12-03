@@ -97,6 +97,8 @@ import {
 } from './menu-values.ts';
 import { type MenuBindings, MenuControls } from './MenuControls.tsx';
 import { OfflineContainer } from './OfflineContainer.tsx';
+import { onboarded } from './onboarding/experience.ts';
+import { OnboardingContainer } from './OnboardingContainer.tsx';
 import { optionLeverGroups, setOptionLever } from './option-levers.ts';
 import { RankContainer } from './RankContainer.tsx';
 import {
@@ -318,6 +320,17 @@ export function MenuContainer(props: {
       );
     return status === 0;
   };
+  const [experienceChosen, setExperienceChosen] = createSignal(false);
+  /** Only a page that opened on the login screen leads to onboarding: a room link or a match return never does. */
+  const openedOnLogin = untrack(() => props.startOnLogin) === true;
+  // spec: docs/specs/ui/classic-menu.md#onboarding
+  /** A player who came through the login screen picks a starting experience once, before the menu. */
+  const onboarding = () =>
+    openedOnLogin &&
+    !experienceChosen() &&
+    !match() &&
+    state().screen !== MenuScreen.Login &&
+    !onboarded();
   /** Leaves the login screen for the main menu and keeps it closed for this tab. */
   const continueAsGuest = () => {
     chooseGuest(window.sessionStorage);
@@ -1416,8 +1429,12 @@ export function MenuContainer(props: {
               transform: `scale(${String(box().scale)})`
             }}
           >
-            <div inert={Boolean(message()) || dialog() === 'password'}>
-              <Show when={!match() && screenFile() !== ''}>
+            <div
+              inert={
+                Boolean(message()) || dialog() === 'password' || onboarding()
+              }
+            >
+              <Show when={!match() && screenFile() !== '' && !onboarding()}>
                 {renderFile(screenFile())}
               </Show>
               <Show when={!match() && state().screen === MenuScreen.Login}>
@@ -1450,7 +1467,8 @@ export function MenuContainer(props: {
                 when={
                   !match() &&
                   state().screen === MenuScreen.MainMenu &&
-                  !state().overlay
+                  !state().overlay &&
+                  !onboarding()
                 }
               >
                 <OfflineContainer
@@ -1535,6 +1553,18 @@ export function MenuContainer(props: {
                 account={accountAction()}
               />
             </div>
+            {/* spec: docs/specs/ui/classic-menu.md#onboarding */}
+            <Show when={onboarding()}>
+              {/* A pad focus scope: the menu behind it is out of reach until a choice is made. */}
+              <div data-pad-scope="">
+                <OnboardingContainer
+                  artUrl={`${data.artRoot}/common/bg_credit.png`}
+                  onDone={() => {
+                    setExperienceChosen(true);
+                  }}
+                />
+              </div>
+            </Show>
             <Show when={dialog() === 'password' && !message()}>
               <MenuNotice
                 artRoot={data.artRoot}

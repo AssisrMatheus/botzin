@@ -5,6 +5,8 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Onboarding screen](2026-12-02-onboarding.md) covers the Classic or Modern starting experience and its gate.
+
 [Rank screen layout](2026-12-02-rank-layout.md) records the inset and standing changes.
 
 [Original website rules](2026-12-02-website-manual.md) compares the English and Portuguese FAQs with the shop and match rules.

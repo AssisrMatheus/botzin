@@ -147,6 +147,30 @@ CREATE then stay disabled; GUEST always works. While a request runs the display 
 guest with `GuestIcon` beside the nickname. The nickname editor offers LOG IN to a guest outside a room and LOG OUT to
 a logged-in player ([accounts](../networking/accounts.md)).
 
+## Onboarding
+
+A player who enters through the login screen (LOGIN or GUEST) and whose local profile has not chosen a starting
+experience sees `OnboardingScreen` (`packages/ui/src/menu/onboarding/`) over the menu before anything else
+(owner, 2026-12-02, T-549). The menu behind it is inert until a choice is made. Only a page that opened on the login
+screen leads to it: a room link, a return from a match and a reload after GUEST never open it, and the next visit
+that starts on the login screen does. The screen is drawn in the Credits screen's place: the top bar stays (inert), and the locale's
+`bg_credit` frame sits at 0,158 with its baked title covered by the frame's own metal and no Back button. One heading
+and two cards, Classic and Modern, are centred in the list's 740 × 358 slot at 21,199. Each card has a title, a
+thumbnail, a description, a list of starting settings and its own button; only the button chooses.
+
+| Choice  | Video settings (`playerVideoSettings`)                                                                                                                                                                        |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Classic | Every setting at its `classic` level: the same write as the Options screen's "Classic settings" button                                                                                                        |
+| Modern  | Every setting at its `medium` level and every effect switch on, except geometry detail 2, resample sharpness 0.2, bloom intensity 0.15, dynamic resolution off and motion blur 0. The frame limiter stays off |
+
+Both choices leave Foot IK on. A choice is one settings transaction (`applyPlayerGraphicsSettings`), then the profile
+field `onboarding` records it, and the screen never opens again for that profile. When the browser refuses storage,
+the choice holds for the page. Camera settings are not changed.
+
+The two thumbnails (`apps/game/src/shell/classic-menu/onboarding/classic.webp`, `modern.webp`) are frames of the port
+itself, without the HUD: one posed scene on the world_1 bridge (Bot1 with the double cannon and a shield and a
+repair drone, the blimp behind), captured once per choice with that choice's settings.
+
 ## Account standing and the room gate
 
 For a logged-in player, InfoGui's points and ranking come from the account's committed standing (ADR 0062): points
@@ -192,6 +216,9 @@ The pure board is `RankBoard` (`packages/ui/src/menu/rank/`), fed by `RankContai
 - `apps/game/src/shell/classic-menu/RankContainer.tsx` loads the ranking; `RankContainer.dom.test.tsx` checks the first page, lazy paging, the guest and the failure; `rank-pages.ts` holds the page arithmetic (`rank-pages.test.ts`).
 - `packages/ui/src/menu/LoginScreen.tsx` draws the login and register form; `LoginScreen.test.tsx` checks it.
 - `packages/ui/src/menu/GuestIcon.tsx` draws the guest glyph; `GuestIcon.test.tsx` checks it.
+- `packages/ui/src/menu/onboarding/OnboardingScreen.tsx` draws the onboarding screen; `OnboardingScreen.test.tsx` checks it.
+- `apps/game/src/shell/classic-menu/OnboardingContainer.tsx` supplies its text and art and applies the choice
+  (`onboarding/experience.ts`, `onboarding/art.ts`); `OnboardingContainer.dom.test.tsx` checks both choices.
 - `apps/game/src/shell/classic-menu/LoginContainer.tsx` holds the login screen's state.
 - `apps/game/src/shell/classic-menu/login-screen.dom.test.tsx` checks the first screen, the absent service, guest play and a
   refused login.
