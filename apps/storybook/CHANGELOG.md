@@ -1,5 +1,15 @@
 # @botzin/storybook
 
+## 2026.12.3-1.37.58
+
+### Patch Changes
+
+- Publish main commit `a20617a293a1ee02ea809420a6a12a75d727dc94`.
+- Updated dependencies [36e988c](https://github.com/AssisrMatheus/botzin/commit/36e988c5a9a8df6c1c992aa23c0e00ee23d504ee)
+  - @botzin/ui@2026.12.3-1.37.58
+  - @botzin/i18n@2026.12.3-1.37.58
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+
 ## 2026.12.3-0.23.25
 
 ### Patch Changes

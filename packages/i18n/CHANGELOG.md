@@ -1,5 +1,15 @@
 # @botzin/i18n
 
+## 2026.12.3-1.37.58
+
+### Minor Changes
+
+- 36e988c: Choose a Classic or Modern starting experience on a new onboarding screen after logging in or continuing as a guest.
+
+### Patch Changes
+
+- Publish main commit `a20617a293a1ee02ea809420a6a12a75d727dc94`.
+
 ## 2026.12.2-23.21.38
 
 ### Patch Changes
