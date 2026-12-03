@@ -15,7 +15,7 @@ synopsis:
   gft-convert convert <font.gft> --out <dir>   write <dir>/<stem>.png (or <stem>.<n>.png) and <dir>/<stem>.json
   gft-convert measure <font.gft> <text>        print the font's cell, the advance of <text> and each glyph's rows
 
-Output is original-derived: keep it under work/ (INV-ORIGINALS-002). Last line is PASS or FAIL.
+Output is original-derived: keep it under work/ (spec: docs/specs/release/versions.md#static-release-staging). Last line is PASS or FAIL.
 Exit code 0 on PASS, 1 on FAIL, 2 on a usage or I/O error. Diagnostics: BOTZIN_LOG=info or =debug.
 ";
 

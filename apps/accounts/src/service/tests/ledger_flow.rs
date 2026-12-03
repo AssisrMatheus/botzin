@@ -382,6 +382,7 @@ fn a_stale_lower_level_never_lowers_the_stored_level() {
     block_on(svc.store().commit_awards(
         "m2",
         &[crate::ledger::AwardValues {
+            won: Some(true),
             account_id: &alpha,
             bonus: -8,
             credits: 10,
@@ -402,6 +403,7 @@ fn concurrent_awards_advance_totals_once_and_use_the_live_level() {
     let svc = service(&clock);
     let (id, _) = account(&svc, "alpha");
     let entry = [crate::ledger::AwardValues {
+        won: Some(true),
         account_id: &id,
         bonus: 300,
         credits: 5,
@@ -410,6 +412,7 @@ fn concurrent_awards_advance_totals_once_and_use_the_live_level() {
         block_on(svc.store().commit_awards(key, &entry, T0, "alpha", T0)).unwrap();
     }
     let row = block_on(svc.store().progression(&id)).unwrap().unwrap();
+    assert_eq!((row.wins, row.losses), (2, 0));
     assert_eq!(
         (
             row.points,

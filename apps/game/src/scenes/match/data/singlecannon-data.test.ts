@@ -1,6 +1,6 @@
 // T-150: every datablock value the effects use equals the decompiled script's (`work/scripts/decompiled/base/server`), with
 // the stock constructor's default for a field the script leaves out. Skipped when the decompiled scripts are not on disk
-// (INV-ORIGINALS-002: they are not committed). A value that differs here is a bug in `datablocks.ts`, never in the test.
+// (spec: docs/specs/release/versions.md#static-release-staging: they are not committed). A value that differs here is a bug in `datablocks.ts`, never in the test.
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

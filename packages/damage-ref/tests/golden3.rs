@@ -2,7 +2,7 @@
 //! coverage, a direct hit plus splash on one bot, the impulse and the pushed bot's 30 ticks). Record layout:
 //! `tooling/index.md`, trace-capture (`coverage`, `push`, `motion`) and `docs/research/physics.md` "Explosion and damage".
 //!
-//! The tests read original data from `work/` (git-ignored, INV-ORIGINALS-001), so they are `#[ignore]`d in a clean
+//! The tests read original data from `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety), so they are `#[ignore]`d in a clean
 //! checkout. Run them with `cargo test -p botzin-damage-ref --test golden3 -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]
 

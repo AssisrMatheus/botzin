@@ -22,7 +22,7 @@ in `engine-version.md`. Q4 (no scripts beyond the 160 embedded DSOs) is in `scri
 - **Q12. May the T-018 NAT harness stay Linux-only?** Owner, 2026-10-30: yes, Linux only for now; acceptable for the MVP and to be made cross-platform later. Part A stays a scratch procedure under `work/t-018/` and runs. Part B (real second network) is deferred until after the MVP.
 - **Q13. GPU clock lock for T-078?** Owner, 2026-10-30: no performance budget was set by the owner, and measuring performance this early is not needed for the MVP. T-078 is parked; ADR 0012 stays as the method for when performance work resumes. No clocks are locked.
 
-- **Q14. Do players supply their own game files?** Owner, 2026-10-30: not for the MVP; for now we supply the converted assets. Note: INV-ORIGINALS-002 forbids redistributing original or converted files, so any hosted build that ships them needs the owner to amend that invariant first. Agents never deploy, so nothing changes until hosting (G5).
+- **Q14. Do players supply their own game files?** Owner, 2026-10-30: not for the MVP; for now we supply the converted assets. Note: [release asset staging](../specs/release/versions.md#static-release-staging) forbids redistributing original or converted files, so any hosted build that ships them needs the owner to amend that invariant first. Agents never deploy, so nothing changes until hosting (G5).
 
 ## Assets
 

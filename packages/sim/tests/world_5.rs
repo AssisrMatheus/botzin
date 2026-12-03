@@ -7,7 +7,7 @@
 //! sim rule is specific to a map: the same `TerrainWorld`, `StaticsWorld`, spawn and hazard code that the `world_1`
 //! tests pin runs here on other data.
 //!
-//! The tests read original data from `work/` (git-ignored, INV-ORIGINALS-001, INV-ORIGINALS-002): `world_5.ter`,
+//! The tests read original data from `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety, spec: docs/specs/release/versions.md#static-release-staging): `world_5.ter`,
 //! the statics' DTS files and the decompiled mission. So they run on the host only and are
 //! `#[ignore]`d in a clean checkout. Run them with `cargo test -p botzin-sim --test world_5 -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]

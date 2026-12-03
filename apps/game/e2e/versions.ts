@@ -633,7 +633,7 @@ type MatchPage = {
 
 /**
  * 9 to 11. The record a networked match leaves on the device (versions.md, "Carrying the versions"), on the dev server
- * (the match exists only there, INV-ORIGINALS-002) over this run's own relay: written when the opponent joins, holding
+ * (the match exists only there, spec: docs/specs/release/versions.md#static-release-staging) over this run's own relay: written when the opponent joins, holding
  * the room id and the `dev` versions and never the room secret (INV-NET-003); cleared when the opponent leaves; never
  * written by a local match. A stopped match (a sim error) and a game over are not reached here: a desync is only a stat
  * (`packages/sim/src/net/session.rs`, `compare`), and a played match takes minutes (the MVP oracle).

@@ -25,11 +25,11 @@ public hosting use the same CDN layout ([Serving](#serving)).
 
 ## The three versions
 
-| Version    | Identifies                                                                                                                                                                                   | Form          | Declared in                                                |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ---------------------------------------------------------- |
-| **sim**    | One release of everything the simulation reads: the sim `.wasm`, the content pack, and the map data `tooling/sim-derive` derives for it (heights-only terrain, collision-only shapes blob)   | Dated version | The sim release file, `<sim base>/<sim>/release.json`      |
-| **client** | One build of the shell: `apps/game` as built, with its JavaScript and the WebAssembly helpers that are not the sim. Any image in it is made for the port, never original (INV-ORIGINALS-005) | Dated version | The build itself, and `<client base>/<client>/client.json` |
-| **assets** | One complete set of the renderer's assets: shapes, textures, interiors, sounds, fonts, HUD images                                                                                            | Dated version | The assets index, `<assets base>/<assets>/index.json`      |
+| Version    | Identifies                                                                                                                                                                                 | Form          | Declared in                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | ---------------------------------------------------------- |
+| **sim**    | One release of everything the simulation reads: the sim `.wasm`, the content pack, and the map data `tooling/sim-derive` derives for it (heights-only terrain, collision-only shapes blob) | Dated version | The sim release file, `<sim base>/<sim>/release.json`      |
+| **client** | One build of the shell: `apps/game` as built, with its JavaScript and the WebAssembly helpers that are not the sim. Includes the bundled browser tab icon                                  | Dated version | The build itself, and `<client base>/<client>/client.json` |
+| **assets** | One complete set of the renderer's assets: shapes, textures, interiors, sounds, fonts, HUD images                                                                                          | Dated version | The assets index, `<assets base>/<assets>/index.json`      |
 
 - **One form for all three: a local date and time** (owner, 2026-11-17, T-395). A version is
   `year-month-day-hour.min.sec` in the local time of the machine that stamped it, **without zero padding**: 2026-11-17
@@ -60,8 +60,7 @@ A file belongs to exactly one of the three:
   and the ground drawn must be the same bytes (the shell already relies on this for the terrain split,
   [`../game/shell.md`](../game/shell.md#simulation-loop)).
 - **A sim release holds only data derived for the simulation**, never an original or converted game file: the validator
-  runs the sim release (INV-RELEASE-001) and may hold only derived data (INV-NET-010), and original files are never
-  published (INV-ORIGINALS-005). The release holds what `tooling/sim-derive` writes for the validator: `terrain.ter`
+  runs the sim release (INV-RELEASE-001) and may hold only derived data (INV-NET-010). The release holds what `tooling/sim-derive` writes for the validator: `terrain.ter`
   with only its heights (zero bytes when the map has no terrain block), `shapes.blob` with only collision documents, and the content pack, each proved equal to the
   original by `sim-derive` before it is written ([`tooling/index.md`](../../../tooling/index.md#sim-derive)). The
   match feeds the sim the original `.ter` from `/__dev/` today ([`../game/shell.md`](../game/shell.md#simulation-loop));
@@ -195,7 +194,7 @@ All three are small JSON files, validated at the boundary like any delivered JSO
 ### Local now, CDN later
 
 The owner authorized public CDN hosting of the playable game and its runtime assets on 2026-11-24
-(INV-ORIGINALS-006). Local builds and public releases share the same version layout.
+([release asset staging](versions.md#static-release-staging)). Local builds and public releases share the same version layout.
 
 - **Local release mode.** Release tooling writes real version folders, with their `release.json`, `client.json`,
   `index.json`, manifests, `releases.json` and channel files, into a git-ignored local CDN directory (`work/cdn/sim/`,

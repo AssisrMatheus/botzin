@@ -8,7 +8,7 @@
 //! and `Islands` tests pin runs here on other data. What is new on this map is lava: two `Lava` water blocks and no
 //! kill volume, so death is by lava (`liquid.rs`) or by shots.
 //!
-//! The tests read original data from `work/` (git-ignored, INV-ORIGINALS-001, INV-ORIGINALS-002): `world_4.ter`,
+//! The tests read original data from `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety, spec: docs/specs/release/versions.md#static-release-staging): `world_4.ter`,
 //! the statics' DTS files and the decompiled mission and scripts. So they run on the host only and are
 //! `#[ignore]`d in a clean checkout. Run them with `cargo test -p botzin-sim --test world_4 -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]

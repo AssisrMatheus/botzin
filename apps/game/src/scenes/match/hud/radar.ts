@@ -2,7 +2,7 @@
 // order, the `base` bitmap (`radar_base.png`), the centre point and one point per ghosted bot, and the `compass` bitmap
 // (`compass.png`) turned by the camera's heading at 0.7 alpha. The rules (what is drawn, where, in what colour) are in
 // `shell/hud/radar-rule.ts` with their evidence; this file owns the GPU side: the two bitmaps (dev-only assets,
-// INV-ORIGINALS-002), the instanced point pool and the pass that draws them over the frame after the nameplates, like
+// spec: docs/specs/release/versions.md#static-release-staging), the instanced point pool and the pass that draws them over the frame after the nameplates, like
 // the wind arrow (`wind-arrow.ts`). Nothing is allocated per frame.
 import { attribute, clamp, length, texture, uv, vec4 } from 'three/tsl';
 import {

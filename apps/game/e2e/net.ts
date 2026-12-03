@@ -1,7 +1,7 @@
 // T-066 oracle, browser part: two agent-browser Chrome sessions open the same match URL (room id and secret in the
 // fragment, INV-NET-003), connect through `@botzin/transport` (Trystero over public Nostr relays, no TURN), exchange the
 // simulation module's messages (`TickInputs` frames) on the unreliable channel and play rollback netcode per ADR 0006
-// and ADR 0010. Dev server only: the match loads the original terrain and the converted bot from work/ (INV-ORIGINALS-002).
+// and ADR 0010. Dev server only: the match loads the original terrain and the converted bot from work/ (spec: docs/specs/release/versions.md#static-release-staging).
 //
 //   1. one URL, two pages: both join the room, get distinct clients, and the secret is in the fragment only
 //   2. no TURN: the transport was configured with direct ICE and no relay servers, and the match still ran

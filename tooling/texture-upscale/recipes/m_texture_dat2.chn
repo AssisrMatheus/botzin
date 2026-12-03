@@ -1,0 +1,154 @@
+{
+  "version": "0.26.1",
+  "content": {
+    "nodes": [
+      {
+        "data": {
+          "schemaId": "chainner:image:load_images",
+          "inputData": {
+            "1": 0,
+            "2": 0,
+            "3": "**/*",
+            "4": 0,
+            "5": 10,
+            "6": 0,
+            "0": "@input"
+          },
+          "id": "3b457144-6dc1-450c-a38c-be38d4d4dbf4"
+        },
+        "id": "3b457144-6dc1-450c-a38c-be38d4d4dbf4",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "type": "generator",
+        "selected": false,
+        "zIndex": 50
+      },
+      {
+        "data": {
+          "schemaId": "chainner:pytorch:load_model",
+          "inputData": {
+            "0": "@models/4xTextureDAT2_otf.safetensors"
+          },
+          "id": "93cade10-2850-4c06-b53d-39bbebdd8931"
+        },
+        "id": "93cade10-2850-4c06-b53d-39bbebdd8931",
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "type": "regularNode",
+        "selected": false,
+        "zIndex": 50
+      },
+      {
+        "data": {
+          "schemaId": "chainner:pytorch:upscale_image",
+          "inputData": {
+            "4": 0,
+            "5": 4,
+            "2": 0,
+            "6": 256,
+            "7": "@padding",
+            "3": 0
+          },
+          "id": "96e4bbeb-8c13-4e11-836d-a2b549f35345"
+        },
+        "id": "96e4bbeb-8c13-4e11-836d-a2b549f35345",
+        "position": {
+          "x": 600,
+          "y": 0
+        },
+        "type": "regularNode",
+        "selected": false,
+        "zIndex": 50
+      },
+      {
+        "data": {
+          "schemaId": "chainner:image:save",
+          "inputData": {
+            "4": "png",
+            "15": "u8",
+            "14": 0,
+            "5": 95,
+            "11": 2167057,
+            "12": 0,
+            "16": "u8",
+            "18": 5,
+            "6": "BC1_UNORM_SRGB",
+            "7": 0,
+            "9": 0,
+            "8": 0,
+            "10": 0,
+            "13": 0,
+            "17": "4:2:0",
+            "1000": 0,
+            "1": "@output/m_texture_dat2"
+          },
+          "id": "6c816272-9935-4fa9-a049-3f80b53f5677"
+        },
+        "id": "6c816272-9935-4fa9-a049-3f80b53f5677",
+        "position": {
+          "x": 900,
+          "y": 0
+        },
+        "type": "regularNode",
+        "selected": false,
+        "zIndex": 50
+      }
+    ],
+    "edges": [
+      {
+        "id": "dd9ae69d-aed2-4ed4-8aaa-a688e6258a19",
+        "source": "3b457144-6dc1-450c-a38c-be38d4d4dbf4",
+        "sourceHandle": "3b457144-6dc1-450c-a38c-be38d4d4dbf4-0",
+        "target": "96e4bbeb-8c13-4e11-836d-a2b549f35345",
+        "targetHandle": "96e4bbeb-8c13-4e11-836d-a2b549f35345-1",
+        "type": "main",
+        "animated": false,
+        "data": {},
+        "zIndex": 49
+      },
+      {
+        "id": "ea535ff8-7faf-4c02-8872-a75e6c6de0a6",
+        "source": "93cade10-2850-4c06-b53d-39bbebdd8931",
+        "sourceHandle": "93cade10-2850-4c06-b53d-39bbebdd8931-0",
+        "target": "96e4bbeb-8c13-4e11-836d-a2b549f35345",
+        "targetHandle": "96e4bbeb-8c13-4e11-836d-a2b549f35345-0",
+        "type": "main",
+        "animated": false,
+        "data": {},
+        "zIndex": 49
+      },
+      {
+        "id": "3f08c5a1-13dd-4e24-a03c-92b5c621a634",
+        "source": "96e4bbeb-8c13-4e11-836d-a2b549f35345",
+        "sourceHandle": "96e4bbeb-8c13-4e11-836d-a2b549f35345-0",
+        "target": "6c816272-9935-4fa9-a049-3f80b53f5677",
+        "targetHandle": "6c816272-9935-4fa9-a049-3f80b53f5677-0",
+        "type": "main",
+        "animated": false,
+        "data": {},
+        "zIndex": 49
+      },
+      {
+        "id": "6903742f-a474-42e5-b3c5-587d60a058f4",
+        "source": "3b457144-6dc1-450c-a38c-be38d4d4dbf4",
+        "sourceHandle": "3b457144-6dc1-450c-a38c-be38d4d4dbf4-3",
+        "target": "6c816272-9935-4fa9-a049-3f80b53f5677",
+        "targetHandle": "6c816272-9935-4fa9-a049-3f80b53f5677-3",
+        "type": "main",
+        "animated": false,
+        "data": {},
+        "zIndex": 49
+      }
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 0,
+      "zoom": 1
+    }
+  },
+  "migration": 1000
+}

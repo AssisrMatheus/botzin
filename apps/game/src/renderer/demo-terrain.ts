@@ -1,6 +1,6 @@
 // Dev-only: the demo scene's terrain, built from world_1 through the Rust loader and `@botzin/terrain-view`'s
 // renderer-free `createTerrainMesh`. The files come from `work/` through the dev server's `/__dev` routes;
-// production builds never import this module (INV-ORIGINALS-002), because `engine.ts` reaches it only behind
+// production builds never import this module (spec: docs/specs/release/versions.md#static-release-staging), because `engine.ts` reaches it only behind
 // `import.meta.env.DEV`.
 import { createTerrainMesh } from '@botzin/terrain-view/terrain-factory';
 

@@ -18,7 +18,7 @@
 | Bun     | 1.x                        | Test runner (`pnpm test`)                                                     |
 | Git     | any recent                 | Hooks are installed by `pnpm install` (Husky)                                 |
 
-```sh
+````sh
 git clone <repo> botzin && cd botzin
 corepack enable
 pnpm install
@@ -72,7 +72,7 @@ $S status                                        # running/done/failed, seconds 
 $S result t-004                                  # final answer of the last turn
 $S send t-004 "Now cite the file offsets."       # continue the same thread
 $S wait t-004 · $S log t-004 · $S cancel t-004
-```
+````
 
 The model defaults to `gpt-6.1-terra`, pinned in `.codex/config.toml`; effort defaults to your `~/.codex/config.toml`. The script always runs Codex with `--yolo` (no approvals, no sandbox) so it can use the `rea` MCP tools.
 You can open any run's thread in the Codex TUI with `codex resume <thread-id>`.

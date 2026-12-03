@@ -1,7 +1,7 @@
 // T-130 oracle (ADR 0018 Decision 3 and Decision 7 (c)): the Classic fidelity suite. One command,
 // `pnpm --filter @botzin/game test:classic`, runs every row of the Classic fidelity table and prints one PASS, FAIL or
 // SKIP line per row plus a summary. It validates from the code and from stored original captures; it never plays a
-// match. Dev server only (the world loads from work/, INV-ORIGINALS-002).
+// match. Dev server only (the world loads from work/, spec: docs/specs/release/versions.md#static-release-staging).
 //
 //   bun run e2e/classic.ts [--bless] [--rows 1,5,6] [--browser PATH] [--evidence DIR]
 //

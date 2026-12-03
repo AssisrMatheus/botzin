@@ -56,7 +56,7 @@ const keepInstallFile = (path: string) => !basename(path).startsWith('unins');
 const keepPatchFile = (path: string) =>
   !['console.log', 'play-mase.bat'].includes(basename(path));
 
-/** Copies the patched install to `work/t-020/game` once. Never writes under `vendor/` (INV-ORIGINALS-001). */
+/** Copies the patched install to `work/t-020/game` once. Never writes under `vendor/` (spec: docs/architecture/reverse-engineering.md#safety). */
 export const prepare = () => {
   if (existsSync(join(gameDirectory, 'botzin.patch.exe'))) {
     return undefined;
@@ -85,7 +85,7 @@ const onPath = (name: string) =>
     stdio: 'ignore'
   }).status === 0;
 
-/** Picks the launcher for this host: direct on Windows, Wine elsewhere (INV-ORIGINALS-004); Xvfb on Linux when present. */
+/** Picks the launcher for this host: direct on Windows, Wine elsewhere (spec: docs/architecture/reverse-engineering.md#safety); Xvfb on Linux when present. */
 const launcher = (args: readonly string[]) => {
   const environment = {
     ...process.env,

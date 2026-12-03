@@ -1,6 +1,6 @@
 // T-159 oracle, browser part: two agent-browser Chrome sessions play one relay match with `?bots=2` (two bots per
 // player, `serverCmdSelectNumBotz`, `base/server/gamelobby.cs:168-183`). Dev server only (the match loads the original
-// terrain and the converted bot from work/, INV-ORIGINALS-002).
+// terrain and the converted bot from work/, spec: docs/specs/release/versions.md#static-release-staging).
 //
 //   1. both pages show four live bots, two on each team, from the start
 //   2. the turn passes client by client: the turn events alternate between client 0 and client 1

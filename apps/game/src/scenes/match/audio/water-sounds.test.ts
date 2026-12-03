@@ -3,7 +3,7 @@ import type { EntityView } from '@botzin/snapshot/types';
 // T-187: a bot's water sounds against the datablocks (`script:base/server/player.cs:111-214,581-790`) and the stock `Player`
 // rules the binary was checked against (`playFootstepSound` `bin:0x4a2a20`, `createSplash` `bin:0x4a8730`, the exit test
 // `bin:0x4ad76f`, `updateWaterSounds` `bin:0x4a2c10`). The script tests are skipped when the decompiled scripts are not
-// on disk (INV-ORIGINALS-002).
+// on disk (spec: docs/specs/release/versions.md#static-release-staging).
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

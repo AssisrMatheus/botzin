@@ -1,5 +1,5 @@
 # A branch checkout ($3 = 1), not a file checkout.
 [ "$3" = 1 ] && sh .husky/graphify-update.sh
-# Git LFS keeps originals/ checked out as files, not pointers (INV-ORIGINALS-005); a clone without git-lfs skips it.
+# Git LFS keeps originals/ checked out as files, not pointers (spec: docs/specs/release/versions.md#static-release-staging); a clone without git-lfs skips it.
 command -v git-lfs >/dev/null 2>&1 || exit 0
 git lfs post-checkout "$@"

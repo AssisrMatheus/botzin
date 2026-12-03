@@ -4,7 +4,7 @@ import { cva } from '../../lib/cva.ts';
 import { baseVariants } from '../../lib/variants.ts';
 
 /** Height of one ranking row in layout units; the virtualizer and the skeleton rows share it. */
-export const RANK_ROW_HEIGHT = 32;
+export const RANK_ROW_HEIGHT = 60;
 
 /** The whole board: the standing on the left, the full-height list on the right. */
 export const rankBoardRecipe = cva({
@@ -92,7 +92,7 @@ export const rankListRecipe = cva({
 
 /** One ranking row, placed by the virtualizer through `translate`. */
 export const rankRowRecipe = cva({
-  base: 'classic-rank-row absolute top-0 left-0 grid h-32 w-full cursor-default grid-cols-[56px_1fr_auto] items-center gap-8 px-10 text-left data-[active]:bg-game-bg-list-selected data-[active]:text-game-fg-list-hover hover:bg-game-bg-list-selected hover:text-game-fg-list-hover data-[self]:text-game-fg-accent',
+  base: 'classic-rank-row absolute top-0 left-0 grid h-60 w-full cursor-default grid-cols-[56px_1fr_auto] items-center gap-x-8 px-10 text-left data-[active]:bg-game-bg-list-selected data-[active]:text-game-fg-list-hover hover:bg-game-bg-list-selected hover:text-game-fg-list-hover data-[self]:text-game-fg-accent',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });

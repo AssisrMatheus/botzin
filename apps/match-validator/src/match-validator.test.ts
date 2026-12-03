@@ -388,8 +388,8 @@ const drain = async (
 
 /** Both seats scored zero kills. Only White earned the victory award (website FAQ §6.1). */
 const COMMITTED = [
-  { accountId: 'acc-red', bonus: 0, credits: 0 },
-  { accountId: 'acc-white', bonus: 300, credits: 300 }
+  { accountId: 'acc-red', bonus: 0, credits: 0, won: false },
+  { accountId: 'acc-white', bonus: 300, credits: 300, won: true }
 ];
 
 let store: ReturnType<typeof createStorage>;

@@ -19,7 +19,7 @@
 //! and every tick before an entry, checks the flag's timing: it must be true on the tick the engine entered `Moving`,
 //! stay true while the engine stayed, be false on the tick it left, and be false on every other tick.
 //!
-//! Needs `work/` (git-ignored, INV-ORIGINALS-002): `cargo test -p botzin-sim --test image_moving_golden -- --ignored`;
+//! Needs `work/` (git-ignored, spec: docs/specs/release/versions.md#static-release-staging): `cargo test -p botzin-sim --test image_moving_golden -- --ignored`;
 //! `BOTZIN_T106_TRACE` names another capture directory with the same files.
 
 #![cfg(not(target_arch = "wasm32"))]

@@ -1,7 +1,7 @@
 //! Staging of the working game copy, `OpenMASE` `.env`, optional `-prefs` script and Go binary under `work/`.
 //!
-//! Never modifies any file under `vendor/` (`INV-ORIGINALS-001`); all outputs live inside `<root>/work/`
-//! (`INV-ORIGINALS-005`).
+//! Never modifies any file under `vendor/` (spec: docs/architecture/reverse-engineering.md#safety); all outputs live inside `<root>/work/`
+//! (spec: docs/specs/release/versions.md#static-release-staging).
 
 use std::ffi::OsString;
 use std::fs;

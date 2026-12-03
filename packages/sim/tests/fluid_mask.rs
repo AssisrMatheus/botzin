@@ -2,7 +2,7 @@
 //!
 //! The synthetic tests pin the rule of the decompiled functions on small terrains: every expected value is worked out
 //! from the decompiled code (cited per test), not from running the port. The `world_4` test reads original data from
-//! `work/` (git-ignored, INV-ORIGINALS-001): `world_4.ter` and the decompiled mission; the fixture test reads the nine
+//! `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety): `world_4.ter` and the decompiled mission; the fixture test reads the nine
 //! `.ter` files. Those tests are `#[ignore]`d in a clean checkout and fail, not pass, when forced without the data (T-255):
 //! `cargo test -p botzin-sim --test fluid_mask -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]

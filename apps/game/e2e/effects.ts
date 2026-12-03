@@ -1,6 +1,6 @@
 // T-150 oracle, browser part: a shot of SingleCannon creates the projectile mesh and an explosion that ends, and the
 // effects' pools return to their baseline, also after a match restart (the T-117 memory rule). Dev server only: the shapes
-// and particle textures are served from `work/` (INV-ORIGINALS-002). The match runs on the manual clock with the scripted
+// and particle textures are served from `work/` (spec: docs/specs/release/versions.md#static-release-staging). The match runs on the manual clock with the scripted
 // shot (`?clock=manual&script=fire`), stepped by `match.advance`, a frame drawn between steps so the meshes are placed.
 //
 //   1. the projectile is drawn while it flies: `projectile.dts` has two visual meshes (the sphere and the additive lens)

@@ -5,7 +5,7 @@
 
 This note documents how to run the vendored [`Botzin.OpenMASE`](openmase.md) server locally and connect the original
 Botzin!!! v1.17 client under Proton as an optional launch mode, while keeping normal offline launches (`-mase none`) and
-all files under `vendor/` untouched (INV-ORIGINALS-001, INV-ORIGINALS-004).
+all files under `vendor/` untouched ([analysis safety rules](../architecture/reverse-engineering.md#safety)).
 
 ## How the v1.17 client selects MASE vs. offline mode
 
@@ -53,7 +53,7 @@ reproducibly from a fresh checkout by `@botzin/openmase-local` ([`tooling/index.
 All staging, building, database seeding, server lifecycle and client launch steps are owned by the cross-platform Rust
 tool `tooling/openmase-local` (`@botzin/openmase-local`, INV-STRUCTURE-006, INV-PLATFORM-005). It requires `go` and
 `sqlite3` on `PATH` and reads only from `vendor/Botzin.OpenMASE/` and `vendor/Botzin!!!/` without modifying either
-(INV-ORIGINALS-001). Every generated artifact stays under `work/` (INV-ORIGINALS-005).
+([analysis safety rules](../architecture/reverse-engineering.md#safety)). Every generated artifact stays under `work/` ([release asset staging](../specs/release/versions.md#static-release-staging)).
 
 ### 1. Stage runtime and build OpenMASE from a fresh checkout
 
@@ -93,7 +93,7 @@ records its PID in `work/openmase-local/server/openmase.pid`, and waits until TC
 
 ### 3. Launch Botzin!!! v1.17 (optional OpenMASE mode or preserved offline mode)
 
-Client launching follows INV-ORIGINALS-004 and INV-PLATFORM-005:
+Client launching follows [analysis safety rules](../architecture/reverse-engineering.md#safety) and INV-PLATFORM-005:
 
 - **Windows:** runs `work/openmase-local/game/botzin.patch.exe` directly.
 - **Linux:** holds `work/.proton.lock` and runs under `umu-run` (Proton; discovers `PROTONPATH` from `--proton`,

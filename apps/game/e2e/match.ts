@@ -1,6 +1,6 @@
 // T-059 oracle, browser part: one match of world_1 with two Bot01Shape bots in one browser, driven by the Rust
 // simulation in WebAssembly on the fixed tick (dev server only: it loads the original terrain and the converted
-// bot from work/, INV-ORIGINALS-002). Every check reads what the simulation emitted; none invents a value.
+// bot from work/, spec: docs/specs/release/versions.md#static-release-staging). Every check reads what the simulation emitted; none invents a value.
 //
 //   1. WebGPU backend, one canvas, the match HUD panel on the bus
 //   2. at tick 0 the HUD (phase, clock, both bots' HP) equals the snapshot and the snapshot's per-bot health

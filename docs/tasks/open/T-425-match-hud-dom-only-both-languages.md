@@ -58,8 +58,8 @@ This replaces the task's first form (pack the PT-BR bar bitmaps per language and
   common, popup, lobby, login, main_menu, options, serverlist); full table `work/t-423/ui-bitmaps.tsv`, summary in
   `docs/research/languages.md#ui-bitmaps-that-differ-between-the-builds`. A task that ports one of those menus takes
   its PT-BR bitmaps from `originals/game-pt-br/lang/pt-br/`.
-- The PT-BR language pack is stored under `originals/game-pt-br/` (Git LFS, INV-ORIGINALS-005); `vendor/` stays
-  read-only (INV-ORIGINALS-001).
+- The PT-BR language pack is stored under `originals/game-pt-br/` (Git LFS, [release asset staging](../../specs/release/versions.md#static-release-staging)); `vendor/` stays
+  read-only ([analysis safety rules](../../architecture/reverse-engineering.md#safety)).
 - Write paths: `packages/ui/src/hud/`, `packages/design-system/`, `packages/i18n/` (only a label the original has and
   the messages lack), `apps/game/src/shell/hud/` and `shell/match-hud/`, `tooling/asset-pack/src/hud.rs` (to stop
   packing bar bitmaps), `apps/storybook/` (stories, Portuguese parity rows and their reference crops; not baselines),

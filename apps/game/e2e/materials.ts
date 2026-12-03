@@ -1,5 +1,5 @@
 // T-084 oracle, browser part: every material in the loaded world_1 scene is a node material whose colour is a TSL
-// node graph (dev server only, like `match.ts`: the world loads from work/, INV-ORIGINALS-002). The audit is read
+// node graph (dev server only, like `match.ts`: the world loads from work/, spec: docs/specs/release/versions.md#static-release-staging). The audit is read
 // from the actual scene through the `?debug` seam `match.materialAudit()`, at tick zero and again while a live
 // projectile is in flight, so terrain, bots, the weapon, statics, labels and the projectile are all covered.
 //

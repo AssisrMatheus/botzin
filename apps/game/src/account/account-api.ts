@@ -37,10 +37,13 @@ const jsonObject = async (response: Response) => {
 /** One row of the ranking page. */
 export type RankingEntry = {
   readonly level: number;
+  readonly losses?: number;
+  readonly matches?: number;
   readonly patent: number;
   readonly points: number;
   readonly position: number;
   readonly username: string;
+  readonly wins?: number;
 };
 
 /** One page of the ranking. */
@@ -194,7 +197,18 @@ const rankingPage = (
       level === undefined ||
       typeof row.username !== 'string'
       ? []
-      : [{ level, patent, points, position, username: row.username }];
+      : [
+          {
+            level,
+            losses: integer(row.losses),
+            matches: integer(row.matches),
+            patent,
+            points,
+            position,
+            username: row.username,
+            wins: integer(row.wins)
+          }
+        ];
   });
   const viewer = rankingViewer(body.viewer);
   return viewer

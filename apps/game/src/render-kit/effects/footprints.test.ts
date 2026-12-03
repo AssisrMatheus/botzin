@@ -1,6 +1,6 @@
 // T-185: a bot's footprint mechanics (the corners, the ray, the print hook; the steps are `scenes/match/effect-triggers.test.ts`) against `script:base/server/player.cs:541-555,631-636,846-863` and the stock
 // `Player::updateActionThread` (`player.cc:2066-2142`; the binary's is `bin:0x4a4ff0`) and `DecalManager::addDecal`
-// (`decalManager.cc:246-281`). The datablock tests are skipped when the decompiled scripts are not on disk (INV-ORIGINALS-002).
+// (`decalManager.cc:246-281`). The datablock tests are skipped when the decompiled scripts are not on disk (spec: docs/specs/release/versions.md#static-release-staging).
 import { describe, expect, test } from 'bun:test';
 
 import {

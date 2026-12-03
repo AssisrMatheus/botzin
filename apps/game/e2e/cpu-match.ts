@@ -9,7 +9,7 @@
 //   5. a projectile flies during the CPU's turn: the simulation played the seat by itself
 //   6. on the person's next turn the local tray shows again
 //   7. the console and the page errors are empty
-// Dev server only (the match loads the original terrain from `work/`, INV-ORIGINALS-002).
+// Dev server only (the match loads the original terrain from `work/`, spec: docs/specs/release/versions.md#static-release-staging).
 import type { Browser } from './browser.ts';
 
 /** One check's verdict. */

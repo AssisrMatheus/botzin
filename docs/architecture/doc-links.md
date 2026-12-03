@@ -59,7 +59,7 @@ the code graph as `EXTRACTED` edges.
 ## Tests that check the docs
 
 A test that checks a rule cites it, the same way code does: in the comment above the test, or in its name
-(`test('INV-NET-003: refuses ws:// to a non-loopback host', …)`, `/// INV-ORIGINALS-002: …` above a Rust `#[test]`,
+(`test('INV-NET-003: refuses ws:// to a non-loopback host', …)`, `/// spec: docs/specs/release/versions.md#static-release-staging` above a Rust `#[test]`,
 the `Oracle` of an e2e check). [`invariants/index.md`](../invariants/index.md) already asks for invariant tests named
 by id; the same holds for a spec heading or a requirement. `doc-links` reads where each citation sits (code, unit
 test, end-to-end test) and:

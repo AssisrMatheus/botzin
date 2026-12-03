@@ -8,7 +8,7 @@
 //      self kill, `script:base/server/game.cs:979`); the score gap passes the limit, `checkGameState` ends the match
 //      (`game.cs:1258-1266`): the HUD names the winner (team 1) and the phase is `over`
 //   5. the console and the page errors are empty
-// Dev server only (the match loads the original terrain from `work/`, INV-ORIGINALS-002). The match runs on the manual clock.
+// Dev server only (the match loads the original terrain from `work/`, spec: docs/specs/release/versions.md#static-release-staging). The match runs on the manual clock.
 import type { Browser } from './browser.ts';
 
 /** One check's verdict. */

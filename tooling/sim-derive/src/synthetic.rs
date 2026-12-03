@@ -1,6 +1,6 @@
 //! Documents for tests and benchmarks that need no original file: the committed MVP content pack, a flat `.ter`
 //! with materials and scripts (so the derivation has something to strip), and a box shape (with a visual mesh)
-//! for each static the map names (INV-ORIGINALS-002).
+//! for each static the map names (spec: docs/specs/release/versions.md#static-release-staging).
 
 use botzin_dts_collision::fixture::BoxShape;
 use botzin_terrain::CELLS;

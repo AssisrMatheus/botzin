@@ -10,7 +10,7 @@
 //! ground the bots stand on: five `InteriorInstance`s (`platform.dif` x3, `pier.dif` x2) float 20 to 40 units above
 //! a terrain that tops out at 18.25, with the kill volume's top (35.2) between them.
 //!
-//! The tests read original data from `work/` (git-ignored, INV-ORIGINALS-001, INV-ORIGINALS-002): `metalworld_2.ter`,
+//! The tests read original data from `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety, spec: docs/specs/release/versions.md#static-release-staging): `metalworld_2.ter`,
 //! the two DIF files and the decompiled mission and scripts. So they run on the host only and are `#[ignore]`d in a
 //! clean checkout. Run them with `cargo test -p botzin-sim --test metalworld_2 -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]

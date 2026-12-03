@@ -2,7 +2,7 @@ import type { EntityView } from '@botzin/snapshot/types';
 
 // T-184: a bot's water effects against the datablocks (`script:base/server/player.cs:295-472,637-648`) and the stock `Player`
 // rules (`updateSplash`, `updateFroth`, `collidingWithWater`; `bin:0x4b0970` for the first). The datablock tests are skipped
-// when the decompiled scripts are not on disk (INV-ORIGINALS-002).
+// when the decompiled scripts are not on disk (spec: docs/specs/release/versions.md#static-release-staging).
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

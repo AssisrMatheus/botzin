@@ -4,7 +4,7 @@
 //! of 0.9 at `pos + normal * (sc + 1.0)`, `sc` 0..3.2 step 0.4) and the `DeepWater` kill trigger
 //! (`world_1.mis:903`, `game.cs:898`).
 //!
-//! The tests read original data from `work/` (git-ignored, INV-ORIGINALS-001), so they run on the host only and
+//! The tests read original data from `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety), so they run on the host only and
 //! are `#[ignore]`d in a clean checkout: `cargo test -p botzin-sim --test world_1 -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]
 #![expect(

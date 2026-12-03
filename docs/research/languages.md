@@ -118,7 +118,7 @@ For the design-system phase (T-409), not redrawn by T-405; English in both langu
 The owner installed a Portuguese (Brazil) build at `vendor/Botzin!!! PT-BR/drive_c/Program Files (x86)/Green Land
 Studios/BOTZIN/` (2026-11-20). Copy analysed: `work/t-423/game/` (1,314 files). Its language pack is stored under
 `originals/game-pt-br/` (`lang/pt-br.lng`, `lang/pt-br/`, `lang.bin`, `version.bin`, `news.txt`; no executable,
-INV-ORIGINALS-005). The original was not launched.
+[release asset staging](../specs/release/versions.md#static-release-staging)). The original was not launched.
 
 ### Which build it is
 

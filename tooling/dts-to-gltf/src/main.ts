@@ -29,7 +29,7 @@ synopsis: dts-to-gltf <convert|verify|validate> <input> [options]
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| --out <dir> | work/converted | Output root, must be inside work/ (INV-ORIGINALS-002); mirrors the input layout |
+| --out <dir> | work/converted | Output root, must be inside work/ (spec: docs/specs/release/versions.md#static-release-staging); mirrors the input layout |
 | --format <webp|avif> | webp | Texture format; the Khronos validator supports EXT_texture_webp only |
 | --scripts <dir> | work/scripts/decompiled | Decompiled scripts whose TSShapeConstructor blocks name the sequences; a missing directory skips the renaming |
 | --limit <n> | 20 | Rows of failures or notes to print (verify) |

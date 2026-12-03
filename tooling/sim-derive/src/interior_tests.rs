@@ -1,7 +1,7 @@
 //! T-228 phase B: the interior collision document the validator holds (INV-NET-010).
 //!
 //! The first group runs anywhere: refusals, the blob keys and the routing. The second group reads the original DIF files
-//! from `work/` (git-ignored, INV-ORIGINALS-001, INV-ORIGINALS-002), so it runs on the host only and is `#[ignore]`d in
+//! from `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety, spec: docs/specs/release/versions.md#static-release-staging), so it runs on the host only and is `#[ignore]`d in
 //! a clean checkout: `cargo test -p botzin-sim-derive interior -- --ignored`.
 
 use std::fs;

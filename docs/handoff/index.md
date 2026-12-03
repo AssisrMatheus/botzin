@@ -5,6 +5,8 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Main integration](2026-12-03-main-integration.md) records the citation updates, rank migration and scenery checks.
+
 [Browser tab icon](2026-12-03-favicon.md) records the original artwork bundled with the shell.
 
 [Classic directory refresh](2026-12-03-directory-refresh.md) records lobby reads and buddy presence intervals.
@@ -37,7 +39,17 @@ one before starting work.
 
 [Projectile glow shadows](2026-12-02-projectile-shadows.md) covers the NovaGun lens and Modern sun shadow casters.
 
+[Texture review board](2026-12-02-texture-review.md) covers full-resolution comparison and saved file choices.
+
+[Shopify skate game research](2026-12-02-skate-game-research.md) records a thread and shipped-code study of a three.js r187 WebGPU game, with candidates for Botzin.
+
+[Texture and billboard comparison batch](2026-12-02-texture-upscale.md) records the input inventory and export location.
+
+[Moai projectile collision](2026-12-02-moai-projectile-collision.md) records the original collision evidence and the blocked Proton check.
+
 [Space World sky](2026-12-02-space-world-sky.md) replaces Space World's non-Classic clouds with a fixed orbital sky (stars, illuminated-atmosphere Earth, bare Moon, ringed Saturn) gated on native skybox visibility.
+
+[Rank match records](2026-12-02-rank-record.md) adds lifetime participation and verified outcomes.
 
 [Rank screen](2026-12-02-rank-screen.md) replaces the Help screen with the ranking: own badge, next badge and a virtualized list opening on the player.
 

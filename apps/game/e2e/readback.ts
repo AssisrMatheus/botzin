@@ -1,7 +1,7 @@
 // T-091 look check (ADR 0015, "Review, 2026-10-30"): the match frame read back through the path the screen shows,
 // before and after the seam change, must differ by at most 1 LSB per channel on every pixel. The capture is the
 // debug seam `match.capture(seconds)`: fixed tick (a scripted shot in flight plus a fixed advance), manual clock, fixed
-// water clock, 1280x720, DPR 1. Dev server only (the world loads from work/, INV-ORIGINALS-002).
+// water clock, 1280x720, DPR 1. Dev server only (the world loads from work/, spec: docs/specs/release/versions.md#static-release-staging).
 //
 //   bun run e2e/readback.ts save <name>        capture and store work/t-091/<name>.rgba (+ .json)
 //   bun run e2e/readback.ts compare <a> <b>    diff two captures; first line PASS or FAIL; writes work/t-091/diff-<a>-<b>.json

@@ -2,7 +2,7 @@
 
 Assets and scripts of **Botzin!!!** v1.17 (Green Land Studios, 2007), used under the owners' permission to
 reverse-engineer the game. Git LFS stores the original files and the prepared release archive.
-The source archive lives in this private repository. The playable browser release may distribute the runtime assets it uses (INV-ORIGINALS-006).
+The source archive lives in this private repository. The playable browser release may distribute the runtime assets it uses ([release asset staging](../docs/specs/release/versions.md#static-release-staging)).
 
 | Path | Source |
 | --- | --- |

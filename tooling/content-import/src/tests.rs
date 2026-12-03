@@ -1,7 +1,7 @@
 //! Oracle tests for T-046: the importer's output equals the committed fixture, every value has a recorded
 //! origin, and a broken or missing source fails the import instead of yielding a default.
 //!
-//! The sources live under `work/` (git-ignored, INV-ORIGINALS-001), so the tests that read them are `#[ignore]`d in a
+//! The sources live under `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety), so the tests that read them are `#[ignore]`d in a
 //! clean checkout and fail, not pass, when forced without them (T-255):
 //! `cargo test -p botzin-content-import -- --ignored`.
 

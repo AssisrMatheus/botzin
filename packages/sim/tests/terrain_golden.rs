@@ -8,7 +8,7 @@
 //! `0x801400d` (`bin:0x4b5f45`). The dispatched impact point is the cast's hit point moved by `0.1` along the
 //! hit normal (`bin:0x4b5fbf..0x4b5feb`: `hit + normal * double[0x71c838]`, `0x3fb999999999a000`).
 //!
-//! The test reads original data from `work/` (git-ignored, INV-ORIGINALS-001), as `packages/terrain/tests`
+//! The test reads original data from `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety), as `packages/terrain/tests`
 //! does, and so runs on the host only and is `#[ignore]`d in a clean checkout (the rust-gate negative copy has no
 //! `work/`). Run it with `cargo test -p botzin-sim --test terrain_golden -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]

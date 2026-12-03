@@ -71,7 +71,7 @@ const CONTROLS = {
 /** `$SpeedUnit[0]`: the default unit name (`script:base/client/game.cs:43`); the factor is in `windSpeedText`. */
 const SPEED_UNIT = { name: 'KM/H' } as const;
 
-/** The dev server's original-image route (INV-ORIGINALS-002); production builds have none. */
+/** The dev server's original-image route (spec: docs/specs/release/versions.md#static-release-staging); production builds have none. */
 const image = (name: string) => `url(${gameFileUrl(`hud/${name}`)})`;
 
 // The controls are placed in the authored 800x600 frame (identity `relative` sizing); the frame is scaled to the box.

@@ -660,6 +660,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "botzin-texture-upscale"
+version = "2026.11.25-0.16.1"
+dependencies = [
+ "anyhow",
+ "botzin-dif",
+ "image",
+ "png",
+ "serde_json",
+ "sha2 0.10.9",
+ "walkdir",
+]
+
+[[package]]
 name = "botzin-trace-capture"
 version = "2026.11.25-0.16.1"
 dependencies = [

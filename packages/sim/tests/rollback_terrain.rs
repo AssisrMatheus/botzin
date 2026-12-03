@@ -6,7 +6,7 @@
 //! rolling back one tick every tick keeps every hash equal to a run that never rolled back (INV-NET-002), and that
 //! two runs of the same inputs agree (INV-DATA-001).
 //!
-//! It reads `work/assets/data/missions/world_1.ter` (git-ignored, INV-ORIGINALS-001, INV-ORIGINALS-002), so it runs
+//! It reads `work/assets/data/missions/world_1.ter` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety, spec: docs/specs/release/versions.md#static-release-staging), so it runs
 //! on the host only and is `#[ignore]`d in a clean checkout. Run it with
 //! `cargo test -p botzin-sim --test rollback_terrain -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]

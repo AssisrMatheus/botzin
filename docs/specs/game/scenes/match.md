@@ -125,6 +125,9 @@ block (for example `world_2`) carries an empty terrain document. Its world build
 a height field, terrain mesh, or terrain lightmap. Each route is fetched once. A missing or wrong-typed part is a
 `SimFileError` naming its part and problem, and a terrain module error is returned as reported.
 
+A shapes document with zero bytes is refused at boot: the simulation's legacy API treats absent collision bytes as
+terrain-only. A valid MessagePack map is required, including an encoded empty map for a map without shape assets.
+
 `loadSimWasm` caches the latest compiled `WebAssembly.Module` promise by the digest of the exact supplied bytes.
 Concurrent same-build loads and rematches reuse compilation; each load instantiates separate memory and exports.
 Changed bytes compile anew, and a rejected compilation is evicted for retry.

@@ -11,7 +11,7 @@
 //! integration, the `MissionArea` counter clamp, the terrain cast, the impact placement, `radiusDamage`, the
 //! armour step, the level and the push.
 //!
-//! Needs `work/` (git-ignored, INV-ORIGINALS-001), so it runs on the host only and is `#[ignore]`d in a clean
+//! Needs `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety), so it runs on the host only and is `#[ignore]`d in a clean
 //! checkout: `cargo test -p botzin-sim --test flight_golden -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]
 

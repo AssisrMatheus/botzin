@@ -186,7 +186,7 @@ the cached font's stem from the control's profile), and the loaded font as a pro
   through the app's assets base, in development and in a build (`apps/game/src/shell/match-hud/glyph-fonts.ts`,
   `ui-bundle.ts`, [`hud.md`](hud.md#digit-glyphs)); stories read it the same way, by default
   ([`storybook.md`](storybook.md#original-glyphs)). The original's glyphs never enter git or a client release; they
-  ship only in a released assets version, under the owners' grant (INV-ORIGINALS-005, ADR 0042), and reach the apps
+  ship only in a released assets version, under the owners' grant ([release asset staging](../release/versions.md#static-release-staging), ADR 0042), and reach the apps
   through their git-ignored `public/assets/` (ADR 0043).
 - **The glyph atlas** (`tooling/asset-pack/src/glyph_atlas.rs`, `asset-pack atlas`): every inked glyph of the fonts the
   HUD names (`HUD_GLYPH_FONTS`, the manifest's `glyphs` values: `Ozone_24`, `Ozone_38`; a test keeps them equal),

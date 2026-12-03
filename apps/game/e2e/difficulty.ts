@@ -1,6 +1,6 @@
 // T-156 oracle, browser part: each of the original's three rooms (`?difficulty=novice|advanced|pro`) starts a match whose
 // snapshot carries the room's trajectory ceiling, and the Classic view draws the aid up to it. Dev server only: the match
-// loads the original terrain and bot, and the aid's `reticle.png`, from `work/` (INV-ORIGINALS-002). The match runs on the
+// loads the original terrain and bot, and the aid's `reticle.png`, from `work/` (spec: docs/specs/release/versions.md#static-release-staging). The match runs on the
 // manual clock: the first active turn equips the weapon (tray key 1), holds the trigger (mouse button 0) for about two
 // seconds, and the page is read and captured while the charge is up.
 //

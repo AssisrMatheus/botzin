@@ -337,6 +337,9 @@ export const loadSimFiles = async (
 
   if (terrainFile instanceof Error) return terrainFile;
   if (shapeBlob instanceof Error) return shapeBlob;
+  // An encoded empty map is valid; zero bytes would select the sim's legacy terrain-only path.
+  if (shapeBlob.length === 0)
+    return new SimFileError('shapes', 'wrong-type', 'empty collision document');
   if (simBytes instanceof Error) return simBytes;
   if (route === undefined && terrainFile.length !== 0)
     return new SimFileError(

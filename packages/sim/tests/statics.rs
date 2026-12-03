@@ -2,7 +2,7 @@
 //! a segment through a static hits its collision hull, and the spawn placement of a seed stands on the
 //! platforms instead of falling past them to the terrain.
 //!
-//! The test reads original data from `work/` (git-ignored, INV-ORIGINALS-001, INV-ORIGINALS-002), so it runs on
+//! The test reads original data from `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety, spec: docs/specs/release/versions.md#static-release-staging), so it runs on
 //! the host only and is `#[ignore]`d in a clean checkout. Run it with
 //! `cargo test -p botzin-sim --test statics -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]

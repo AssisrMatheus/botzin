@@ -2,7 +2,7 @@
 //! Decision 4; INV-NET-010).
 //!
 //! The validator holds only data derived for the simulation, never an original or a converted file
-//! (INV-ORIGINALS-002): the terrain reduced to its height samples, each static's shape reduced to its collision
+//! (spec: docs/specs/release/versions.md#static-release-staging): the terrain reduced to its height samples, each static's shape reduced to its collision
 //! meshes (both by `tooling/sim-derive`), and the content pack. A replay names the documents its peers played
 //! with by the `SHA-256` of those (original) bytes, so the manifest maps each such hash to the derived document
 //! that stands in for it and records the derived document's own hash, which the validator re-checks on every

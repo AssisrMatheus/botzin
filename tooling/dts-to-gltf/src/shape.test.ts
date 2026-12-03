@@ -14,7 +14,7 @@ const player = join(assets, 'data/shapes/player/bot01/player.dts');
 const octahedron = join(assets, 'data/shapes/markers/octahedron.dts');
 const available = existsSync(player) && existsSync(octahedron);
 
-// work/ is git-ignored original data, so these tests only run where the files were copied (INV-ORIGINALS-002).
+// work/ is git-ignored original data, so these tests only run where the files were copied (spec: docs/specs/release/versions.md#static-release-staging).
 describe.skipIf(!available)('DTS reader on the original files', () => {
   test('reads a v24 skinned player shape with every guard intact', () => {
     const shape = parseShape(new Uint8Array(readFileSync(player)));

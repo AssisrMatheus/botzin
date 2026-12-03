@@ -2,7 +2,7 @@
 //! the rule of `CreateShapes` (`bin:0x4f9f90`, `docs/research/shape-replicator.md`) over the real terrain, statics and
 //! interiors, and the `Interactions 1` shapes collide.
 //!
-//! The tests read original data from `work/` (git-ignored, INV-ORIGINALS-001, INV-ORIGINALS-002), so they run on the host
+//! The tests read original data from `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety, spec: docs/specs/release/versions.md#static-release-staging), so they run on the host
 //! only and are `#[ignore]`d in a clean checkout: `cargo test -p botzin-sim --test replicator -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]
 

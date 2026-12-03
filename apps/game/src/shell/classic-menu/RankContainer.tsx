@@ -143,6 +143,10 @@ export function RankContainer(props: RankContainerProps) {
       name: entry.username,
       points: pointsText(entry.points),
       position: String(entry.position),
+      record:
+        entry.matches === undefined
+          ? undefined
+          : rankRecord(entry.matches, entry.wins ?? 0, entry.losses ?? 0),
       self: viewer()?.username.toLowerCase() === entry.username.toLowerCase()
     };
   };
@@ -205,4 +209,16 @@ export function RankContainer(props: RankContainerProps) {
       }}
     />
   );
+}
+
+/** Formats lifetime participation and the share of tracked matches won. */
+function rankRecord(matches: number, wins: number, losses: number) {
+  const tracked = wins + losses;
+  const record = m.menu_rank_record({
+    losses,
+    matches,
+    rate: tracked ? `${((100 * wins) / tracked).toFixed(1)}%` : '—',
+    wins
+  });
+  return tracked < matches ? `${record} · ${m.menu_rank_tracked()}` : record;
 }

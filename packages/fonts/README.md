@@ -16,7 +16,7 @@ Rules:
   glyphs, converted into one glyph atlas by `asset-pack atlas` and shipped in the released `ui/atlases` bundle (owner,
   2026-11-20: "we do ship the original glyphs, converted into an atlas with all the glyphs"; ADR 0042, T-424). Nothing
   imports these files yet; using one in the app is a decision for the task that does it.
-- These are third-party fonts, not original game files, so INV-ORIGINALS-002 does not cover them; their own licences
+- These are third-party fonts, not original game files, so [release asset staging](../../docs/specs/release/versions.md#static-release-staging) does not cover them; their own licences
   do. Several forbid modification or redistribution outside the original archive (Ozone, FFF Galaxy, DS-Digital,
   Microsoft fonts). Keep each archive and licence file with its font, never edit a font file, and check the licence
   before this repository is published or a build ships a font.

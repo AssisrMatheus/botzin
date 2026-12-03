@@ -1,7 +1,7 @@
 # Asset bundles
 
 > **Status:** Planned. Page 6 of the [engine series](index.md). Depends on
-> [`../../release/versions.md`](../../release/versions.md). Formats: INV-ASSETS-001. Distribution: INV-ORIGINALS-005.
+> [`../../release/versions.md`](../../release/versions.md). Formats: INV-ASSETS-001. Distribution: [release asset staging](../../release/versions.md#static-release-staging).
 
 What an asset bundle is, what it contains, how bundles of one assets version sit in CDN folders, and how the client
 names them. This page owns the delivered shape; [`asset-loading.md`](asset-loading.md) owns how the client consumes it.
@@ -138,7 +138,7 @@ assets folder inside its `public/`, behind a base URL taken from an environment 
 one day by moving the assets and changing the variable.
 
 - **The folder.** `apps/game/public/assets/` and `apps/storybook/public/assets/`, git-ignored (`apps/*/public/assets/`,
-  INV-ORIGINALS-005), in the [CDN layout](#cdn-layout). The game's holds the whole version, as published (the future CDN
+  [release asset staging](../../release/versions.md#static-release-staging)), in the [CDN layout](#cdn-layout). The game's holds the whole version, as published (the future CDN
   folder); Storybook's only the bundles it reads (`ui/atlases`), at the same paths, without the version's `index.json`.
 - **The push.** `pnpm --filter @botzin/asset-pack start push [--version <dated>] [--out <released root>] [--app
 apps/<name>]...` (`tooling/asset-pack/src/push.rs`, after `atlas` and `bundle`) checks the version (newest by its
@@ -209,7 +209,7 @@ bundles with roles.
   `/__dev/assets/dev/`, through the same index and manifests, so dev, local release and a future CDN share one loader.
   The production build never contains the dev routes (already checked for today's `/__dev/` routes,
   [`../shell.md`](../shell.md#host)).
-- Original and converted game files are never published unless the original owners grant it (INV-ORIGINALS-005).
+- Original and converted game files are never published unless the original owners grant it ([release asset staging](../../release/versions.md#static-release-staging)).
   Going public is then a change of the assets base and a publish step; no loader changes.
 
 ## Private lobby pack

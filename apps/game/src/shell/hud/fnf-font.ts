@@ -1,7 +1,7 @@
 // Parser of the original's `.fnf` bitmap fonts (`Impact_Bold_Italic_80.fnf`): the text glyph table of
 // `docs/research/asset-formats.md` ("`.fnf`"), read as `FUN_00467060` of the original reads it
 // (`work/t-049/full.dis`). The result is the same metrics shape the `.gft` fonts use, so `glyphLayout` and `glyphOf`
-// lay it out. Dev only: the file comes from the dev server (INV-ORIGINALS-002).
+// lay it out. Dev only: the file comes from the dev server (spec: docs/specs/release/versions.md#static-release-staging).
 import type { GuiFontMetrics } from './gui-font-metrics.ts';
 
 /** A parsed `.fnf`: the metrics, and how many `<face>NNN.png` sheets it names. */

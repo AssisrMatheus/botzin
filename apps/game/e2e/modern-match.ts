@@ -33,7 +33,7 @@
 // Output: <out>/<mode>/<map>/*.png and *.json, one `PASS|FAIL <check>` line per check and
 // `PASS|FAIL modern-match summary: ...`. The default <out> is work/runs/<key>/modern-match/ (`tooling/run-record key`).
 // Same lifecycle as the other harnesses (T-281): the slice, muted, headed on the real GPU, a hard timeout, the server and
-// every browser stopped on every exit path. Console commands only (INV-LEVERS-002). Dev server only (INV-ORIGINALS-002).
+// every browser stopped on every exit path. Console commands only (INV-LEVERS-002). Dev server only (spec: docs/specs/release/versions.md#static-release-staging).
 // spec: docs/specs/game/scenes/validation.md#the-match-harness-t-466
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,5 +1,5 @@
 //! Reduces an interior (`.dif`) to the collision document the validator holds, and proves it equivalent (T-228,
-//! INV-NET-010, INV-ORIGINALS-002).
+//! INV-NET-010, spec: docs/specs/release/versions.md#static-release-staging).
 //!
 //! The sim collides with an interior through the BSP tree, the convex hulls with their poly-list strings and the
 //! coordinate bins of detail level 0 (`botzin_sim::interior_world`). [`derive_interior`] keeps exactly those tables

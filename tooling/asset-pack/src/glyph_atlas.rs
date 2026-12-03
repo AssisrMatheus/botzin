@@ -10,7 +10,7 @@
 //! metrics `gft-convert` wrote, with one sheet (the atlas) and each glyph's `x`, `y` moved to its cell
 //! (`docs/specs/ui/components.md#glyph-text`). It decodes the image back and compares every cell with its sheet,
 //! pixel for pixel. Output is git-ignored scratch under `work/`; it ships only inside a released `ui/atlases` bundle
-//! (INV-ORIGINALS-005, ADR 0042).
+//! (spec: docs/specs/release/versions.md#static-release-staging, ADR 0042).
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;

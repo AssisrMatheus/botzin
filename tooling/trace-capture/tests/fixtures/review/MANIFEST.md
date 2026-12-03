@@ -1,7 +1,7 @@
 # Review fixtures for `trace-capture verify` (T-052, oracle of T-053)
 
 Everything here is **synthetic**: hand-made run directories in the golden-1 format plus the records T-053 adds.
-Values and the invented addresses marked below are not from a game trace (INV-ORIGINALS-002); the only real numbers
+Values and the invented addresses marked below are not from a game trace ([release asset staging](../../../../../docs/specs/release/versions.md#static-release-staging)); the only real numbers
 are the two SHA-256 values in `run.txt` (the unpacked dump `18a1eb2e…e46b` of `docs/research/unpacking.md`, and the
 retail `botzin.exe` `9f62dda0…a329`, both already in `docs/research/`). Do not edit these files or the tests in
 `../../review_fixtures.rs` to make `verify` pass; change `verify`, not the fixtures (`architecture/validation.md`,

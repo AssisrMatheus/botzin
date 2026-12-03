@@ -69,7 +69,7 @@ const converted = resolve(
   '../../../work/converted/data/shapes/player/bot01/player.glb'
 );
 
-// work/ is git-ignored original data (INV-ORIGINALS-002); `verify` checks every converted shape, this one is a spot check.
+// work/ is git-ignored original data (spec: docs/specs/release/versions.md#static-release-staging); `verify` checks every converted shape, this one is a spot check.
 describe.skipIf(!existsSync(converted))('converted bot01', () => {
   test('Bot01Shape faces +Z: the eye is in front of the pelvis and looks along +Z', async () => {
     const io = new NodeIO().registerExtensions([

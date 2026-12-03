@@ -202,7 +202,7 @@ The two borderless columns sit within the blue inset of the Help artwork. Standi
   square, beside the shared position, the name and the points (`max(0, points)`); under it the next patente's badge with
   the points still missing, absent at the top badge. A guest sees the first badge and a short log-in line, a signed-in
   player with no committed match the first badge and "Unranked".
-- **Right half.** One full-height listbox of everyone ranked, one 32-unit row each (position, name, points), virtualized
+- **Right half.** One full-height listbox of everyone ranked, one 60-unit row each (position, badge, name, points, lifetime matches, wins, losses and win percentage among tracked outcomes), virtualized
   with TanStack Virtual's core. It opens with the player's row in the middle; pages of 50 load as rows come into view
   above and below ([accounts](../networking/accounts.md#progression), `ranking?around=me` then `ranking?offset=`), and a row
   whose page is on the way is a skeleton, so the scrollbar never moves. The player's own row is in the accent colour.

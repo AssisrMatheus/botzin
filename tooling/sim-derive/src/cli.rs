@@ -31,8 +31,8 @@ synopsis:
 
 derive    reduces the terrain to its heights and each static's DTS to its Collision-N meshes, checks the result
           against the originals (heights equal, hull planes bit for bit, 4000 casts per shape), and writes
-          manifest.json, content.json, terrain.ter and shapes.blob into --out (keep it under work/: the original
-          shapes' hull data is original-derived, INV-ORIGINALS-002 applies to your copy, never commit it).
+          manifest.json, content.json, terrain.ter and shapes.blob into --out. Put local derivations under work/.
+          Release packaging: docs/specs/release/versions.md#static-release-staging.
           For an interior-only map (T-239, no `terrain` in content.json), omit `--terrain`: an empty 0-byte
           `terrain.ter` is written and hashed. For a terrain map, `--terrain` is required and non-empty.
           A map with `interiors` (T-228) also reduces each `.dif` (read from --interiors-dir, default --shapes-dir)

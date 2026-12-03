@@ -6,7 +6,7 @@
 //! `damage <addr> <before> <max> <invincible u8> <amount> <after> <pos xyz>` (the `bin:0x4c2ec0` argument and the
 //! `bin:0x4c29e0` reads); `bot <addr> <pos xyz> <team> <damage> <max> <invincible>`.
 //!
-//! The tests read original data from `work/` (git-ignored, INV-ORIGINALS-001), so they are `#[ignore]`d in a clean
+//! The tests read original data from `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety), so they are `#[ignore]`d in a clean
 //! checkout. Run them with `cargo test -p botzin-damage-ref --test golden -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]
 

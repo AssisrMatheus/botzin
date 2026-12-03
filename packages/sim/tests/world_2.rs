@@ -2,7 +2,7 @@
 //! (`spacemap.dif`), 33 `TSStatic`s (`station_blocks.dts`, `station_part.dts`), a `DeepSpace` kill trigger and a
 //! `PhysicalZone` (`gravityMod = 0.4`).
 //!
-//! Every test reads the unpacked assets or decompiled mission under `work/` (git-ignored, INV-ORIGINALS-001), so all
+//! Every test reads the unpacked assets or decompiled mission under `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety), so all
 //! are `#[ignore]`d in a clean checkout and fail loudly when forced without them (T-255):
 //!
 //! `cargo test -p botzin-sim --test world_2 -- --ignored --nocapture`

@@ -60,6 +60,8 @@ pub struct AwardRow {
 /// One account's award values in a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AwardValues<'a> {
+    /// Verified result when available.
+    pub won: Option<bool>,
     /// Account id.
     pub account_id: &'a str,
     /// Points delta.
@@ -87,6 +89,10 @@ pub struct ProgressionRow {
     pub reached_at: i64,
     /// Committed matches.
     pub ranked_matches: i64,
+    /// Verified victories.
+    pub wins: i64,
+    /// Verified defeats.
+    pub losses: i64,
 }
 
 /// Sum of an account's pending awards.
@@ -171,6 +177,7 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
                 award.account_id,
                 award.bonus,
                 award.credits,
+                award.won,
                 match_id,
                 ended_at,
             );
@@ -312,6 +319,8 @@ fn decode_progression_row(row: &SqlRow) -> Result<ProgressionRow, StoreError> {
         credits: row.get_i64("committed_credits")?,
         highest_level: row.get_i64("highest_level")?,
         reached_at: row.get_i64("points_reached_at")?,
+        wins: row.get_i64("ranked_wins")?,
+        losses: row.get_i64("ranked_losses")?,
         ranked_matches: row.get_i64("ranked_matches")?,
     })
 }

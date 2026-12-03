@@ -52,7 +52,7 @@ at `/private-lobby/assets/`. Keep any older versions the index references at the
 `PUBLIC_BOTZIN_LOBBY_ASSETS_BASE=/private-lobby/assets`, `PUBLIC_BOTZIN_ASSETS_VERSION=2026-11-21-22.30.0`, and a dated
 `PUBLIC_BOTZIN_CLIENT_VERSION` when running `pnpm --filter @botzin/game build`. Serve the client at the URL in the
 [release spec](../../release/versions.md#serving). The lobby pack stays under ignored `work/`, separate from the
-client's build output and the app's public files (INV-ORIGINALS-005).
+client's build output and the app's public files ([release asset staging](../../release/versions.md#static-release-staging)).
 
 The Map Veto grid reads the mission's authored panoramic preview from the private pack when available. Development serves the same PNG through the mission preview route. The menu keeps the map name and selection control usable while images load.
 

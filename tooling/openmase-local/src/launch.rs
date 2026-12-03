@@ -1,7 +1,7 @@
 //! Cross-platform launcher for the staged v1.17 `botzin.patch.exe` client.
 //!
 //! Supports both optional local `OpenMASE` launches (`--mode openmase`) and preserved normal offline launches
-//! (`--mode offline`, `-mase none`). Follows `INV-ORIGINALS-004` and `INV-PLATFORM-005`:
+//! (`--mode offline`, `-mase none`). Follows spec: docs/architecture/reverse-engineering.md#safety and `INV-PLATFORM-005`:
 //! - Windows: executes `botzin.patch.exe` directly.
 //! - Linux: holds `work/.proton.lock` and runs under `umu-run` (Proton). Wrap externally in `botzin.slice` when
 //!   running on a Linux host with the repository systemd slice.
@@ -412,7 +412,7 @@ mod tests {
     }
 
     /// Windows executes `botzin.patch.exe` directly; Linux uses `umu-run` and `work/.proton.lock`;
-    /// macOS uses `wine` and `work/.proton.lock` (`INV-ORIGINALS-004`, `INV-PLATFORM-005`).
+    /// macOS uses `wine` and `work/.proton.lock` (spec: docs/architecture/reverse-engineering.md#safety, `INV-PLATFORM-005`).
     #[test]
     fn plans_follow_platform_rules() {
         let Ok(layout) = Layout::default_for(&PathBuf::from("repo")) else {

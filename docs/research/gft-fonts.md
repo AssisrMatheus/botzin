@@ -51,7 +51,7 @@ the independent comparison of the new capture.
 
 `tooling/gft-convert` (Rust, listed in `tooling/index.md`) writes `<stem>.png` (the sheet, byte for byte) and
 `<stem>.json` (`height`, `baseline`, `sheets`, `remap`, `chars` as `[sheet, x, y, width, height, xOrigin, yOrigin,
-xIncrement]`). Output goes under `work/converted/client/ui/cache` and is never committed (INV-ORIGINALS-002).
+xIncrement]`). Output goes under `work/converted/client/ui/cache` and is never committed ([release asset staging](../specs/release/versions.md#static-release-staging)).
 
 `gft-convert measure work/assets/client/ui/cache/Arial_14.gft "Player (1)"` prints `advance 47 px` and the `P` as
 5 x 8 (8 rows, `yOrigin` 8), the values T-109 measured.

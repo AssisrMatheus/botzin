@@ -8,7 +8,7 @@
 //! `bin:0x4b5a90` casts with mask `0x801400d` (`bin:0x4b5f45`); the dispatched position is the hit moved by
 //! `0.1 * normal` (`bin:0x4b5fbf..0x4b5feb`). Shots 1-4 of golden-2 hit on their first tick (one `tick` record).
 //!
-//! Needs `work/` (git-ignored, INV-ORIGINALS-001), so it runs on the host only and is `#[ignore]`d in a clean
+//! Needs `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety), so it runs on the host only and is `#[ignore]`d in a clean
 //! checkout: `cargo test -p botzin-sim --test impact_golden -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]
 

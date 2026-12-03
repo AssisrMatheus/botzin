@@ -3,6 +3,8 @@
 > **Status:** Partial
 
 The first two pages survey upscaling methods. The third records the eight-texture trial that preceded the December review.
+For the complete asset batch, see the [tool command and export layout](../../tooling/index.md#texture-upscale)
+and [ADR 0064](../adr/0064-texture-upscale-batch.md).
 
 | Page                           | Covers                                                                                                                                                    |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |

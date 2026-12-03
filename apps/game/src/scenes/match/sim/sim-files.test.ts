@@ -102,6 +102,24 @@ describe('the boot files of a match', () => {
     expect(files.keys.bots.length).toBeGreaterThan(0);
   });
 
+  // spec: docs/specs/game/scenes/match.md#world-and-boot
+  test('reject an empty collision document instead of silently omitting scenery collision', async () => {
+    const { io } = fakeIo({ [ROUTES.shapes]: new Uint8Array() });
+    const files = await loadSimFiles('world_1', 'dev', io);
+
+    expect(files).toBeInstanceOf(SimFileError);
+    expect(files).toMatchObject({ part: 'shapes', problem: 'wrong-type' });
+  });
+
+  // spec: docs/specs/game/scenes/match.md#world-and-boot
+  test('accept an encoded empty collision map for simulation validation', async () => {
+    const { io } = fakeIo({ [ROUTES.shapes]: new Uint8Array([0x80]) });
+    const files = await loadSimFiles('world_1', 'dev', io);
+
+    if (files instanceof Error) throw files;
+    expect(files.shapeBlob).toEqual(new Uint8Array([0x80]));
+  });
+
   test('read the terrain module once per terrain file and merge the materials of the environment file', async () => {
     const { instantiated, io } = fakeIo();
     const files = await loadSimFiles('world_1', 'dev', io);

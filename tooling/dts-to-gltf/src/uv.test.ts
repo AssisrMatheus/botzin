@@ -30,7 +30,7 @@ const decode = async (input: Buffer | Uint8Array) => {
   return { height: info.height, texel, width: info.width };
 };
 
-// work/ is git-ignored original data (INV-ORIGINALS-002), so this only runs where the files were copied and converted.
+// work/ is git-ignored original data (spec: docs/specs/release/versions.md#static-release-staging), so this only runs where the files were copied and converted.
 describe.skipIf(!existsSync(dts) || !existsSync(glb))(
   'texture V convention',
   () => {

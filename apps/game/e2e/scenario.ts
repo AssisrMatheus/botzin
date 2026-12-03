@@ -1,6 +1,6 @@
 // T-164 oracle, browser part: a match scenario (`?scenario=`, inline JSON or a named file under `apps/game/scenarios/`) overrides
 // the match's start in the Rust sim, and the snapshot reads it back. Dev server only (the match loads the original terrain from
-// `work/`, INV-ORIGINALS-002). The match runs on the manual clock.
+// `work/`, spec: docs/specs/release/versions.md#static-release-staging). The match runs on the manual clock.
 //
 //   1. inline JSON: "two bots facing each other 40 m apart, no wind, round 3": the bots stand exactly 40 m apart (x), their
 //      yaws are -pi/2 and +pi/2 (forward is (-sin yaw, cos yaw)), the wind is 0, and the first turn is round 3

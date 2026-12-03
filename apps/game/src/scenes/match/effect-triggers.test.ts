@@ -2,7 +2,7 @@ import type { EntityView, RenderSnapshot } from '@botzin/snapshot/types';
 
 // T-185 (steps, T-386): the bots' footprint triggers over the kit, against `script:base/server/player.cs:541-555,631-636,846-863` and the stock
 // `Player::updateActionThread` (`player.cc:2066-2142`; the binary's is `bin:0x4a4ff0`) and `DecalManager::addDecal`
-// (`decalManager.cc:246-281`). The datablock tests are skipped when the decompiled scripts are not on disk (INV-ORIGINALS-002).
+// (`decalManager.cc:246-281`). The datablock tests are skipped when the decompiled scripts are not on disk (spec: docs/specs/release/versions.md#static-release-staging).
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

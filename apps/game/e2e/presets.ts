@@ -1,6 +1,6 @@
 // T-132 oracle, ADR 0018 Decision 7 (e) items (2), (3) and (4): the Classic -> Modern -> Classic preset switch through
 // console commands only (`window.botzin.match.preset(id)`, `window.botzin.resources()`; INV-LEVERS-002). Dev server only
-// (the world loads from work/, INV-ORIGINALS-002).
+// (the world loads from work/, spec: docs/specs/release/versions.md#static-release-staging).
 //
 //   bun run e2e/presets.ts [--browser PATH] [--shot DIR]
 //

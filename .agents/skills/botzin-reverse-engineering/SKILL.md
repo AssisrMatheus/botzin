@@ -29,7 +29,7 @@ are the reference for later work.
   either.
 - **Is it already done?** Search `docs/research/` and the done tasks for the address, class or script name.
 - **Work on copies.** Analyse copies under `work/` (`work/bin/botzin.patch.exe` is the usable unpacked image), never
-  paths under `vendor/` (INV-ORIGINALS-001).
+  paths under `vendor/` ([analysis safety rules](../../../docs/architecture/reverse-engineering.md#safety)).
 
 ## REA
 
@@ -55,7 +55,7 @@ Launch only when code and data cannot answer, and keep launches few and batched.
 handoff for the owner's approval; if there is none, ask.
 
 - On Linux the original runs only inside Wine, preferably Proton through `umu-run` (GE-Proton under
-  `~/.steam/steam/compatibilitytools.d`), on a copy under `work/` (INV-ORIGINALS-004).
+  `~/.steam/steam/compatibilitytools.d`), on a copy under `work/` ([analysis safety rules](../../../docs/architecture/reverse-engineering.md#safety)).
 - One launch at a time: the Proton lock is the one lock a launch needs. Start
   `flock -w 3600 work/.proton.lock <command>` with `run_in_background`; the hook refuses an unlocked launch, puts it
   in `botzin.slice` with an 1800 s limit, and returns any failure or timeout as exit 2 with a one-line reason. No

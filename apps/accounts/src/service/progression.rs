@@ -40,6 +40,8 @@ const MAX_MATCH_ID_LEN: usize = 64;
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct AwardBody {
+    /// Result from the validator on commit.
+    won: Option<bool>,
     /// Account id.
     account_id: String,
     /// Points delta.
@@ -209,6 +211,12 @@ struct ProgressionAnswer {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RankingEntryView {
+    /// Lifetime committed matches.
+    matches: i64,
+    /// Victories since outcome tracking began.
+    wins: i64,
+    /// Defeats since outcome tracking began.
+    losses: i64,
     /// Position; tied accounts share one.
     position: u32,
     /// Display username.
@@ -374,6 +382,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             .awards
             .iter()
             .map(|a| AwardValues {
+                won: None,
                 account_id: &a.account_id,
                 bonus: a.bonus,
                 credits: a.credits,
@@ -416,6 +425,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
                         return Ok(HttpResponse::error(404, "unknown_account"));
                     }
                     entries.push(AwardValues {
+                        won: award.won,
                         account_id: &award.account_id,
                         bonus: award.bonus,
                         credits: award.credits,
@@ -699,6 +709,9 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
                 .into_iter()
                 .zip(positions)
                 .map(|(row, position)| RankingEntryView {
+                    matches: row.ranked_matches,
+                    wins: row.wins,
+                    losses: row.losses,
                     position,
                     patent: patent(row.points),
                     level: level_u8(row.highest_level),

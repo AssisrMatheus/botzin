@@ -1,5 +1,5 @@
 // The aim of the scripted fire player (T-153, `aim=enemy`): a dev and debug test driver, imported only by the match
-// engine, which exists only in development builds (INV-ORIGINALS-002). It decides no rule: it sends the same Move yaw
+// engine, which exists only in development builds (spec: docs/specs/release/versions.md#static-release-staging). It decides no rule: it sends the same Move yaw
 // and pitch a mouse would, towards the other client's bot, and picks how long to hold the trigger from where the earlier
 // shells landed. The simulation decides what a shot does (INV-STRUCTURE-005).
 import type { Pose, Vec3 } from '@botzin/snapshot/types';

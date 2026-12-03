@@ -13,8 +13,8 @@ import { createSocket } from 'node:dgram';
 //   5. HUD and renderer exchange state only through the bus: HUD buttons change the rendered frame, renderer
 //      events reach the HUD
 //   6. the console and the page-error list are empty
-//   7. the preview (production) build ignores `?match` (INV-ORIGINALS-002)
-// The dev pass also loads world_1 from work/ when it exists (INV-ORIGINALS-002: never in the build), and then runs
+//   7. the preview (production) build ignores `?match` (spec: docs/specs/release/versions.md#static-release-staging)
+// The dev pass also loads world_1 from work/ when it exists (spec: docs/specs/release/versions.md#static-release-staging: never in the build), and then runs
 // the T-059 match checks (`match.ts`), the T-065 animation checks (`animation.ts`) and the T-079 audio checks
 // (`audio.ts`, a Web Audio spy), each in a browser session of its own.
 // `--mode net` runs only the T-066 two-browser match (`net.ts`): it needs public Nostr relays, so it is not part of
@@ -736,7 +736,7 @@ const SETTLED_NO_HANDLE =
 
 // spec: docs/specs/release/versions.md#local-now-cdn-later
 // T-392, T-498: a bare production shell without a staged release reports the missing inputs on the HUD.
-// The hosted release supplies them at its pinned CDN paths (INV-ORIGINALS-006).
+// The hosted release supplies them at its pinned CDN paths (spec: docs/specs/release/versions.md#static-release-staging).
 /** The production build's `?match` stops at boot: an error with its reason, no seam, no panel, no dev asset served. */
 const productionGateCheck = async (
   browser: Browser,

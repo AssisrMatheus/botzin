@@ -1,5 +1,5 @@
 // T-178 oracle item 1, browser part: two agent-browser sessions play one relay match (own relay and dev server) and
-// each page's camera mode is sampled over both clients' turns. Dev server only (INV-ORIGINALS-002).
+// each page's camera mode is sampled over both clients' turns. Dev server only (spec: docs/specs/release/versions.md#static-release-staging).
 //
 //   bun run e2e/waiting-camera.ts [--browser PATH] [--shot DIR]
 //

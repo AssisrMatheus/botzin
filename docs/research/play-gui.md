@@ -54,7 +54,7 @@ The DTS: 1 node, 2 objects (`Arrow`, `Circle`), 1 material `windarrow.png` (8x8,
   three.js-to-Torque camera axes.
 - `apps/game/src/scenes/match/hud/wind-arrow.ts`: loads `/__dev/windarrow.glb` (`dts-to-gltf convert
 work/assets/data/shapes/markers/windarrow.dts`, byte-identical to the file already in `work/converted`; dev only,
-  INV-ORIGINALS-002), draws it with the original's `2 * texel * (ambient + colour * max(0, N . -L))` (the `RGB_SCALE 2`
+  [release asset staging](../specs/release/versions.md#static-release-staging)), draws it with the original's `2 * texel * (ambient + colour * max(0, N . -L))` (the `RGB_SCALE 2`
   is `HYPOTHESIS` for this shape) into an 81x81-rectangle MSAA target, and composites the target over the frame at the
   control's rectangle after the nameplates (`classic-layout.ts` `windArrowRect`, the same box and truncation as the DOM
   HUD). The values are the `windArrow` lever group (`wind-arrow-params.ts`).
@@ -119,7 +119,7 @@ frame captured with the radar hidden (`frame-wnw-bare.png`), and 99.74% of the c
 | Text                  | the mounted tray's `Item.description`; SingleCannon's is `$Str::ItemDesc_SingleCannon` = `G1 SINGLE CANNON` (the original's frame reads the same)                                                                                                                                                                                                                    | `script:client/playGui.cs:89`, `script:main.cs:636`, `lang/en-us.lng:15` (same in `pt-br.lng`) |
 | When it changes       | `PlayGui::updateInv` runs from `clientCmdSetInv` (`client/inventory.cs:40`), which the server sends on every inventory change of the controlled player (`server/player.cs:1497-1505`, `Player::onInventory`; an ammo change is one). With a mounted tray it shows the name and hides it 2000 ms later (the pending hide is cancelled and re-armed)                   | `script:client/playGui.cs:87-92`                                                               |
 | Port                  | `MatchHud.weaponNameUntilMs` (`match-hud.ts` `mountedNameUntil`: weapon or ammo changed, or the first tick: sim time + 2000); `PureClassicHud` draws `weaponName()` while `simMs < weaponNameUntilMs`. The sim has no inventory-change event, so a change of weapon or ammo stands for it (`HYPOTHESIS` that nothing else changes the inventory in the port's modes) | `classic-text.ts`, `match-hud.test.ts`                                                         |
-| Font file             | `work/converted/client/ui/cache/FFF_Galaxy_Bold_12.{json,png}` from `gft-convert` (dev only), allow-listed in `apps/game/astro.config.mjs`                                                                                                                                                                                                                           | INV-ORIGINALS-002                                                                              |
+| Font file             | `work/converted/client/ui/cache/FFF_Galaxy_Bold_12.{json,png}` from `gft-convert` (dev only), allow-listed in `apps/game/astro.config.mjs`                                                                                                                                                                                                                           | [release asset staging](../specs/release/versions.md#static-release-staging)                   |
 
 **Wind figure 44 against 22: the a6 capture explains it; the port is right.** The server rolls `%ST = getRandom(1, 7)`, sets
 `Sky.setWindVelocity(dir * %ST)` and sends `commandToAll('SetWind', %ST)` (`script:server/game.cs:1494-1501`); the client
@@ -212,7 +212,7 @@ changes nothing for a normal name. The port drops codes 1-12 and 14-17 (`HYPOTHE
   field or the toggle changes.
 - **Drawing.** Rectangles are the authored ones through `relativeRect` (the Classic layout rule); text is Arial 14 at its own
   size, top-left placed at the list origin, one `GuiText` per cell. Images `hudfill.png` and `playerlistHudBorderArray.png`
-  are copied to `work/converted/client/ui/hud/` and allow-listed in `astro.config.mjs` (dev only, INV-ORIGINALS-002).
+  are copied to `work/converted/client/ui/hud/` and allow-listed in `astro.config.mjs` (dev only, [release asset staging](../specs/release/versions.md#static-release-staging)).
 - **Row limit.** The scroll shows 10 rows (168 px / 16); the original scrolls beyond that (bars off, so wheel only; not ported).
 
 ### Measurement (oracle item 4)

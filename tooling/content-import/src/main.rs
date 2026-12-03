@@ -98,7 +98,7 @@ fn execute(
             let target = out.map_or_else(|| root.join(FIXTURE), Path::to_path_buf);
             if target != root.join(FIXTURE) && !target.starts_with(root.join("work")) {
                 return Err(format!(
-                    "--out must be inside work/ or the committed fixture (INV-ORIGINALS-002), not {}",
+                    "--out must be inside work/ or the committed fixture (spec: docs/specs/release/versions.md#static-release-staging), not {}",
                     target.display()
                 ));
             }

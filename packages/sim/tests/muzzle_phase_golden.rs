@@ -16,7 +16,7 @@
 //! - `setNormalAnim` while the thread already plays `root` changes nothing (`bin:0x4a1bb0` returns when the sequence is
 //!   unchanged): predicting from "ticks since the script call" fails by 0.03 to 0.08.
 //!
-//! Needs `work/` (git-ignored, INV-ORIGINALS-001), so it is `#[ignore]`d in a clean checkout:
+//! Needs `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety), so it is `#[ignore]`d in a clean checkout:
 //! `cargo test -p botzin-sim --test muzzle_phase_golden -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]
 

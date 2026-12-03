@@ -4,7 +4,7 @@
 // `window.botzin.perf.snapshot()` JSON; `--compare-classic` also captures a Classic match from the world_1 sink's `sky`
 // pose and scores the two frames (the 95 % look rule). Same lifecycle as the other harnesses (T-281): the slice, muted,
 // headed on the real GPU, a hard timeout, every server and browser stopped on every exit path. Console commands only
-// (INV-LEVERS-002). Dev server only (the world loads from work/, INV-ORIGINALS-002).
+// (INV-LEVERS-002). Dev server only (the world loads from work/, spec: docs/specs/release/versions.md#static-release-staging).
 //
 //   bun run e2e/modern.ts [--scenes sink:world_1,sink:swamp,sink:world_4,sink:metalworld_2,feature:caster]
 //     [--size 2560x1440] [--settings classic|low|medium|high|ultra|<json>] [--levers <json>] [--perf-frames 300]

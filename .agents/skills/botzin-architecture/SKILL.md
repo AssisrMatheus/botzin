@@ -77,7 +77,7 @@ Each step is a tool under `tooling/` with its usage in [`tooling/index.md`](../.
 3. **`sim-derive --map <stem>`** reduces terrain, static shapes and interiors to the sim's collision data, checks them
    against the originals through the sim's readers, and records test replays.
 4. The app loads `?map=<stem>`. Original and converted files stay in `work/` or `originals/`, never in a build
-   (INV-ORIGINALS-002, INV-ORIGINALS-005).
+   ([release asset staging](../../../docs/specs/release/versions.md#static-release-staging)).
 
 A new map follows the recipe in `docs/research/second-map.md` and the T-189 (iceland) and T-223 (every mission) task
 families: a parent task per map with child tasks per missing feature. A new kind of mission object needs a new field

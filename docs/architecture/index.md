@@ -74,7 +74,7 @@ into a third package.
   without a working loader go through a converter under `tooling/`, as `../odinlite-game` does (its
   `docs/specs/exporter/file-formats.md`: `.glb`, WebP embedded in the GLB, Opus in `.ogg`). T-004 decides, per format,
   which route. The WASM engine may read original formats for collision and terrain. Original and converted files stay
-  in `work/` (INV-ORIGINALS-002).
+  in `work/` ([release asset staging](../specs/release/versions.md#static-release-staging)).
 - **Network messages are MessagePack** with odinlite's extension codec (INV-NET-004). The codec lives in its own
   package, below the `Transport` interface, so swapping P2P for a relay or server never changes the bytes.
 - **Torque packets inside MessagePack** (orchestrator decision, 2026-10-30, owner delegated it): game messages are

@@ -64,7 +64,7 @@ const isRustFile = (file) =>
 const isSymlink = (file) => lstatSync(file).isSymbolicLink();
 
 /**
- * Reports whether a staged path is an original game file under `originals/` (Git LFS, INV-ORIGINALS-005). Those are
+ * Reports whether a staged path is an original game file under `originals/` (Git LFS, spec: docs/specs/release/versions.md#static-release-staging). Those are
  * the original's own bytes, so nothing formats or lints them.
  * @param {string} file - Staged file path, absolute or relative to the repository root.
  * @returns {boolean} True for paths inside `originals/`.

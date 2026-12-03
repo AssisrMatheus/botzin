@@ -21,4 +21,4 @@ memory, faster upload). WebP/AVIF remain allowed, for example for UI images or w
 The renderer may load an original asset (DTS, DSQ, DIF, TER, the original image and sound files) directly when a
 loader for it works. An original format the renderer cannot load directly is converted into the preferred format
 for its kind. The engine running as WebAssembly may read the data it needs, collision and terrain included, in its
-original format. Original and converted assets alike follow INV-ORIGINALS-002.
+original format. Original and converted assets alike follow [release asset staging](../specs/release/versions.md#static-release-staging).

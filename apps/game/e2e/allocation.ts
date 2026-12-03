@@ -1,5 +1,5 @@
 // T-214 oracle item 2 (after T-158), rule v2 (T-333): the steady state of a dev match allocates nothing per frame or per tick
-// in the port's own code. Dev server by default (`?match` is dev only, INV-ORIGINALS-002); `--server debug` (or
+// in the port's own code. Dev server by default (`?match` is dev only, spec: docs/specs/release/versions.md#static-release-staging); `--server debug` (or
 // `BOTZIN_ALLOCATION_SERVER=debug`) serves a built debug bundle instead (`run.ts`, T-333 oracle item 4).
 //
 // THE GATE is per site (owner rule, 2026-11-11: "It's ok for allocation to grow as the app grows, it just cannot

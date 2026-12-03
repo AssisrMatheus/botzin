@@ -60,6 +60,10 @@ pub enum Progress {
     ReachedAt,
     /// Committed matches `ranked_matches`.
     RankedMatches,
+    /// Verified victories.
+    Wins,
+    /// Verified defeats.
+    Losses,
 }
 
 impl Iden for Progress {
@@ -69,6 +73,8 @@ impl Iden for Progress {
             Self::Credits => "committed_credits",
             Self::HighestLevel => "highest_level",
             Self::ReachedAt => "points_reached_at",
+            Self::Wins => "ranked_wins",
+            Self::Losses => "ranked_losses",
             Self::RankedMatches => "ranked_matches",
         }
     }
@@ -193,6 +199,7 @@ pub fn apply_commit(
     account_id: &str,
     bonus: i64,
     credits: i64,
+    won: Option<bool>,
     match_id: &str,
     ended_at: i64,
 ) -> BuiltQuery {
@@ -218,6 +225,14 @@ pub fn apply_commit(
         )
         .and_where(Expr::col(Accounts::Id).eq(account_id))
         .and_where(Expr::cust_with_values("NOT EXISTS (SELECT 1 FROM match_awards WHERE match_id = ? AND account_id = accounts.id AND state IN ('committed', 'rolled_back'))", [match_id]));
+    if let Some(won) = won {
+        let column = if won {
+            Progress::Wins
+        } else {
+            Progress::Losses
+        };
+        let _ = stmt.value(column, Expr::col(column).add(Expr::val(1_i64)));
+    }
     if bonus != 0 {
         let _ = stmt.value(Progress::ReachedAt, ended_at);
     }
@@ -235,6 +250,8 @@ fn select_progression_base() -> sea_query::SelectStatement {
             Progress::HighestLevel,
             Progress::ReachedAt,
             Progress::RankedMatches,
+            Progress::Wins,
+            Progress::Losses,
         ])
         .from(Accounts::Table);
     stmt

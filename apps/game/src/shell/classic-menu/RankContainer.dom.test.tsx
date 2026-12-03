@@ -10,7 +10,7 @@ import { RankContainer } from './RankContainer.tsx';
 
 const TOTAL = 120;
 const VIEWPORT = 354;
-const ROW = 32;
+const ROW = 60;
 let restore: (() => void)[] = [];
 
 beforeEach(() => {
@@ -53,10 +53,13 @@ const fakeService = (options: { failFirst?: boolean; user?: string } = {}) => {
       { length: Math.max(0, Math.min(50, TOTAL - offset)) },
       (_, i) => ({
         level: 2,
+        losses: 4,
+        matches: 12,
         patent: 4,
         points: 1000 - (offset + i),
         position: offset + i + 1,
-        username: `player${String(offset + i + 1).padStart(3, '0')}`
+        username: `player${String(offset + i + 1).padStart(3, '0')}`,
+        wins: 6
       })
     ),
     offset,
@@ -128,6 +131,9 @@ test('a signed-in player opens centred on their row with their badge, position a
   expect(list.scrollTop).toBe(55 * ROW + ROW / 2 - VIEWPORT / 2);
   expect(view.getByRole('option', { name: /player056/ })).toHaveAttribute(
     'data-self'
+  );
+  expect(view.getByRole('option', { name: /player056/ }).textContent).toContain(
+    '12 matches · 6 wins · 4 losses · 60.0% win rate · Results since tracking began'
   );
   const panel = view.container.querySelector('[data-rank-self]');
   expect(panel?.textContent).toContain('56');

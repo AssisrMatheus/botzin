@@ -128,7 +128,7 @@ by running without the folder. Re-blessing the changed baselines is the owner's.
 
 Stories draw HUD digits from the original's bitmap fonts by default (owner, 2026-11-20, T-427, ADR 0043), from the
 released assets in the app's git-ignored `public/assets/`, never from a development route. The fonts are the original's,
-shipped under the owners' grant in the `ui/atlases` bundle (ADR 0042); they are never committed (INV-ORIGINALS-005).
+shipped under the owners' grant in the `ui/atlases` bundle (ADR 0042); they are never committed ([release asset staging](../release/versions.md#static-release-staging)).
 
 - **Where they come from.** `asset-pack push` copies the `ui/atlases` bundle of a released assets version and a development pointer to it
   (`dev/index.json`) into `apps/storybook/public/assets/`; `.storybook/main.ts` serves the folder at `/assets/` in

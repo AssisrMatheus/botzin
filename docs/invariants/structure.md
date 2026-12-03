@@ -32,7 +32,7 @@ deployed on its own. It does not live in `tooling/`, `vendor/` or `work/`.
 
 A binary the project builds or fetches belongs in `vendor/` or `tooling/` when it fits there. Only when neither fits
 does it go in `binaries/`, which is git-ignored. Original and dumped game binaries never go in `binaries/`
-(INV-ORIGINALS-002).
+([release asset staging](../specs/release/versions.md#static-release-staging)).
 
 ## INV-STRUCTURE-005: In the running app, TypeScript is only the shell; new game code is Rust
 

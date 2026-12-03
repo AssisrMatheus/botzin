@@ -50,7 +50,7 @@ const repositoryRoot = () => {
   }
 };
 
-/** Resolves a path and refuses any that falls outside `work/` (INV-ORIGINALS-002 keeps derived files out of git). */
+/** Resolves a path and refuses any that falls outside `work/` (spec: docs/specs/release/versions.md#static-release-staging keeps derived files out of git). */
 const insideWork = (path: string) => {
   const resolved = resolve(invocationDirectory, path);
   const fromWork = relative(resolve(repositoryRoot(), 'work'), resolved);

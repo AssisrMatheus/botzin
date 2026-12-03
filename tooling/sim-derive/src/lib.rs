@@ -1,5 +1,5 @@
 //! Derives the data the validator holds from the original files, and proves it equivalent (T-135; ADR 0020;
-//! INV-NET-010, INV-ORIGINALS-002).
+//! INV-NET-010, spec: docs/specs/release/versions.md#static-release-staging).
 //!
 //! The re-simulating validator runs on a service that holds no original or converted game file. The sim needs two
 //! things from them: the terrain's height samples and the statics' collision hulls. This crate reduces each to

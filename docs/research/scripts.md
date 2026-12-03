@@ -197,7 +197,7 @@ in these respects (`HYPOTHESIS` only where marked):
 
 Tool: `tooling/dso-compile` (`pnpm --filter @botzin/dso-compile start compile work/t-020/probe.cs`, see `tooling/index.md`).
 It copies the patched install (`vendor/Botzin!!!` retail folder plus `Install/patch_install`) to `work/t-020/game`, runs
-`botzin.patch.exe -mase none -prefs <probe>` in Wine under Xvfb (direct on Windows, INV-ORIGINALS-004), waits for the
+`botzin.patch.exe -mase none -prefs <probe>` in Wine under Xvfb (direct on Windows, [analysis safety rules](../architecture/reverse-engineering.md#safety)), waits for the
 engine to reach `--------- Initializing BB: Server`, kills Wine and collects any `.dso`. Each run takes about 8 s.
 
 ### Static evidence (`work/unpacked/botzin.patch.exe`, sha256 `18a1eb2e...e46b`)

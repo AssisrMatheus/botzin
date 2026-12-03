@@ -35,7 +35,7 @@ synopsis: dso-compile <compile|static> [file.cs] [options]
 | --timeout <seconds> | 150 | Per-run limit before the engine is killed |
 | --help | | Print this help |
 
-Launcher: direct on Windows, Wine elsewhere (INV-ORIGINALS-004); Xvfb on Linux when xvfb-run is installed.
+Launcher: direct on Windows, Wine elsewhere (spec: docs/architecture/reverse-engineering.md#safety); Xvfb on Linux when xvfb-run is installed.
 Exit code is 1 on FAIL.
 
 ## Example

@@ -11,7 +11,7 @@
 //! `bot` record. Used: golden-1a shots 1 to 3, golden-2 shots 1 to 4, golden-3 shots 1 and 3. Not used: golden-2 shot 5 and
 //! golden-3 shots 2, 4, 5 and 6, whose shooter was pushed or respawned between the position record and the launch.
 //!
-//! Needs `work/` (git-ignored, INV-ORIGINALS-001), so it is `#[ignore]`d in a clean checkout:
+//! Needs `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety), so it is `#[ignore]`d in a clean checkout:
 //! `cargo test -p botzin-sim --test muzzle_golden -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]
 

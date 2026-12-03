@@ -1,6 +1,6 @@
 // The map's sky and water, assembled for the match (T-087; from the map's data since T-193). Dev only, like the other
 // `match-*` loaders: the textures come from the local asset pack under `work/converted` through the dev server's
-// `/__dev/environment/` route (INV-ORIGINALS-002), made by `tooling/asset-pack` from the mission's `.dml`
+// `/__dev/environment/` route (spec: docs/specs/release/versions.md#static-release-staging), made by `tooling/asset-pack` from the mission's `.dml`
 // (`sky_day.dml` on world_1, `sky_iceland.dml` on iceland) and its `WaterBlock` texture (`water2` on both); the depth
 // maps are built here from the terrain's own heights, as the original builds them when the water first sees the terrain.
 import {

@@ -22,7 +22,7 @@ synopsis:
       with --only, just the DIFs of those file names (the asset pack checks the interiors a mission lists, T-264)
 
 Structure check with the Khronos validator: pnpm --filter @botzin/dts-to-gltf start validate <glb-dir>
-Output is original-derived: keep it under work/ (INV-ORIGINALS-002). Last line is PASS or FAIL.
+Output is original-derived: keep it under work/ (spec: docs/specs/release/versions.md#static-release-staging). Last line is PASS or FAIL.
 Exit code 0 on PASS, 1 on FAIL, 2 on a usage or I/O error.
 ";
 

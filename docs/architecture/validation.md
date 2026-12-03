@@ -86,7 +86,7 @@ reading the agent's reasoning.
 | Code we write                 | The task-completion line from `AGENTS.md`, plus tests for the behaviour                                                                                      | Strong   | Built                                                                      |
 | Static claim about a function | Ghidra and Hopper agree; a second agent reaches the same reading from the evidence alone                                                                     | Weak     | Built (REA)                                                                |
 
-Golden traces and observations come from the original running inside the Wine prefix on Linux or macOS, or directly on Windows (INV-ORIGINALS-004), recorded
+Golden traces and observations come from the original running inside the Wine prefix on Linux or macOS, or directly on Windows ([analysis safety rules](reverse-engineering.md#safety)), recorded
 by a human, a harness, or REA's `capture-*` and `debug-with-*` commands, as long as the target runs inside Wine
 (or directly on Windows). A trace records how it was made, so it can be made again.
 
@@ -98,7 +98,7 @@ by a human, a harness, or REA's `capture-*` and `debug-with-*` commands, as long
 - **No shortcuts that make the oracle pass without doing the work:** hard-coding expected outputs, special-casing
   the test inputs, skipping inputs, catching and hiding errors, or suppressing a lint rule or test. Each one counts
   as FAIL.
-- **Golden data is read-only.** It lives under `work/` (it is derived from original files, INV-ORIGINALS-002) and is
+- **Golden data is read-only.** It lives under `work/` (it is derived from original files, [release asset staging](../specs/release/versions.md#static-release-staging)) and is
   regenerated only by its documented capture steps.
 - **Planned:** a CI or pre-commit check that oracle scripts under `tooling/` match a recorded hash.
 

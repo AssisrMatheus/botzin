@@ -1,7 +1,7 @@
 // T-014 oracle, browser part: Chrome (agent-browser `--webgpu`) loads world_1's terrain through the Rust
 // module and renders it in three.js WebGPURenderer. PASS needs the WebGPU backend, heights and materials equal
 // to `@botzin/asset-headers`, a non-empty frame and an empty console.
-// Needs the extracted original assets (work/assets, INV-ORIGINALS-001) and `pnpm --filter @botzin/terrain build`.
+// Needs the extracted original assets (work/assets, spec: docs/architecture/reverse-engineering.md#safety) and `pnpm --filter @botzin/terrain build`.
 // Usage: bun run e2e/run.ts [--browser PATH] [--shot PATH]
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

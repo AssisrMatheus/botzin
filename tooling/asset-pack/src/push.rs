@@ -214,7 +214,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Whether git ignores a path in the repository at `root`: the guard that keeps pushed originals out of commits
-/// (INV-ORIGINALS-005).
+/// (spec: docs/specs/release/versions.md#static-release-staging).
 ///
 /// # Errors
 ///
@@ -277,7 +277,7 @@ pub fn push(
         let probe = folder.join(DEV).join("index.json");
         if !ignored(&probe)? {
             return Err(format!(
-                "{} is not git-ignored: converted originals are never committed (INV-ORIGINALS-005)",
+                "{} is not git-ignored: asset export destinations must be git-ignored",
                 url_path(&folder)
             ));
         }
@@ -459,7 +459,10 @@ mod tests {
             .is_err()
         );
         let error = push(&root, &source, None, &game, |_| Ok(false)).unwrap_err();
-        assert!(error.contains("INV-ORIGINALS-005"), "{error}");
+        assert!(
+            error.contains("asset export destinations must be git-ignored"),
+            "{error}"
+        );
         assert!(!root.join("apps/game/public").exists());
         for bad in ["packages/ui", "apps/game/public", "../apps/game", "apps"] {
             assert!(

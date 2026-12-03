@@ -3,8 +3,7 @@
 > **Status:** Partial
 
 A side-by-side test of 4x upscaling methods on eight of the original's textures, run through chaiNNer's command line
-on this host (RTX 3070). It tests the candidates of [`textures.md`](textures.md); it is not a decision, and no task
-has adopted a tool. The rules in [`index.md`](index.md) apply.
+on this host (RTX 3070). It tests the candidates of [`textures.md`](textures.md). The rules in [`index.md`](index.md) apply.
 
 Judged from one 80-pixel crop per texture and two metrics, not from the textures on geometry in the game. Every
 figure below comes from the files under `work/upscale-eval/` (git-ignored): inputs in `in/`, results in
@@ -166,9 +165,9 @@ Output, all under `work/upscale-eval/`:
 | `sheets/seam_<name>.png`  | The wrap seam of the three tiling textures, rolled to the middle of the image          |
 | `logs_<chain>.txt`        | chaiNNer's log of each run                                                             |
 
-The three scripts are scratch files: `gen_chains.py` writes one `.chn` per method (add a method or a model there),
-`compare.py` builds the sheets and metrics, `run_all.py` calls both. A repeatable run for the port belongs in a Rust
-tool under `tooling/` and needs an ADR first ([`index.md`](index.md)).
+The trial scripts under `work/upscale-eval/` reproduce the eight-image sheets. For a full-size export of every
+comparison option across the asset tree, use the [texture-upscale command](../../tooling/index.md#texture-upscale).
+[ADR 0064](../adr/0064-texture-upscale-batch.md) records the choice of engine.
 
 ## How the command line works
 

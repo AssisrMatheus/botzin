@@ -16,6 +16,7 @@ export const fixtureRow = (index: number): RankBoardRow => ({
   name: `player${String(index + 1).padStart(3, '0')}`,
   points: `${String(1000 - index)} pts`,
   position: String(index + 1),
+  record: '20 matches · 12 wins · 8 losses · 60% win rate',
   self: index === 55
 });
 

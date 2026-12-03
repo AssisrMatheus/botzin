@@ -1,7 +1,7 @@
 //! T-012 oracle, parser half: every `.dif` under `work/assets/` parses to its last byte (`parse` fails on an unread
 //! byte) and every surface of every detail level resolves to a polygon whose indices lie inside their tables.
 //!
-//! The files are original data under `work/assets/` (git-ignored, INV-ORIGINALS-001), so both tests are `#[ignore]`d in a
+//! The files are original data under `work/assets/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety), so both tests are `#[ignore]`d in a
 //! clean checkout and fail, not pass, when forced without the data (T-255). Run them with
 //! `cargo test -p botzin-dif --test assets -- --ignored --nocapture` to read the report.
 #![cfg(not(target_arch = "wasm32"))]

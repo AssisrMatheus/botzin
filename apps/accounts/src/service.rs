@@ -1542,6 +1542,8 @@ mod tests {
                 "points_reached_at",
                 "ranked_matches",
                 "email_verified_at",
+                "ranked_wins",
+                "ranked_losses",
             ]
         );
         assert_eq!(

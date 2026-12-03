@@ -1,7 +1,7 @@
 # Offline play and installing
 
 > **Status:** Built (the worker, the caches, the page client, the solo controls, the build integration and
-> `tooling/pwa-stage`). Decision: owner, 2026-11-24 (INV-ORIGINALS-006: the playable game may be downloaded for offline
+> `tooling/pwa-stage`). Decision: owner, 2026-11-24 ([release asset staging](versions.md#static-release-staging): the playable game may be downloaded for offline
 > play). Rules: INV-RELEASE-002, INV-RELEASE-003 ([`invariants/release.md`](../../invariants/release.md)).
 
 A released site is an installable progressive web app. Once the player downloads the current release, the game opens

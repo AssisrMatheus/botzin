@@ -4,7 +4,7 @@
 //! `ribon.dts` exceeds the shape bounds (printed by the first test), which is why `StaticObject` applies the
 //! container's world-box pre-test.
 //!
-//! The test reads original data from `work/assets/` (git-ignored, INV-ORIGINALS-001, INV-ORIGINALS-002), so it
+//! The test reads original data from `work/assets/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety, spec: docs/specs/release/versions.md#static-release-staging), so it
 //! runs on the host only and is `#[ignore]`d in a clean checkout (the rust-gate negative copy has no `work/`).
 //! Run it with `cargo test -p botzin-dts-collision --test assets -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]

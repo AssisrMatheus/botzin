@@ -9,7 +9,7 @@
 //! the surface of the one `OceanWater` block (surface 291.8, spawns about 135 to 147), so the whole match is played
 //! at water coverage 1, and that its `DeepWater` kill volume lies far below the seabed of the mission area.
 //!
-//! The tests read original data from `work/` (git-ignored, INV-ORIGINALS-001, INV-ORIGINALS-002): `world_3.ter`,
+//! The tests read original data from `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety, spec: docs/specs/release/versions.md#static-release-staging): `world_3.ter`,
 //! the statics' DTS files and the decompiled mission. So they run on the host only and are
 //! `#[ignore]`d in a clean checkout. Run them with `cargo test -p botzin-sim --test world_3 -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]

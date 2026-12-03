@@ -3,7 +3,7 @@
 Resolves every asset the MVP names, converts what the renderer cannot load, checks each output and prints one
 `PASS`/`FAIL` line with counts (T-060). The MVP is the mission `world_1`, the bot `Bot01Shape` and the weapon
 `SingleCannon` (`docs/research/game-rules.md#mvp-content`). Outputs go to `work/converted/` and are never committed
-(INV-ORIGINALS-002); inputs are `work/scripts/decompiled` and `work/assets`.
+([release asset staging](../../docs/specs/release/versions.md#static-release-staging)); inputs are `work/scripts/decompiled` and `work/assets`.
 
 ```text
 pnpm --filter @botzin/asset-pack start            # build: resolve, convert, check, report
@@ -37,7 +37,7 @@ treats like a datablock, so `gui/timeout.ogg` is in the pack. `asset-pack hud` c
 `work/converted/client/ui/hud/`, the folder the dev route `/__dev/hud/` serves. The list is in `hud.rs`: each image
 names the script and the text that names it, and the tool fails if the text is not in that script (it records the line).
 The bars `top.png` and `bottom.png` exist only in the install's `lang/en-us/base/...` folder, so the tool reads a copy of
-that folder under `work/lang/en-us` first (INV-ORIGINALS-001: a copy, never the install), then `work/assets`.
+that folder under `work/lang/en-us` first ([analysis safety rules](../../docs/architecture/reverse-engineering.md#safety): a copy, never the install), then `work/assets`.
 
 ## Icon atlases (T-416)
 

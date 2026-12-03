@@ -81,6 +81,8 @@ export type RankBoardRow = {
   readonly points: string;
   /** The shared position, formatted. */
   readonly position: string;
+  /** Localized match record. */
+  readonly record?: string;
   /** Whether this row is the signed-in player. */
   readonly self?: boolean;
 };
@@ -520,8 +522,14 @@ function RankRowView(props: {
         {(row) => (
           <>
             <span class="text-right tabular-nums">{row().position}</span>
-            <span class="truncate">{row().name}</span>
+            <span class="flex min-w-0 items-center gap-4">
+              <img alt="" class="h-18 w-auto" src={row().badgeSrc} />
+              <span class="truncate">{row().name}</span>
+            </span>
             <span class="tabular-nums">{row().points}</span>
+            <span class="col-span-3 text-[11px] tabular-nums">
+              {row().record}
+            </span>
           </>
         )}
       </Show>

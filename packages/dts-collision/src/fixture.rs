@@ -1,6 +1,6 @@
 //! Synthetic DTS files for tests: a version 22 to 24 shape with one node, one object and a box collision mesh
 //! (`Collision-1` by default). Written as `TSShapeAlloc` would, so it exercises the same reader as the original
-//! files without shipping one (INV-ORIGINALS-002). Used by this crate's tests and by `botzin-sim`'s.
+//! files without shipping one (spec: docs/specs/release/versions.md#static-release-staging). Used by this crate's tests and by `botzin-sim`'s.
 
 use crate::math::{Vec3, cross, dot, sub};
 

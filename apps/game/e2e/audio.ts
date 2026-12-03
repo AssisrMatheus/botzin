@@ -1,5 +1,5 @@
 // T-079 oracle, browser part: the match plays the original's sounds for the events the simulation reports (dev server
-// only: the sounds are served from `work/`, INV-ORIGINALS-002). A Web Audio spy installed in the page records every
+// only: the sounds are served from `work/`, spec: docs/specs/release/versions.md#static-release-staging). A Web Audio spy installed in the page records every
 // `AudioBufferSourceNode.start()` with the buffer it plays and the graph downstream of it (PannerNode and its
 // distances, or none for a 2D sound). The expected sounds come from the original's scripts, not from the audio table:
 //   * `shotFired` (SingleCannon): `SingleCannonFireSound`, `singlecannon_firing.ogg`, `AudioClose3d` (3D, reference

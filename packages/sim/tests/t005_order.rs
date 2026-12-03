@@ -9,7 +9,7 @@
 //! the run has frames with both, and then checks the sim: an event due inside a tick is seen by the next tick's
 //! objects, not by the tick that contains its deadline.
 //!
-//! Needs `work/` (git-ignored, INV-ORIGINALS-002), so it is `#[ignore]`d in a clean checkout:
+//! Needs `work/` (git-ignored, spec: docs/specs/release/versions.md#static-release-staging), so it is `#[ignore]`d in a clean checkout:
 //! `cargo test -p botzin-sim --test t005_order -- --ignored`.
 
 #![cfg(not(target_arch = "wasm32"))]

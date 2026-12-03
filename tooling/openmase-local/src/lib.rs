@@ -1,9 +1,9 @@
 //! Reproducible staging, building, database seeding, server lifecycle and optional client launching for the local
 //! `Botzin.OpenMASE` runtime under `work/openmase-local/`.
 //!
-//! All original assets and vendored sources under `vendor/` are read-only (`INV-ORIGINALS-001`). Every build artifact,
-//! staged game copy, SQLite database and log stays under `work/` (`INV-ORIGINALS-005`), and the normal offline launch
-//! (`-mase none`) is preserved alongside optional local `OpenMASE` launches (`INV-ORIGINALS-004`, `INV-PLATFORM-005`).
+//! All original assets and vendored sources under `vendor/` are read-only (spec: docs/architecture/reverse-engineering.md#safety). Every build artifact,
+//! staged game copy, SQLite database and log stays under `work/` (spec: docs/specs/release/versions.md#static-release-staging), and the normal offline launch
+//! (`-mase none`) is preserved alongside optional local `OpenMASE` launches (spec: docs/architecture/reverse-engineering.md#safety, `INV-PLATFORM-005`).
 
 pub mod cli;
 pub mod db;
@@ -27,7 +27,9 @@ pub enum Error {
     #[error("repository root not found from `{}` (no pnpm-workspace.yaml ancestor)", .0.display())]
     RootNotFound(PathBuf),
     /// Requested output directory is not inside `<repo>/work/`.
-    #[error("output directory `{out}` must be inside `{work}` (INV-ORIGINALS-005)")]
+    #[error(
+        "output directory `{out}` must be inside `{work}` (spec: docs/specs/release/versions.md#static-release-staging)"
+    )]
     OutputOutsideWork {
         /// Requested output path.
         out: String,
@@ -114,7 +116,7 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// Constructs a layout, verifying that `out` resolves strictly inside `<root>/work/` (`INV-ORIGINALS-005`).
+    /// Constructs a layout, verifying that `out` resolves strictly inside `<root>/work/` (spec: docs/specs/release/versions.md#static-release-staging).
     ///
     /// # Errors
     ///
@@ -323,7 +325,7 @@ mod tests {
 
     use super::{Error, Layout, normalize_path};
 
-    /// Rejects output directories outside `<root>/work/` (INV-ORIGINALS-005).
+    /// Rejects output directories outside `<root>/work/` (spec: docs/specs/release/versions.md#static-release-staging).
     #[test]
     fn layout_refuses_output_outside_work() {
         let root = PathBuf::from("repo");

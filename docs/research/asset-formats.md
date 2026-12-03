@@ -2,7 +2,7 @@
 
 > **Status:** Partial. Header versions and structure are verified for every DTS, DSQ, TER, `.mv` and `.fnf` file; DIF is parsed to the last byte (T-012); `.mv` is decoded to the last byte (T-013).
 
-All paths are relative to the install's `base/` directory, copied to `work/assets/` (1305 files, 62 MB; INV-ORIGINALS-001
+All paths are relative to the install's `base/` directory, copied to `work/assets/` (1305 files, 62 MB; [analysis safety rules](../architecture/reverse-engineering.md#safety)
 is kept, nothing under `vendor/` was touched). Counts come from the reusable tool
 [`tooling/asset-headers`](../../tooling/index.md#asset-headers); its full per-file output is `work/t-004/headers.md`.
 
@@ -580,7 +580,7 @@ PASS asset-pack: 85 assets (animation 27, image 24, list 1, movie 1, shape 19, s
 Every asset is listed with the line that names it, for example
 `script:base/server/weapons/singlecannon.cs:85 "~/data/shapes/weapons/singlecannon/projectile.dts"`; `asset-pack list` prints all
 85 with the chain of datablocks they were reached through (`SingleCannon > SingleCannonImage > SingleCannonProjectile > ...`).
-Outputs are under `work/converted/` (git-ignored, INV-ORIGINALS-002), and each passed its check: 19 `.glb` (container structure,
+Outputs are under `work/converted/` (git-ignored, [release asset staging](../specs/release/versions.md#static-release-staging)), and each passed its check: 19 `.glb` (container structure,
 every embedded WebP decodes, and `dts-to-gltf verify` with the Khronos validator PASS per directory), 23 WebP images decoded again and compared with the source (22 lossless, every visible
 pixel equal; `detail1.jpg` lossy at 42.7 dB), 12 Ogg files decoded to the end, `sky_day.json` (the `.dml` manifest), and `world_1.ter` parsed to the last byte.
 

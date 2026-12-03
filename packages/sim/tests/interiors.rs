@@ -7,7 +7,7 @@
 //! `docs/research/interior-collision.md`). The expected values come from the *parsed DIF*, by a second route that
 //! shares no code with the BSP: a brute-force intersection of the ray with the stored surfaces' polygons.
 //!
-//! The tests read original data from `work/` (git-ignored, INV-ORIGINALS-001, INV-ORIGINALS-002), so they run on the
+//! The tests read original data from `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety, spec: docs/specs/release/versions.md#static-release-staging), so they run on the
 //! host only and are `#[ignore]`d in a clean checkout. Run them with
 //! `cargo test -p botzin-sim --test interiors -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]

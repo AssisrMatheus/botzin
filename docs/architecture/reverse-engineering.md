@@ -32,14 +32,13 @@ on top of the open-source engine. We don't aim for a byte-matching decompilation
   (layout and API closest to Botzin) and `vendor/tge14/$HWNDPARENT/engine/` (stock 1.4). Copy no code from either.
 - One task per function or format. After 3 failed attempts, move the task to `docs/tasks/blocked/` and escalate.
 - Original and dumped binaries run directly on a Windows host and only inside Wine on Linux or macOS
-  (INV-ORIGINALS-004). On Linux prefer Proton through Lutris (`umu-run`, GE-Proton/UMU-Proton) over plain Wine.
+  ([analysis safety rules](reverse-engineering.md#safety)). On Linux prefer Proton through Lutris (`umu-run`, GE-Proton/UMU-Proton) over plain Wine.
   Analyse copies under `work/`.
 - Every task names its **oracle** (a PASS/FAIL check); done means it passes, not that a reviewer agreed. A worker
   never edits the oracle it is being checked by. Full page: [`docs/architecture/validation.md`](docs/architecture/validation.md).
 - Agents talk through files: each attempt appends to the task's `Attempt log`, and the next worker reads it first.
   Full page: [`docs/architecture/agent-loop.md`](docs/architecture/agent-loop.md).
 - End every session with a note in `docs/handoff/`.
-
 
 ## Evidence
 
@@ -64,10 +63,9 @@ on top of the open-source engine. We don't aim for a byte-matching decompilation
 
 ## Safety
 
-- Original and dumped binaries run directly on Windows and only inside the Wine prefix elsewhere (INV-ORIGINALS-004). On Linux, prefer Proton through Lutris (`umu-run` with GE-Proton or UMU-Proton; installed:
+- Original and dumped binaries run directly on Windows and only inside the Wine prefix elsewhere. On Linux, prefer Proton through Lutris (`umu-run` with GE-Proton or UMU-Proton; installed:
   `/usr/bin/lutris`, `/usr/bin/umu-run`, GE-Proton 10/11 under `~/.steam/steam/compatibilitytools.d`) over plain Wine.
-- Copy files out of `vendor/` into their own new directory under `work/` before analysing them
-  (INV-ORIGINALS-001).
+- Copy files out of `vendor/` into their own new directory under `work/` before analysing them.
 - Scripts we write live in `tooling/`. Pass `work/` paths to them as arguments, and run Python that reads dumps with
   `python3 -I`, so nothing in a dump directory can be imported or executed.
 
@@ -98,7 +96,7 @@ Keep game launches few and batched.
 
 Owner (2026-10-30): writing the running game's memory and code, and patching working copies under `work/`, is
 allowed and valid for identifying, troubleshooting, debugging and making captures reproducible. Agents choose the
-best method for the problem. Originals under `vendor/` stay untouched (INV-ORIGINALS-001). When a run is used as
+best method for the problem. Originals under `vendor/` stay untouched ([analysis safety rules](reverse-engineering.md#safety)). When a run is used as
 evidence, its provenance lists every memory write and code patch (address, bytes or value, tick, reason), so readers
 know what the original would have done unaided.
 
@@ -117,12 +115,12 @@ REA (`rea-agents`) is the static-analysis front end for Ghidra and Hopper. Setup
 
 - Use the `rea` MCP tools when registered (`binary_session` to check the server, `open_binary` to start), and load
   the `reverse-engineer-anything` skill first. Otherwise call the CLI: `npx rea-agents <command> --help`.
-- Analyse copies under `work/`, never paths under `vendor/` (INV-ORIGINALS-001).
+- Analyse copies under `work/`, never paths under `vendor/` ([analysis safety rules](reverse-engineering.md#safety)).
 - **Static and dynamic analysis are both allowed** while working on the port. Static: `inspect-artifact`, `analyze`,
   `decompile`, `function`, `address-to-file-offset` and other read-only inspection. Dynamic (`capture-process`,
   `debug-with-*`, `capture-*-scenario`, Frida, gdb): on Linux or macOS the original or dumped binary must run inside
   the Wine prefix (launched with `wine`, or attached to its Wine process); on Windows it runs directly
-  (INV-ORIGINALS-004). The finished app never depends on Wine.
+  ([analysis safety rules](reverse-engineering.md#safety)). The finished app never depends on Wine.
 - Prefer `--provider ghidra`. Use Hopper as a second opinion; it is the demo build.
 - REA's addresses, offsets and decompiled output are the evidence to cite. Pseudocode that REA marks as uncertain,
   or a name you inferred, is a `HYPOTHESIS` until a task verifies it.
@@ -141,7 +139,7 @@ The original install and analysis tools stay under the git-ignored `vendor/` and
 | Ghidra 12.1.x + JDK 21 or newer | Static analysis. On Arch/CachyOS: `sudo pacman -S ghidra`, installs to `/opt/ghidra`                                                                                                                                                                                                                                                                                       |
 | Hopper (optional)               | Second static-analysis engine; the free demo is enough. See the note below for CachyOS                                                                                                                                                                                                                                                                                     |
 | REA                             | Bridges Ghidra/Hopper to the CLI and to coding agents. See [Reverse engineering with REA](#reverse-engineering-with-rea)                                                                                                                                                                                                                                                   |
-| x64dbg under Wine, Blender      | Unpacking and runtime inspection; checking converted assets                            
+| x64dbg under Wine, Blender      | Unpacking and runtime inspection; checking converted assets                                                                                                                                                                                                                                                                                                                |
 
 ## Reverse engineering with REA
 

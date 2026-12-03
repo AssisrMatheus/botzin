@@ -1,5 +1,5 @@
 // T-225: the world emitters' datablocks are read from the content, with no per-emitter constant: every value equals the
-// decompiled script's (`work/scripts/decompiled/base/server/chimneyfire.cs`, skipped when it is not on disk, INV-ORIGINALS-002),
+// decompiled script's (`work/scripts/decompiled/base/server/chimneyfire.cs`, skipped when it is not on disk, spec: docs/specs/release/versions.md#static-release-staging),
 // or the stock constructor's default for a field the script leaves out (`particleEngine.cc:137`, `:456`).
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';

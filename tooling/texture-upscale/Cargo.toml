@@ -1,0 +1,23 @@
+[package]
+name = "botzin-texture-upscale"
+version = "2026.11.25-0.16.1"
+description = "Batch export of the Botzin texture and billboard upscaling comparison"
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "texture-upscale"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+botzin-dif = { path = "../../packages/dif" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+png = "0.18"
+serde_json = "1"
+sha2 = "0.10"
+walkdir = "2"
+
+[lints]
+workspace = true

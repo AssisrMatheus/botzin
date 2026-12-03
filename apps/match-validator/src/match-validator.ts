@@ -361,12 +361,16 @@ export class MatchValidator {
     );
     return awards.length === 0
       ? null
-      : awards.map(({ bonus, credits, seat }) => ({
-          accountId:
-            outcome.seats.find(({ client }) => client === seat)?.account ?? '',
-          bonus,
-          credits
-        }));
+      : awards.map(({ bonus, credits, seat }) => {
+          const player = outcome.seats.find(({ client }) => client === seat);
+          if (!player?.account) throw new Error('Missing awarded account');
+          return {
+            accountId: player.account,
+            bonus,
+            credits,
+            won: player.won
+          };
+        });
   }
 
   /**

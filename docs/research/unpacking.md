@@ -77,7 +77,7 @@ disassembly. It reads the copy of the packed file and executes nothing. Result:
 
 - Good for: Ghidra/REA analysis. Ghidra 12.1.2 loads it at image base `0x400000` with 13,069 procedures and 23,029
   strings against 9 and 22 for the packed file (REA `binary_overview`, `ev_48ed0ff0…a07c` and `ev_0e990fd7…e619`).
-- Not a runnable build to rely on (never run outside Wine on a non-Windows host, INV-ORIGINALS-004). Its IAT holds addresses from the dumping
+- Not a runnable build to rely on (never run outside Wine on a non-Windows host, [analysis safety rules](../architecture/reverse-engineering.md#safety)). Its IAT holds addresses from the dumping
   process. Its section flags differ from the original (the CRT check above compensates).
 - It is the community patch's binary. The comparison covers VA `0x401000..0xa0d66c` against the 2007 packed file and
   shows no other change in that range, so the patch did not alter game code or data there beyond the CRT check.

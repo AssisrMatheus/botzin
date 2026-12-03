@@ -117,7 +117,7 @@ A ranked match's seed comes from a commit-reveal between the players.
 ## INV-NET-010: Every released sim build and content set stays verifiable
 
 > **Status:** Active · **Decided:** 2026-11-07, owner, from ADR 0020 proposal P5; owner answer the same day: the
-> validator holds no original or converted game files (INV-ORIGINALS-002)
+> validator holds no original or converted game files ([release asset staging](../specs/release/versions.md#static-release-staging))
 
 Each released sim build and content set is identified by its hash and kept available to the validator for as long as
 its ranked replays can be challenged. The validator holds only data derived for the simulation (for example terrain

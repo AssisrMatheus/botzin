@@ -23,7 +23,7 @@ host was run in T-057, so no ADR is added. No ADR changes.
 
 Dev only, `astro.config.mjs` adds a Vite plugin (`apply: 'serve'`) that serves `world_1.ter`, its texture PNGs and
 the terrain WebAssembly from `work/` under `/__dev/`, from an allow-list. Original and converted files never enter a
-build (INV-ORIGINALS-002); the terrain code is reached only behind `import.meta.env.DEV`, so production bundles do
+build ([release asset staging](../release/versions.md#static-release-staging)); the terrain code is reached only behind `import.meta.env.DEV`, so production bundles do
 not contain it (checked: `dist` has no `__dev` string).
 
 ## The page URL
@@ -357,7 +357,7 @@ The original has two separate sets of threads, and the port keeps them apart:
 T-079; split by T-387 into the engine's context, the render kit's player and the match's module ([engine/audio.md](engine/audio.md#today)): `scenes/match/tick-fanout.ts` `onTick` calls
 `sound.handleTick(report)` with the same tick report the HUD gets (and `dispose` closes it). Dev only, like the match: the sounds come
 from `/__dev/sound/<dir>/<name>.ogg` (allow-listed in `astro.config.mjs`; the converted Ogg of `work/converted/data/sound`, else the
-original of `work/assets/data/sound`), so no sound file is in the build (INV-ORIGINALS-002). The player holds no rule
+original of `work/assets/data/sound`), so no sound file is in the build ([release asset staging](../release/versions.md#static-release-staging)). The player holds no rule
 (INV-STRUCTURE-005): the simulation says what happened, `audio-table.ts` says what the original plays for it.
 
 | Event (snapshot)                                    | Original profile                                                       | File                                 | Plays as                                                              | Evidence                                                                                                                                                                    |
@@ -456,7 +456,7 @@ build ignores them, and `e2e/camera.ts` checks the page and greps the built file
 
 | Flag                               | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `?match`                           | Boots the match engine instead of the demo scene (dev only, INV-ORIGINALS-002)                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `?match`                           | Boots the match engine instead of the demo scene (dev only, [release asset staging](../release/versions.md#static-release-staging))                                                                                                                                                                                                                                                                                                                                                                 |
 | `?debug`                           | Installs `window.botzin.match` and the performance probes                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `?clock=manual`                    | Stops the wall clock; the test feeds time with `match.advance(ms)`                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `?script=fire`                     | Holds the trigger for 10 ticks once, in the first active phase                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -689,7 +689,7 @@ original: [`research/sky-water.md`](../../research/sky-water.md)). Both are `Mes
   original's six passes (two surface layers, shore, specular, environment, fog) with the depth maps built at load from the
   terrain's own heights (`water-depth.ts`). The environment map is unset, as in the original.
 - **Assets.** Dev only, through `/__dev/environment/` (allow-listed in `astro.config.mjs`): `sky_day.json`, `sky_01..05.webp`
-  and `water2.webp` from `work/converted`, made by `tooling/asset-pack` from `sky_day.dml` and `water2` (INV-ORIGINALS-002).
+  and `water2.webp` from `work/converted`, made by `tooling/asset-pack` from `sky_day.dml` and `water2` ([release asset staging](../release/versions.md#static-release-staging)).
   `DevManifest.environment` says whether they exist; a match without them refuses to start, like a missing terrain.
 - **Test.** `e2e/materials.ts` asserts `sky:box`, `sky:bans` and `water:River` each exist once, at tick zero and with a
   projectile in flight, as a node material with a custom TSL colour graph; `loaded-world.test.ts` requires those checks

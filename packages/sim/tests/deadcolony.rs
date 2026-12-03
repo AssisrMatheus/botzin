@@ -9,7 +9,7 @@
 //! `bdb` x2, `bdc` x2, `bdd`), two `TSStatic` cages, two `fxShapeReplicator`s (`rocks` with `Interactions 1`), a
 //! `Lightning`, one live fog volume, no `WaterBlock`, no kill volume and no `emptySquares`.
 //!
-//! The tests read original data from `work/` (git-ignored, INV-ORIGINALS-001, INV-ORIGINALS-002): `deadcolony.ter`,
+//! The tests read original data from `work/` (git-ignored, spec: docs/architecture/reverse-engineering.md#safety, spec: docs/specs/release/versions.md#static-release-staging): `deadcolony.ter`,
 //! the DIF and DTS files and the decompiled mission. So they run on the host only and are `#[ignore]`d in a clean
 //! checkout. Run them with `cargo test -p botzin-sim --test deadcolony -- --ignored --nocapture`.
 #![cfg(not(target_arch = "wasm32"))]

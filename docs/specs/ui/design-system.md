@@ -332,7 +332,7 @@ the asset pipeline reads; `src/atlases.ts` types it.
   `atlases.json`, finds each source in `work/lang/en-us`, then `work/assets`, crops, keys out (exact colour to
   `0, 0, 0, 0`), packs by shelf (tallest first, then name, 1 px transparent gutter, power-of-two width) and writes
   `client/ui/atlas/<name>.webp` (lossless, INV-ASSETS-001) and `<name>.json` under `work/converted/`, never
-  committed (INV-ORIGINALS-005). Same inputs give the same bytes. The step decodes each atlas and compares every
+  committed ([release asset staging](../release/versions.md#static-release-staging)). Same inputs give the same bytes. The step decodes each atlas and compares every
   cell with its crop; a member with no source image, or a crop outside its image, fails by name. Release
   builds put it in the `ui/atlases` bundle, which the match HUD reads through the app's assets base in development and
   in a build (`shell/match-hud/atlases.ts`, `ui-bundle.ts`, T-424; `asset-pack push` fills `public/assets/`, T-427)

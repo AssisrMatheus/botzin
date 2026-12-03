@@ -7,7 +7,7 @@
 //! transparency, packs all members with a one-pixel transparent gutter by shelf packing (tallest first, ties by
 //! name, so equal inputs give equal bytes) and writes `client/ui/atlas/<name>.webp` and `<name>.json`
 //! (`{ "size": [w, h], "cells": { "<name>": [x, y, w, h] } }`, the `AtlasManifest` of `atlases.ts`) under the
-//! output root. The output is git-ignored scratch under `work/` (INV-ORIGINALS-002, INV-ORIGINALS-005); the image is
+//! output root. The output is git-ignored scratch under `work/` (spec: docs/specs/release/versions.md#static-release-staging, spec: docs/specs/release/versions.md#static-release-staging); the image is
 //! lossless WebP (INV-ASSETS-001). After writing, each atlas is decoded again and every cell is compared with its
 //! cropped source, pixel for pixel.
 

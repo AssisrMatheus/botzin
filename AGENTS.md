@@ -435,4 +435,4 @@ Use the project agent files and briefs for the role, evidence, graph and oracle 
 
 - Conventional Commits; the scope is the workspace directory: `feat(eslint-config): …`. commitlint enforces it.
 - Real environment values go in each app's `.env.local`, never committed. `.env.example` lists every variable.
-- The playable browser game and its runtime assets may be built, deployed to a CDN, downloaded for offline play and served to real players. Keep reference/proton executables and packed binaries outside git and deployment (INV-ORIGINALS-006).
+- The playable browser game and its runtime assets may be built, deployed to a CDN, downloaded for offline play and served to real players. Keep reference/proton executables and packed binaries outside git and deployment ([release asset staging](docs/specs/release/versions.md#static-release-staging)).

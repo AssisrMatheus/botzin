@@ -35,8 +35,31 @@ levels: [`docs/architecture/logging.md`](../docs/architecture/logging.md). `cite
 | [portability-scan](#portability-scan) | `@botzin/portability-scan` | Rust             | Scans package scripts, `.husky` hooks, `lint-staged.config.mjs` and the sources of every workspace for constructs that run on one OS only (POSIX utilities, `VAR=x cmd`, `cargo` by name, `/tmp`, `/proc`, `setsid`, `sha256sum`, slash-joined paths, `HOME`, `.cmd` shims) and prints each with `file:line`; one PASS or FAIL line (T-025 oracle)                                                                                                                                                                                                                                                                                                                                                                                                               |
 | [sim-derive](#sim-derive)             | `@botzin/sim-derive`       | Rust             | Reduces the original terrain to its heights, each static's DTS to its collision meshes and each placed `.dif` to its collision document (`derive`), checks the result against the originals through the sim's readers (heights equal, hull planes bit for bit, 4000 casts per shape), and records two-peer test replays plus the validator's tamper set (`fixtures`); the validator's CLI is `botzin-validate` in `packages/validator` (T-135)                                                                                                                                                                                                                                                                                                                   |
 | [openmase-local](#openmase-local)     | `@botzin/openmase-local`   | Rust             | Reproducibly stages the working v1.17 game copy, `base/prefs-openmase.cs`, `server/.env`, SQLite `botzin.db` (41 items + uppercase-MD5 seeded test accounts) and Go OpenMASE binary from `vendor/` into `work/openmase-local/` without modifying `vendor/`, manages the local OpenMASE server lifecycle (`server start                                                                                                                                                                                                                                                                                                                                                                                                                                           | stop | run`), reports read-only runtime and port status (`status`), and launches the staged client in optional OpenMASE mode or preserved offline (`-mase none`) mode (`launch`; Windows native, Linux Proton with `work/.proton.lock`, macOS Wine) |
+| [texture-upscale](#texture-upscale)   | `@botzin/texture-upscale`  | Rust             | Exports every texture and billboard image at 4× for comparison across the original chaiNNer trial methods                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ## Usage
+
+### texture-upscale
+
+Run from the repository root with chaiNNer 0.26.1 and the weights listed in the [texture trial](../docs/upscaling/upscaling.md#what-is-installed).
+
+```sh
+cargo run -p botzin-texture-upscale -- --source originals --output work/texture-upscale --chainner binaries/chainner/chaiNNer-linux-x64/chainner --models binaries/chainner/models --pbr binaries/chainner/pbrify/PBRify_Remix-1.7.2/Models
+```
+
+`--chainner`, `--models` and `--pbr` accept local installation paths. The defaults for `--source` and `--output`
+are shown above. The tool walks the source tree for PNGs and JPEGs, including localized art, sprites and animation
+frames, and extracts embedded PNG lightmaps and previews from DIF interiors. Terrain and interior surface textures
+use wrap padding. The manifest records the tiling decision per image.
+
+Each input gets 17 full-resolution PNGs at four times its original width and height. The set comprises the nearest
+reference, Lanczos, five individual models, two padding/alpha variants, four blends, and four derived material maps.
+Browse `results/` by original directory. Filenames identify the source (including its extension), scale and method,
+for example `game/base/data/terrains/rock.png__4x__PBRify-UpscalerV4-50pct_TextureDAT2-otf-50pct.png`.
+
+- `manifest.json` maps each source to its expected exports, with dimensions and a source SHA-256.
+- `status.log` records the published PNG count at startup, every ten minutes and at completion. Per-batch chaiNNer logs are under `logs/`.
+- To resume, rerun the same command. It verifies existing PNG dimensions and decodes the images before reusing them. Changed inputs, weights or recipes require a fresh output directory.
 
 ### asset-headers
 
@@ -85,15 +108,15 @@ Format notes and findings: [`docs/research/asset-formats.md`](../docs/research/a
 Runs on Windows, Linux and macOS (INV-PLATFORM-005): `node:path` only, output paths printed with `/`; `sharp` ships
 prebuilt binaries for all three.
 
-| Argument / option           | Default                   | Meaning                                                                                               |
-| --------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `convert <file.dts \| dir>` | n/a                       | Convert one DTS, or every DTS under a directory, mirroring the input layout under `--out`             |
-| `verify <dir>`              | n/a                       | Check every DTS under `<dir>` against its `.glb` in `--out`                                           |
-| `--out <dir>`               | `work/converted`          | Output root; refused unless inside `work/` (INV-ORIGINALS-002)                                        |
-| `--format <webp\|avif>`     | `webp`                    | Texture format; `avif` is written but the validator cannot check `EXT_texture_avif`                   |
-| `--scripts <dir>`           | `work/scripts/decompiled` | Scripts whose `TSShapeConstructor` blocks name the sequences; a missing directory skips the renaming  |
-| `--limit <n>`               | `20`                      | Rows of failures and notes to print (verify)                                                          |
-| `--only <name>`             | every file                | Base name of a `.dts` or `.dsq` to check, repeatable (verify); the rest of `<dir>` is ignored (T-240) |
+| Argument / option           | Default                   | Meaning                                                                                                                        |
+| --------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `convert <file.dts \| dir>` | n/a                       | Convert one DTS, or every DTS under a directory, mirroring the input layout under `--out`                                      |
+| `verify <dir>`              | n/a                       | Check every DTS under `<dir>` against its `.glb` in `--out`                                                                    |
+| `--out <dir>`               | `work/converted`          | Output root; refused unless inside `work/` ([release asset staging](../docs/specs/release/versions.md#static-release-staging)) |
+| `--format <webp\|avif>`     | `webp`                    | Texture format; `avif` is written but the validator cannot check `EXT_texture_avif`                                            |
+| `--scripts <dir>`           | `work/scripts/decompiled` | Scripts whose `TSShapeConstructor` blocks name the sequences; a missing directory skips the renaming                           |
+| `--limit <n>`               | `20`                      | Rows of failures and notes to print (verify)                                                                                   |
+| `--only <name>`             | every file                | Base name of a `.dts` or `.dsq` to check, repeatable (verify); the rest of `<dir>` is ignored (T-240)                          |
 
 Example: `pnpm --filter @botzin/dts-to-gltf start convert work/assets && pnpm --filter @botzin/dts-to-gltf start verify work/assets`
 
@@ -102,7 +125,7 @@ Example: `pnpm --filter @botzin/dts-to-gltf start convert work/assets && pnpm --
 `pnpm --filter @botzin/dso-compile start <compile|static> [file.cs] [options]`
 
 Copies the patched install to `work/t-020/game` once, then runs `botzin.patch.exe -mase none -prefs <probe>` twice (Wine
-plus Xvfb on Linux when `xvfb-run` exists, Wine on macOS, direct on Windows, INV-ORIGINALS-004), waits for the engine to
+plus Xvfb on Linux when `xvfb-run` exists, Wine on macOS, direct on Windows, [analysis safety rules](../docs/architecture/reverse-engineering.md#safety)), waits for the engine to
 reach server initialisation, kills the Wine session, and collects any `.dso`. The first output line is `PASS` (identical
 version-33 DSOs), `NO-DSO` (the engine ran the probe, wrote nothing, and the static checks show `exec` has no compile branch
 and `FUN_0043bb40` has no caller) or `FAIL`. Exit code 1 on `FAIL`. Findings, including why it is `NO-DSO` today:
@@ -129,7 +152,7 @@ derivation: [`docs/research/scripts.md`](../docs/research/scripts.md#opcode-tabl
 is `PASS` or `FAIL`; a file passes when decoding ends exactly at the last code word and every string and float index is in its
 (global or function) table, every jump target and line-pair ip is an instruction boundary, function bodies end at their end
 ip with `OP_RETURN`, and the ident table points exactly at the ident operand slots. Exit code 1 on `FAIL`. Pure TypeScript,
-reads files only (INV-PLATFORM-005, INV-ORIGINALS-001); input DSOs stay under `work/` (INV-ORIGINALS-002).
+reads files only (INV-PLATFORM-005, [analysis safety rules](../docs/architecture/reverse-engineering.md#safety)); input DSOs stay under `work/` ([release asset staging](../docs/specs/release/versions.md#static-release-staging)).
 
 | Argument / option | Default | Meaning                                                                          |
 | ----------------- | ------- | -------------------------------------------------------------------------------- |
@@ -155,7 +178,7 @@ DSO reader nor the decompiler (a test enforces it). The first output line is `PA
 decode to EOF is a `decompile` failure. Exit code 1 when any file fails. Findings and the compiler facts the round trip
 established: [`docs/research/scripts.md`](../docs/research/scripts.md#decompiler-and-own-compiler-t-003-attempt-2). Pure
 TypeScript, reads and writes files only (INV-PLATFORM-005); `--out` and `--report` are refused outside `work/`
-(INV-ORIGINALS-002).
+([release asset staging](../docs/specs/release/versions.md#static-release-staging)).
 
 | Argument / option | Default                   | Meaning                                                         |
 | ----------------- | ------------------------- | --------------------------------------------------------------- |
@@ -252,7 +275,7 @@ Example: `pnpm --filter @botzin/cite-check start`
 (cell height, baseline, remap table, one record per glyph). `measure` prints the cell, each glyph's size and
 `xOrigin`/`yOrigin`/advance, and the string's advance. The reader fails on a wrong version, truncation, a bad sheet or
 trailing bytes. Layout: [`docs/research/gft-fonts.md`](../docs/research/gft-fonts.md). Relative paths resolve from where you
-ran `pnpm`. Output is original-derived: keep it under `work/` (INV-ORIGINALS-002). Last line is `PASS` or `FAIL`; exit 0, or 2 on a
+ran `pnpm`. Output is original-derived: keep it under `work/` ([release asset staging](../docs/specs/release/versions.md#static-release-staging)). Last line is `PASS` or `FAIL`; exit 0, or 2 on a
 usage or I/O error. A library, so its tests also run under WebAssembly. Gates: `pnpm --filter @botzin/gft-convert lint|typecheck|test`.
 
 Example: `pnpm --filter @botzin/gft-convert start convert work/assets/client/ui/cache/Arial_14.gft --out work/converted/client/ui/cache`
@@ -271,7 +294,7 @@ deferred (see [`docs/research/asset-formats.md`](../docs/research/asset-formats.
 and reads the `_SURFACE` values and `extras.botzin.surfaces` back from its `.glb`: PASS when the distinct surface count
 equals the parsed count. Structure check with the Khronos validator, which the Rust tool does not embed:
 `pnpm --filter @botzin/dts-to-gltf start validate <glb-dir>` (new `validate` command, 0 errors required per file).
-Output is original-derived: keep it under `work/` (INV-ORIGINALS-002). Last line `PASS` or `FAIL`; exit 0, 1, or 2 on a
+Output is original-derived: keep it under `work/` ([release asset staging](../docs/specs/release/versions.md#static-release-staging)). Last line `PASS` or `FAIL`; exit 0, 1, or 2 on a
 usage or I/O error. Gates: `pnpm --filter @botzin/dif-to-gltf lint|typecheck|test` (and `@botzin/dif`).
 
 Example: `pnpm --filter @botzin/dif-to-gltf start convert work/assets/data/interiors --out work/converted/interiors`
@@ -312,7 +335,7 @@ output lists each region's compared and failing cells, then each failing cell in
 (port minus original); `--heat` writes port | original | verdicts (green pass, red fail, blue masked, dim outside the
 regions). Relative paths resolve from where you ran `pnpm`. First line `PASS` or `FAIL`; exit 0,
 1 on `FAIL`, 2 on a usage or I/O error. Frames of the original are original-derived: keep them and the outputs under
-`work/` (INV-ORIGINALS-002). A library, so its tests also run under WebAssembly. Gates:
+`work/` ([release asset staging](../docs/specs/release/versions.md#static-release-staging)). A library, so its tests also run under WebAssembly. Gates:
 `pnpm --filter @botzin/frame-compare lint|typecheck|test`.
 
 Example (T-197): `pnpm --filter @botzin/frame-compare start compare work/t-197/port/snow-pink.png work/t-185/original/frames/snow-pink.png --mask hud-top=0,0,1024,50 --specks 40 --side work/t-197/frames/snow-pink.png`
@@ -631,7 +654,7 @@ writes) into the content-addressed layout the `MatchValidator` fetches from the 
 (the manifest entry `{ sourceSha256, sha256 }`, kind `content`, `terrain` or `shapes`) and `blobs/<sha256>` (the derived bytes;
 T-530: the content pack as its binary image and every interior with its hull polygons baked, which the validator reads
 faster; the entry names them by their own hash); publish it under the site's `/validation/` path. Relative paths resolve from the working directory (under `pnpm --filter` that is the package directory: write `../../work/...`).
-Output is original-derived: keep it under `work/` (INV-ORIGINALS-002). Last line `PASS` or `FAIL`; exit 0, 1 on `FAIL`, 2 on usage.
+Output is original-derived: keep it under `work/` ([release asset staging](../docs/specs/release/versions.md#static-release-staging)). Last line `PASS` or `FAIL`; exit 0, 1 on `FAIL`, 2 on usage.
 Gates: `pnpm --filter @botzin/sim-derive lint|typecheck|test` (the test needs `pnpm --filter @botzin/sim build` first).
 
 The validator's CLI: `pnpm --filter @botzin/validator start check <replay> --docs <dir> (--sim-dir <dir> | --native)` re-simulates a replay and
@@ -666,7 +689,7 @@ Schema v7 (T-227): each `maps.<map>.water[]` block also holds `waveMagnitude` an
 For mounted weapons, the importer samples the bound DTS sequences through Activate and Reload. It writes the deployed
 `muzzlePoint` and `muzzleForward` in attachment coordinates. The optional `reloadMuzzlePoint` and `reloadMuzzleForward`
 each override the corresponding deployed value when the reload pose differs at Torque's component precision.
-`generate` writes the pack (default: the fixture; `--out` is refused outside `work/` unless it is the fixture, INV-ORIGINALS-002),
+`generate` writes the pack (default: the fixture; `--out` is refused outside `work/` unless it is the fixture, [release asset staging](../docs/specs/release/versions.md#static-release-staging)),
 then run `pnpm format`. `check` compares generated and committed JSON by value and lists every difference; `facts` prints one line per
 value with its `script:<path>:<line>`, `bin:0x<address>` or declared-constant origin. The last line is `PASS` or `FAIL`; exit code 1 on
 `FAIL`, 2 on a usage or I/O error. Tests fail when the fixture drifts, when a value has no recorded origin, or when a missing anchor does not fail the
@@ -710,7 +733,7 @@ The default `build` stages match models, lobby previews, constructor sequences a
 `check-lobby` verifies the selected version or latest at that base, including reused manifests and their file hashes.
 See [private lobby assets](../docs/specs/game/scenes/lobby.md#private-release-assets) for inputs and host configuration.
 
-`pnpm --filter @botzin/asset-pack start push [--version <dated>] [--out <released root>] [--app apps/<name>]...` (T-427, ADR 0043) is the one command that hands released assets to the apps: after `atlas` and `bundle`, it checks a released version (newest by its numbers under `work/cdn/assets`, or `--version`; `dev` is refused), copies its `index.json`, every manifest the index names (older version folders included) and every listed file byte for byte into each app's git-ignored `public/assets/` (`apps/game` the whole version; `apps/storybook` only `ui/atlases` and its dependencies, without the version's `index.json`; or each `--app apps/<name>[=<bundle>,...]`), keeps a file already there with the same bytes, refuses one that differs (INV-RELEASE-003) and a folder `git check-ignore` does not ignore (INV-ORIGINALS-005), checks the copy as `check-bundles` does, and writes `public/assets/dev/index.json`, the development pointer to that version (read by the game's dev server, a build without versions and Storybook). Plain file copies, no symlinks; runs on Windows, Linux and macOS. Output: one line per app (`<app>/public/assets: <version> (N files copied, N already there), dev/index.json -> <version>`), then `PASS push` or `FAIL push: <reason>` (exit 1).
+`pnpm --filter @botzin/asset-pack start push [--version <dated>] [--out <released root>] [--app apps/<name>]...` (T-427, ADR 0043) is the one command that hands released assets to the apps: after `atlas` and `bundle`, it checks a released version (newest by its numbers under `work/cdn/assets`, or `--version`; `dev` is refused), copies its `index.json`, every manifest the index names (older version folders included) and every listed file byte for byte into each app's git-ignored `public/assets/` (`apps/game` the whole version; `apps/storybook` only `ui/atlases` and its dependencies, without the version's `index.json`; or each `--app apps/<name>[=<bundle>,...]`), keeps a file already there with the same bytes, refuses one that differs (INV-RELEASE-003) and a folder `git check-ignore` does not ignore ([release asset staging](../docs/specs/release/versions.md#static-release-staging)), checks the copy as `check-bundles` does, and writes `public/assets/dev/index.json`, the development pointer to that version (read by the game's dev server, a build without versions and Storybook). Plain file copies, no symlinks; runs on Windows, Linux and macOS. Output: one line per app (`<app>/public/assets: <version> (N files copied, N already there), dev/index.json -> <version>`), then `PASS push` or `FAIL push: <reason>` (exit 1).
 
 `pnpm --filter @botzin/asset-pack start menu-layout` reads the decompiled GUI files from `originals/scripts/decompiled/base/client/ui/` and writes their ordered controls, parent indices and field values to `work/converted/client/ui/menu-layout.json`. Its sibling `menu-text-{en,br}.json` tables, `menu-art/{en,br}/` overlays and `menu-missions/` banners form the private static menu assets.
 
@@ -735,7 +758,7 @@ Roots: the mission `world_1` (every property of every object), the MVP datablock
 datablock names, parents, the functions of a datablock's namespaces, and helper free functions called from a datablock's own namespace (such as `spawnTeleportEffect` -> `TeleportEffectData`), expands `~/`, `./` and `base/` paths the way the engine
 does (extension-less textures try `.jpg`, `.png`, `.gif`, `.bmp`; names match ignoring case), and adds the textures a `.ter` and a `.dml`
 name and the `.dsq` files a `TSShapeConstructor` names. `build` writes under `work/converted` (refused outside `work/`,
-INV-ORIGINALS-002): `.glb` through `dts-to-gltf` (run when missing or when its SHA-256 fingerprint in `shape-fingerprints.json` over `tooling/dts-to-gltf/src/**`, `package.json`, and the source `.dts`/`.dsq`/`.ifl` bytes changed, reporting reconverted shapes under `## Reconverted shapes (fingerprint changed)`; then `verify --only` per directory, naming just the shapes and `.dsq` files the plan lists, so a fresh output folder passes: T-240), lossless WebP (lossy for JPEG)
+[release asset staging](../docs/specs/release/versions.md#static-release-staging)): `.glb` through `dts-to-gltf` (run when missing or when its SHA-256 fingerprint in `shape-fingerprints.json` over `tooling/dts-to-gltf/src/**`, `package.json`, and the source `.dts`/`.dsq`/`.ifl` bytes changed, reporting reconverted shapes under `## Reconverted shapes (fingerprint changed)`; then `verify --only` per directory, naming just the shapes and `.dsq` files the plan lists, so a fresh output folder passes: T-240), lossless WebP (lossy for JPEG)
 compared with the source after decoding, KTX2 textures and `.ktx2.glb` copies (`.ktx2.glb` skips when unchanged and rebuilds whenever its `.glb` was reconverted or differs from the SHA-256 recorded in `shape-fingerprints.json`) checked as described in the README (`ktx2-manifest.json` keeps the entries of earlier builds whose file still exists: building one mission no longer drops another's textures, T-234), Ogg copied unchanged and decoded to the end, PCM WAV (such as `guidedmissile_projectile.wav`) validated and encoded to deterministic Ogg Vorbis via `ffmpeg` (`-fflags +bitexact`) and decoded to the end, a JSON manifest for the `.dml`; the `.ter` is
 read directly (`packages/terrain`), the `.mv` is decoded to the last byte by `asset-headers file` (`decodeMv`, T-013, through `pnpm`; needs Bun and the unpacked exe) and written as `data/movies/<name>.json` by `asset-headers movie` (the same command, so the output is byte-identical to a hand run, T-262), and each `.dif` goes through `dif-to-gltf` to `data/interiors/<path>.glb` beside the shapes (embedded original PNG/JPEG textures, structure and embedded images checked, `dif-to-gltf verify --only` reads the surface count back; T-264). A reference with no file in the install is `absent`, not
 missing. The last line is `PASS` (0 missing and the mission's 34 `TSStatic` objects equal the content pack's) or `FAIL`; exit code 1 on `FAIL`,
@@ -952,9 +975,9 @@ Example: `work/traces/t-042-golden-1/scripts/launch.sh` (run from the repository
 `pnpm --filter @botzin/openmase-local start <stage|build|init-db|status|server|launch> [options]`
 
 Reproducibly stages and runs the optional local `Botzin.OpenMASE` runtime under `work/openmase-local/` (or `--out`
-inside `work/`, refused outside `work/`, INV-ORIGINALS-005) from a fresh checkout with `vendor/` assets present, never
-modifying `vendor/` (INV-ORIGINALS-001) and preserving normal offline launches (`-mase none`). Cross-platform
-(INV-PLATFORM-005, INV-ORIGINALS-004): Windows launches `botzin.patch.exe` directly; Linux holds `work/.proton.lock`
+inside `work/`, refused outside `work/`, [release asset staging](../docs/specs/release/versions.md#static-release-staging)) from a fresh checkout with `vendor/` assets present, never
+modifying `vendor/` ([analysis safety rules](../docs/architecture/reverse-engineering.md#safety)) and preserving normal offline launches (`-mase none`). Cross-platform
+(INV-PLATFORM-005, [analysis safety rules](../docs/architecture/reverse-engineering.md#safety)): Windows launches `botzin.patch.exe` directly; Linux holds `work/.proton.lock`
 and runs `umu-run` (Proton); macOS holds `work/.proton.lock` and runs `wine`. The CLI never calls `systemd-run`
 itself; on Linux hosts, wrap heavy invocations (`stage`, `build`, `server run`, `launch`) externally in `botzin.slice`
 (see [`docs/research/openmase-local.md`](../docs/research/openmase-local.md)).

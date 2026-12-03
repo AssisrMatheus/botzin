@@ -1,7 +1,7 @@
 //! Crops the reset e-mail's artwork from the original Portuguese login art (T-515, owner 2026-11-28): the
 //! BOTZIN!!! wordmark from the panel, the yellow mascot from the left half, the brushed backdrop and the panel's
 //! steel gradient. Nothing derived from the originals is
-//! committed (INV-ORIGINALS-005); a checkout without `originals/` builds with empty images and the e-mail drops them.
+//! committed (spec: docs/specs/release/versions.md#static-release-staging); a checkout without `originals/` builds with empty images and the e-mail drops them.
 //! spec: docs/specs/networking/accounts.md#password-reset
 
 use std::env;

@@ -1527,6 +1527,12 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sim
 
+  tooling/texture-upscale:
+    devDependencies:
+      '@botzin/rust-gate':
+        specifier: workspace:*
+        version: link:../rust-gate
+
   tooling/trace-capture:
     devDependencies:
       '@botzin/rust-gate':

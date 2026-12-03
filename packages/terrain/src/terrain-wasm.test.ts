@@ -17,7 +17,7 @@ const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const RUST_GATE = join(ROOT, 'tooling/rust-gate/src/main.ts');
 const MISSIONS = `${ROOT}work/assets/data/missions`;
 const CELLS = 256 * 256;
-/** Original game files are not redistributable, so their tests run only where they were extracted (INV-ORIGINALS-001). */
+/** Original game files are not redistributable, so their tests run only where they were extracted (spec: docs/architecture/reverse-engineering.md#safety). */
 const hasAssets = existsSync(MISSIONS);
 
 /** FNV-1a, 32 bit: the same function as `examples/digest.rs`. */
