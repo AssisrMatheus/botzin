@@ -1,5 +1,12 @@
 # @botzin/ui
 
+## 2026.12.3-0.23.25
+
+### Patch Changes
+
+- Publish main commit `eb5f46e413a960d77dca45f0c665ea439d895f54`.
+- 35fee74: Fit both ranking columns inside the blue menu background and show the full standing text beside a smaller badge.
+
 ## 2026.12.2-23.21.38
 
 ### Patch Changes

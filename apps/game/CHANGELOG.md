@@ -1,5 +1,14 @@
 # @botzin/game
 
+## 2026.12.3-0.23.25
+
+### Patch Changes
+
+- eb5f46e: Show the message of the day behind the loading overlay alongside the rest of the match HUD.
+- Publish main commit `eb5f46e413a960d77dca45f0c665ea439d895f54`.
+- Updated dependencies [35fee74](https://github.com/AssisrMatheus/botzin/commit/35fee74b878b34dea08cd5e53b6401f77b0d13f8)
+  - @botzin/ui@2026.12.3-0.23.25
+
 ## 2026.12.2-23.37.28
 
 ### Patch Changes
