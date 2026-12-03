@@ -1,5 +1,9 @@
 # @botzin/release
 
+## 2026.12.3-22.7.24
+
+No changes in this release.
+
 ## 2026.12.3-20.55.40
 
 No changes in this release.

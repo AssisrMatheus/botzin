@@ -1,5 +1,12 @@
 # @botzin/i18n
 
+## 2026.12.3-22.7.24
+
+### Patch Changes
+
+- Publish main commit `c9620e98c6c731b461da1fb7cc9e10e91a0c2f6e`.
+- Shared room links show who invited you, the lobby map preview and how many players were in the room when it was shared.
+
 ## 2026.12.3-20.33.25
 
 ### Minor Changes
