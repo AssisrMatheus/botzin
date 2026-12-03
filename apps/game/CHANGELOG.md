@@ -1,5 +1,20 @@
 # @botzin/game
 
+## 2026.12.3-16.13.41
+
+### Minor Changes
+
+- 3c87263: Choose the original world textures or a reviewed resolution tier in graphics settings. While playing, the scene keeps drawing each texture until its replacement is ready. Matches load combat effects in the background once the scene is ready.
+
+### Patch Changes
+
+- Publish main commit `3c87263f9dad6c93306c9e3357c7aa3fb3419922`.
+- Updated dependencies [3c87263](https://github.com/AssisrMatheus/botzin/commit/3c87263f9dad6c93306c9e3357c7aa3fb3419922)
+  - @botzin/graphics-presets@2026.12.3-16.13.41
+  - @botzin/i18n@2026.12.3-16.13.41
+  - @botzin/ui@2026.12.3-16.13.41
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+
 ## 2026.12.3-16.2.10
 
 ### Patch Changes
