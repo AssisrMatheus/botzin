@@ -32,6 +32,7 @@ import { botHudShown } from './hud/classic-text.ts';
 import { createInputMode, InputModeContext } from './input/input-mode.ts';
 import { createPadPort } from './input/pad-port.ts';
 import { openChat } from './match-hud/ChatContainer.tsx';
+import { bindMatchTitle } from './match-title.ts';
 import { createTouchOnly, TouchOnlyContext } from './touch/touch-only.ts';
 import { createTouchPort } from './touch/touch-port.ts';
 import { trackViewport } from './viewport.ts';
@@ -112,23 +113,7 @@ export const Game = (props: {
   // spec: docs/specs/game/i18n.md#routes
   onSettled(() => {
     if (props.url?.match == null || props.benchmark) return undefined;
-    const playing = `${m.menu_buddy_playing()} · Botzin`;
-    const finished = `${m.menu_results()} · Botzin`;
-    const initial = document.title;
-    /** Reflects the match in the tab while keeping the page's metadata fixed. */
-    const update = () => {
-      const match = bus.getState().match;
-      if (!match) return;
-      const status = match.phase === 'over' ? finished : playing;
-      if (document.title !== status) document.title = status;
-    };
-    update();
-    const unsubscribe = bus.subscribe(update);
-    return () => {
-      unsubscribe();
-      if (document.title === playing || document.title === finished)
-        document.title = initial;
-    };
+    return bindMatchTitle(bus);
   });
   // spec: docs/specs/ui/touch.md#the-controls-seam
   // The touch layer's link to the match's controls, and its tuning: one each per mount. The touch-only state is the

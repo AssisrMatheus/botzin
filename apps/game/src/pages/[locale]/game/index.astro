@@ -108,7 +108,7 @@ const heading = m.port_page_heading({}, { locale });
         '@context': 'https://schema.org',
         '@type': 'VideoGame',
         name: 'Botzin!!!',
-        description,
+        description: `${description} ${m.port_page_guide({}, { locale })}`,
         inLanguage: locale,
         gamePlatform: 'Web browser',
         url: canonical
@@ -119,7 +119,7 @@ const heading = m.port_page_heading({}, { locale });
     }
     <script src="../../../pwa/start.ts"></script>
   </head>
-  <body class="game-page">
+  <body>
     <noscript>{m.port_page_noscript()}</noscript>
     {
       // spec: docs/specs/game/shell.md#solid
@@ -128,43 +128,5 @@ const heading = m.port_page_heading({}, { locale });
       // the shell's container, which `styles/global.css` (the `legacy-shell` layer) selects.
     }
     <div id="game"><GameIsland client:load /></div>
-    <article class="game-guide">
-      <h1>{heading}</h1>
-      <p>{description}</p>
-      <p>{m.port_page_guide({}, { locale })}</p>
-      {
-        LOCALE_ROUTES.filter((route) => route.locale !== locale).map(
-          (route) => (
-            <a
-              lang={route.locale}
-              hreflang={route.locale}
-              href={publicGameUrl(route.locale, Astro.site)}
-            >
-              {route.locale === 'en' ? 'English' : 'Português (Brasil)'}
-            </a>
-          )
-        )
-      }
-    </article>
   </body>
 </html>
-
-<style is:global>
-  body.game-page {
-    overflow-y: auto;
-  }
-  /* Keep the game's fixed-position canvas and HUD inside its viewport as the article scrolls into view. */
-  #game {
-    height: 100%;
-    contain: layout paint;
-  }
-  .game-guide {
-    max-width: 42rem;
-    margin: auto;
-    padding: 1rem;
-    color: #f4f6f8;
-  }
-  .game-guide a {
-    color: inherit;
-  }
-</style>
