@@ -5,6 +5,8 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Browser tab icon](2026-12-03-favicon.md) records the original artwork bundled with the shell.
+
 [Classic directory refresh](2026-12-03-directory-refresh.md) records lobby reads and buddy presence intervals.
 
 [3D material review](2026-12-03-pbr-review.md) covers the texture reviewer and saved PBR layer choices.
