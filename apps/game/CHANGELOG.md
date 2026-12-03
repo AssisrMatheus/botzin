@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.12.3-17.55.30
+
+### Patch Changes
+
+- Read the public game content base from PUBLIC_ASSETS_BASE_URL for browser builds and deployments.
+- Publish main commit `c574d297bafeb90257e7998a2133101e37dd28b8`.
+
 ## 2026.12.3-17.46.52
 
 ### Patch Changes
