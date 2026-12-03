@@ -98,8 +98,8 @@ export type RankBoardSelf = {
 /** Rows kept ready beyond the edge of the view. */
 const OVERSCAN = 8;
 
-/** The list's inner size in layout units (the 358-high slot less its 2-unit borders): the first paint's viewport. */
-const VIEWPORT = { height: 354, width: 368 };
+/** The list's inner size in layout units (the right column of the board): the first paint's viewport. */
+const VIEWPORT = { height: 354, width: 437 };
 
 /**
  * The scroll offset that puts row `index` in the middle of the viewport, kept inside the list.

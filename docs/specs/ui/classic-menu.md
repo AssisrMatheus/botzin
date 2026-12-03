@@ -166,6 +166,8 @@ The top bar's fifth button is **Rank**, not Help (owner, 2026-12-02): it opens t
 ranking instead of the help text (`MenuAction::OpenHelp` and `MenuScreen::Help` keep their names in the state machine).
 The original's help list is no longer shown. [ADR 0063](../../adr/0063-rank-screen-virtual-list.md).
 
+The two borderless columns sit within the blue inset of the Help artwork. Standing labels wrap in the narrower left column.
+
 - **Left half.** The player's patente badge, enlarged from the room card's 13 × 34 art by whole steps so its pixels stay
   square, beside the shared position, the name and the points (`max(0, points)`); under it the next patente's badge with
   the points still missing, absent at the top badge. A guest sees the first badge and a short log-in line, a signed-in

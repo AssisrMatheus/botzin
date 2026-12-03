@@ -1,6 +1,5 @@
 // spec: docs/specs/ui/classic-menu.md#rank
-// The Rank screen's two halves inside the 764 x 358 slot of the old Help list (`helpMenuGui.gui`), built from the
-// same display-panel tokens as the lobby's sandbox panel, so the screen reads as one family with the menu around it.
+// Both columns share the Help screen’s blue background.
 import { cva } from '../../lib/cva.ts';
 import { baseVariants } from '../../lib/variants.ts';
 
@@ -9,7 +8,7 @@ export const RANK_ROW_HEIGHT = 32;
 
 /** The whole board: the standing on the left, the full-height list on the right. */
 export const rankBoardRecipe = cva({
-  base: 'classic-rank pointer-events-auto grid h-358 w-764 grid-cols-[1fr_372px] gap-16 font-game-heading text-[12px] leading-none font-bold text-game-fg-default',
+  base: 'classic-rank pointer-events-auto grid h-354 w-740 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-12 font-game-heading text-[12px] leading-none font-bold text-game-fg-default',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });
@@ -23,7 +22,7 @@ export const rankStandingRecipe = cva({
 
 /** The self panel: the large badge and the position, name and points beside it. */
 export const rankSelfRecipe = cva({
-  base: 'classic-rank-self grid min-h-0 flex-1 grid-cols-[104px_1fr] items-center gap-16 border-2 border-game-display-rim bg-game-display-face px-16 py-12 [border-style:ridge]',
+  base: 'classic-rank-self grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-center gap-8 px-8',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });
@@ -35,8 +34,8 @@ export const rankBadgeRecipe = cva({
   variants: {
     ...baseVariants,
     size: {
-      large: 'h-136 w-52',
-      medium: 'h-68 w-26',
+      large: 'h-68 w-26 mix-blend-lighten',
+      medium: 'h-34 w-13 mix-blend-lighten',
       small: 'h-34 w-13'
     }
   }
@@ -51,28 +50,28 @@ export const rankFactsRecipe = cva({
 
 /** The position: the one large number of the screen. */
 export const rankPositionRecipe = cva({
-  base: 'classic-rank-position truncate font-game-menu-value text-[44px] leading-[44px] font-normal',
+  base: 'classic-rank-position [overflow-wrap:anywhere] font-game-menu-value text-[24px] leading-[26px] font-normal',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });
 
 /** The self name. */
 export const rankNameRecipe = cva({
-  base: 'classic-rank-name truncate text-[16px] leading-[20px]',
+  base: 'classic-rank-name [overflow-wrap:anywhere] text-[12px] leading-[16px]',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });
 
 /** The points line. */
 export const rankPointsRecipe = cva({
-  base: 'classic-rank-points truncate text-[12px] leading-[16px] text-game-fg-accent',
+  base: 'classic-rank-points [overflow-wrap:anywhere] text-[12px] leading-[16px] text-game-fg-accent',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });
 
 /** The next badge strip under the self panel. */
 export const rankNextRecipe = cva({
-  base: 'classic-rank-next flex h-84 shrink-0 items-center gap-14 border-2 border-game-display-rim bg-game-display-face-deep px-16 [border-style:ridge]',
+  base: 'classic-rank-next flex min-h-42 shrink-0 items-center gap-8 px-8',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });
@@ -86,7 +85,7 @@ export const rankCardSlotRecipe = cva({
 
 /** Right half: the scrolling listbox. */
 export const rankListRecipe = cva({
-  base: 'classic-rank-list relative h-full overflow-x-hidden overflow-y-auto overscroll-contain border-2 border-game-display-rim bg-game-display-face-deep [border-style:inset] focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-game-fg-inverse',
+  base: 'classic-rank-list relative h-full overflow-x-hidden overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-game-fg-inverse',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });
