@@ -1,5 +1,14 @@
 # @botzin/match-validator
 
+## 2026.12.3-18.47.55
+
+### Patch Changes
+
+- Load versioned assets directly under the configured assets base and check the simulation's asset pin against the client's pin before loading a released match.
+- Publish main commit `6e60c936a2a01d178604bd5529028671e2fdd118`.
+- Updated dependencies
+  - @botzin/validator@2026.12.3-18.47.55
+
 ## 2026.12.3-18.28.56
 
 ### Patch Changes

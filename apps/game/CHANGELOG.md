@@ -1,5 +1,17 @@
 # @botzin/game
 
+## 2026.12.3-18.47.55
+
+### Patch Changes
+
+- Reduce background directory traffic while keeping room launches responsive and buddy presence online.
+- Load versioned assets directly under the configured assets base and check the simulation's asset pin against the client's pin before loading a released match.
+- Restrict CDN reads to the game origin and serve downloaded game content, including audio byte ranges, offline.
+- Publish main commit `6e60c936a2a01d178604bd5529028671e2fdd118`.
+- Updated dependencies
+  - @botzin/classic-menu@2026.12.3-18.47.55
+  - @botzin/snapshot@2026.12.3-18.47.55
+
 ## 2026.12.3-18.28.56
 
 ### Patch Changes
