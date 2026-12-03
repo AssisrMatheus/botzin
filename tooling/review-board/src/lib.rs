@@ -6,8 +6,10 @@
 //!
 //! - [`manifest`] parses and validates the manifest (the schema is documented in `tooling/index.md`).
 //! - [`board`] holds the answers and routes a request to a [`board::Response`] plus the stdout lines it causes.
+//! - [`textures`] serves the albedo and original-model PBR texture workflows and saves their choices in `SQLite`.
 //! - [`server`] binds the socket, prints the lines flushed, handles the timeout and writes the result file.
 
 pub mod board;
 pub mod manifest;
 pub mod server;
+pub mod textures;

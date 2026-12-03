@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Material review · Botzin</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font:
+          15px/1.4 system-ui,
+          sans-serif;
+        background: #1d201e;
+        color: #f2f4ed;
+        --line: #4a504b;
+        --accent: #d5ef8c;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+      }
+      header,
+      footer,
+      .toolbar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px clamp(12px, 2vw, 28px);
+        flex-wrap: wrap;
+      }
+      header,
+      footer {
+        background: #272b28;
+      }
+      header {
+        border-bottom: 1px solid var(--line);
+      }
+      header b {
+        font-size: 19px;
+      }
+      a {
+        color: var(--accent);
+      }
+      #count {
+        margin-left: auto;
+        font-variant-numeric: tabular-nums;
+      }
+      button,
+      select {
+        font: inherit;
+        color: inherit;
+        background: #2e342f;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 8px;
+        min-height: 40px;
+        max-width: 100%;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .toolbar {
+        align-items: flex-end;
+      }
+      .toolbar label {
+        display: grid;
+        gap: 3px;
+        font-size: 12px;
+        color: #c0c6bf;
+        min-width: 0;
+      }
+      .toolbar select {
+        font-size: 14px;
+        max-width: min(70vw, 400px);
+      }
+      #frame {
+        position: relative;
+        flex: 1;
+        min-height: 280px;
+        background: #232723;
+        isolation: isolate;
+      }
+      #stage {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        touch-action: none;
+      }
+      #stage canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      #layers {
+        position: absolute;
+        right: 12px;
+        top: 12px;
+        max-width: min(75%, 260px);
+        padding: 8px 12px;
+        background: #202521f2;
+        border: 1px solid var(--line);
+        border-radius: 5px;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 650;
+      }
+      #layers label {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        margin: 8px 0;
+      }
+      #layers select {
+        padding: 2px 5px;
+        min-height: 28px;
+        font-size: 13px;
+      }
+      input {
+        accent-color: var(--accent);
+      }
+      #divider {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 50%;
+        width: 30px;
+        transform: translateX(-50%);
+        touch-action: none;
+        cursor: ew-resize;
+        background: linear-gradient(
+          90deg,
+          transparent calc(50% - 1px),
+          var(--accent) calc(50% - 1px) calc(50% + 1px),
+          transparent calc(50% + 1px)
+        );
+        display: grid;
+        place-items: center;
+      }
+      #divider span {
+        background: var(--accent);
+        color: #202521;
+        border-radius: 4px;
+        padding: 1px 5px;
+      }
+      #stageLabel,
+      #afterLabel {
+        position: absolute;
+        bottom: 10px;
+        left: 12px;
+        pointer-events: none;
+        background: #202521da;
+        padding: 4px 8px;
+        border-radius: 3px;
+        font-size: 12px;
+      }
+      #afterLabel {
+        left: auto;
+        right: 12px;
+      }
+      #divider:focus {
+        outline: none;
+      }
+      footer {
+        border-top: 1px solid var(--line);
+      }
+      #status {
+        color: #c0c6bf;
+        flex: 1;
+        min-width: 16ch;
+        overflow-wrap: anywhere;
+      }
+      #save {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 650px) {
+        .toolbar {
+          gap: 5px;
+          padding: 6px;
+        }
+        .toolbar select {
+          max-width: 45vw;
+        }
+        #layers {
+          right: 5px;
+          top: 5px;
+        }
+        footer {
+          gap: 5px;
+        }
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/pbr/three/build/three.webgpu.js",
+          "three/webgpu": "/pbr/three/build/three.webgpu.js",
+          "three/tsl": "/pbr/three/build/three.tsl.js",
+          "three/addons/": "/pbr/three/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <header>
+      <a href="/">← Texture review</a><b>3D materials</b
+      ><span id="count"></span>
+    </header>
+    <section class="toolbar" aria-label="Review navigation">
+      <label>Texture<select id="texture"></select></label
+      ><label>Original asset<select id="model"></select></label
+      ><label
+        >Lighting<select id="light">
+          <option value="world">World 1 daylight</option>
+          <option value="side">Side light</option>
+          <option value="back">Backlight</option>
+        </select></label
+      ><label id="surroundings" hidden
+        >Scene<select id="context">
+          <option value="map">Map surroundings</option>
+          <option value="isolated">Isolated model</option>
+        </select></label
+      >
+    </section>
+    <section id="frame">
+      <div
+        id="stage"
+        aria-label="Original and candidate material, shared orbit camera"
+      ></div>
+      <div
+        id="divider"
+        tabindex="0"
+        role="slider"
+        aria-label="Before and after divider"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow="50"
+      >
+        <span aria-hidden="true">‹ ›</span>
+      </div>
+      <span id="stageLabel">Original</span><span id="afterLabel">After</span>
+      <details id="layers" open>
+        <summary>After layers</summary>
+        <label><input type="checkbox" id="albedo" />Reviewed albedo</label>
+        <label
+          ><input type="checkbox" id="normal" />Normal
+          <select id="normalMethod" aria-label="Normal map">
+            <option value="normal">Generated</option>
+            <option value="sobel">Sobel</option>
+          </select></label
+        >
+        <label><input type="checkbox" id="roughness" />Roughness</label
+        ><label><input type="checkbox" id="height" />Height</label>
+      </details>
+    </section>
+    <footer>
+      <span id="status" role="status">Loading review…</span
+      ><button id="previous" disabled>← Previous</button
+      ><button id="next" disabled>Next →</button
+      ><button id="save" disabled>Approve material <kbd>Space</kbd></button>
+    </footer>
+    <script type="module">
+      const el = (id) => document.getElementById(id);
+      let viewer,
+        items = [],
+        row = -1,
+        generation = 0,
+        ready = false,
+        saving = false,
+        split = 0.5;
+      const layers = ['albedo', 'normal', 'roughness', 'height'];
+      function settings() {
+        return {
+          albedo: el('albedo').checked,
+          normal: el('normal').checked ? el('normalMethod').value : 'off',
+          roughness: el('roughness').checked,
+          height: el('height').checked,
+          light: el('light').value,
+          split
+        };
+      }
+      function status(message) {
+        el('status').textContent = message;
+      }
+      function controls() {
+        const item = items[row];
+        el('save').disabled = !ready || saving;
+        el('previous').disabled = saving || row <= 0;
+        el('next').disabled = saving || row >= items.length - 1;
+        el('texture').disabled = saving;
+        el('model').disabled = saving || !item?.owners.models.length;
+        el('context').disabled = saving;
+        const owner = item?.owners.models[el('model').selectedIndex];
+        const unlit = owner?.unlit || owner?.slot === 'lightMap';
+        for (const key of layers)
+          el(key).disabled =
+            saving || !item?.maps[key] || (unlit && key !== 'albedo');
+        el('normal').disabled =
+          saving || unlit || !(item?.maps.normal || item?.maps.sobel);
+        el('normalMethod').disabled = saving || unlit || !el('normal').checked;
+      }
+      function refresh() {
+        if (viewer && ready) viewer.update(settings());
+        controls();
+      }
+      function label(item) {
+        return (item.saved ? '✓ ' : '') + item.source;
+      }
+      function count() {
+        el('count').textContent =
+          items.filter((i) => i.saved).length +
+          ' / ' +
+          items.length +
+          ' approved';
+      }
+      async function get(url, options) {
+        const res = await fetch(url, options);
+        if (!res.ok) throw Error((await res.text()) || res.statusText);
+        return res.json();
+      }
+      async function render() {
+        const token = ++generation,
+          item = items[row],
+          i = el('model').selectedIndex,
+          base = '/pbr/model/' + item.index + '/' + i,
+          owner = item.owners.models[i];
+        ready = false;
+        if (owner?.unlit || owner?.slot === 'lightMap') {
+          for (const key of ['normal', 'roughness', 'height'])
+            el(key).checked = false;
+        }
+        controls();
+        status('Loading original asset…');
+        const model = owner
+          ? { ...owner, url: base, kind: item.owners.kind }
+          : {
+              flat: true,
+              size: item.size,
+              url: 'flat:' + item.index,
+              materials: [0]
+            };
+        el('surroundings').hidden = !owner?.context;
+        if (owner?.context && el('context').value === 'map') {
+          const urls = new Map([[owner.path, base]]);
+          model.context = {
+            ...owner.context,
+            objects: owner.context.objects.map((object, n) => {
+              if (!urls.has(object.path)) urls.set(object.path, base + '/' + n);
+              return { ...object, url: urls.get(object.path) };
+            })
+          };
+        } else delete model.context;
+        el('stageLabel').textContent = owner
+          ? 'Original · ' + (model.context?.map || 'Isolated model')
+          : 'Original · Flat preview';
+        try {
+          const maps = { ...item.maps };
+          if (
+            item.owners.kind === 'dts-material' &&
+            /\.jpe?g$/i.test(item.source)
+          )
+            maps.bitmap = '/pbr/bitmap/' + item.index;
+          await viewer.load(model, maps, settings());
+          if (token !== generation) return;
+          ready = true;
+          refresh();
+          status(
+            owner
+              ? owner.unlit || owner.slot === 'lightMap'
+                ? 'Unlit material · Colour comparison'
+                : 'Drag to orbit · Scroll to zoom'
+              : item.owners.reason ||
+                  'No linked model. Inspecting the texture on a flat surface.'
+          );
+        } catch (e) {
+          if (token === generation) {
+            status('Could not display asset. ' + e.message);
+            controls();
+          }
+        }
+      }
+      function openItem(n) {
+        row = n;
+        const item = items[n];
+        el('texture').value = String(n);
+        const saved = item.saved?.settings;
+        el('model').replaceChildren(
+          ...item.owners.models.map(
+            (m, i) =>
+              new Option(
+                m.label || [m.path, ...(m.names || [])].join(' · '),
+                String(i)
+              )
+          )
+        );
+        if (!item.owners.models.length)
+          el('model').add(new Option('Flat texture preview', '0'));
+        const binding = item.saved?.binding;
+        const matchingOwner = (m) =>
+          m.path === item.saved?.owner &&
+          (!binding ||
+            (m.slot === binding.slot &&
+              m.ifl?.frame === binding.ifl?.frame &&
+              m.lightmap?.page === binding.lightmap?.page &&
+              JSON.stringify(m.materials) ===
+                JSON.stringify(binding.materials)));
+        el('model').selectedIndex = Math.max(
+          0,
+          item.owners.models.findIndex(matchingOwner)
+        );
+        for (const key of layers)
+          el(key).checked =
+            key === 'normal'
+              ? !!(item.maps.normal || item.maps.sobel) &&
+                saved?.normal !== 'off'
+              : !!item.maps[key] && (saved?.[key] ?? true);
+        el('normalMethod').options[0].disabled = !item.maps.normal;
+        el('normalMethod').options[1].disabled = !item.maps.sobel;
+        el('normalMethod').value =
+          (saved?.normal === 'sobel' && item.maps.sobel) || !item.maps.normal
+            ? 'sobel'
+            : 'normal';
+        void render();
+      }
+      async function approve() {
+        if (!ready || saving) return;
+        const item = items[row],
+          { albedo, normal, roughness, height } = settings();
+        saving = true;
+        controls();
+        try {
+          item.saved = await get('/pbr/approve/' + item.index, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              albedo,
+              normal,
+              roughness,
+              height,
+              model: el('model').selectedIndex,
+              recipe: item.recipe
+            })
+          });
+          el('texture').options[row].textContent = label(item);
+          count();
+          let next = items.findIndex((it, n) => n > row && !it.saved);
+          if (next < 0) next = items.findIndex((it) => !it.saved);
+          if (next >= 0) openItem(next);
+          else status('All materials reviewed. Select a texture to revise it.');
+        } catch (e) {
+          status('Save failed. ' + e.message);
+        } finally {
+          saving = false;
+          controls();
+        }
+      }
+      function setSplit(n) {
+        split = Math.max(0, Math.min(1, n));
+        el('divider').style.left = split * 100 + '%';
+        el('divider').setAttribute('aria-valuenow', Math.round(split * 100));
+        refresh();
+      }
+      el('divider').onpointerdown = (e) => {
+        el('divider').setPointerCapture(e.pointerId);
+        e.preventDefault();
+      };
+      el('divider').onpointermove = (e) => {
+        if (el('divider').hasPointerCapture(e.pointerId)) {
+          const box = el('stage').getBoundingClientRect();
+          setSplit((e.clientX - box.left) / box.width);
+        }
+      };
+      el('divider').onkeydown = (e) => {
+        if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+          e.preventDefault();
+          setSplit(
+            e.key === 'Home'
+              ? 0
+              : e.key === 'End'
+                ? 1
+                : split + (e.key === 'ArrowLeft' ? -0.02 : 0.02)
+          );
+        }
+      };
+      el('texture').onchange = () => openItem(Number(el('texture').value));
+      el('model').onchange = render;
+      el('context').onchange = render;
+      for (const id of [...layers, 'normalMethod', 'light'])
+        el(id).onchange = refresh;
+      el('previous').onclick = () => openItem(row - 1);
+      el('next').onclick = () => openItem(row + 1);
+      el('save').onclick = approve;
+      window.addEventListener('keydown', (event) => {
+        if (
+          event.code !== 'Space' ||
+          event.repeat ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey
+        )
+          return;
+        if (
+          event.target.closest(
+            'select, input, button, summary, a, [contenteditable]'
+          )
+        )
+          return;
+        event.preventDefault();
+        void approve();
+      });
+      try {
+        const [{ createViewer }, catalog] = await Promise.all([
+          import('/pbr/view.js'),
+          get('/pbr/catalog')
+        ]);
+        // Start with an inspectable model. Preserve manifest order within each group.
+        const group = (item) => {
+          if (!item.owners.models.length) return 2;
+          return item.owners.models.some((m) =>
+            m.path.includes('/shapes/player/')
+          )
+            ? 0
+            : 1;
+        };
+        items = catalog.sort((a, b) => group(a) - group(b));
+        if (!items.length)
+          throw Error('The manifest contains no non-UI textures.');
+        viewer = await createViewer(el('stage'));
+        el('texture').replaceChildren(
+          ...items.map((it, n) => new Option(label(it), String(n)))
+        );
+        count();
+        openItem(
+          Math.max(
+            0,
+            items.findIndex((it) => !it.saved)
+          )
+        );
+      } catch (e) {
+        status('Material reviewer unavailable. ' + e.message);
+      }
+    </script>
+  </body>
+</html>

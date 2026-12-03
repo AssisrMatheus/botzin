@@ -15,6 +15,7 @@ const HELP: &str = "\
 # review-board: the owner reviews visual decisions in a browser; the agent reads stdout
 
 synopsis:
+  review-board textures <export-manifest.json> [port=8791] [--converted DIR] [--originals DIR]
   review-board serve <manifest.json> [--host 127.0.0.1] [--port 8790] [--timeout-min 120]
 
 stdout, one line each: READY <url> | OPEN <browser/os> | ANSWER <json> | RESULT <json> then DONE | TIMEOUT <json>
@@ -71,6 +72,33 @@ fn parse(args: &[String], cwd: &Path) -> Result<ServeArgs, String> {
 
 /// Loads the manifest and board, then serves; returns the exit code.
 fn run(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<ExitCode, String> {
+    if args.first().is_some_and(|arg| arg == "textures") {
+        let path = args
+            .get(1)
+            .ok_or("textures needs the export manifest path")?;
+        let mut args = args.iter().skip(2).peekable();
+        let port = if args.peek().is_some_and(|v| !v.starts_with("--")) {
+            args.next()
+                .ok_or("missing port")?
+                .parse()
+                .map_err(|_| "invalid port")?
+        } else {
+            8791
+        };
+        let mut converted = cwd.join("work/converted");
+        let mut originals = cwd.join("originals");
+        while let Some(flag) = args.next() {
+            let value = cwd.join(args.next().ok_or("missing directory")?);
+            match flag.as_str() {
+                "--converted" => converted = value,
+                "--originals" => originals = value,
+                _ => return Err(format!("unknown textures option {flag}")),
+            }
+        }
+        review_board::textures::serve(&cwd.join(path), port, converted, originals, out)
+            .map_err(|e| e.to_string())?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let parsed = parse(args, cwd)?;
     let text = fs::read_to_string(&parsed.manifest)
         .map_err(|e| format!("{}: {e}", parsed.manifest.display()))?;

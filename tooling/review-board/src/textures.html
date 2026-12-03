@@ -1,0 +1,1044 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Texture review · Botzin</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --base: #181919;
+        --line: #454744;
+        --text: #f0f1ea;
+        --quiet: #b8bcb4;
+        --accent: #d5ef8c;
+        font:
+          15px/1.4 'Instrument Sans',
+          system-ui,
+          sans-serif;
+        color: var(--text);
+        background: var(--base);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+      }
+      header,
+      footer,
+      .intro {
+        padding: 12px clamp(14px, 3vw, 48px);
+      }
+      header,
+      footer,
+      .tools,
+      .intro {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      header,
+      footer {
+        background: #202221;
+        flex-wrap: wrap;
+      }
+      header {
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        font-weight: 750;
+        letter-spacing: -0.03em;
+        font-size: 18px;
+      }
+      .mark {
+        display: inline-block;
+        width: 16px;
+        height: 16px;
+        background: repeating-linear-gradient(
+          135deg,
+          var(--accent) 0 3px,
+          transparent 3px 5px
+        );
+        vertical-align: -1px;
+        margin-right: 9px;
+      }
+      .progress {
+        margin-left: auto;
+        color: var(--quiet);
+        font:
+          13px/1.4 ui-monospace,
+          monospace;
+      }
+      progress {
+        width: 80px;
+        height: 5px;
+        accent-color: var(--accent);
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .control {
+        min-height: 44px;
+        background: #2b2d2a;
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        padding: 0 14px;
+      }
+      .control:hover:enabled {
+        border-color: var(--quiet);
+      }
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .intro {
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 4px 18px;
+      }
+      .intro > div:first-child {
+        min-width: 0;
+      }
+      .path,
+      .meta {
+        font:
+          12px/1.5 ui-monospace,
+          monospace;
+        color: var(--quiet);
+        overflow-wrap: anywhere;
+      }
+      h1 {
+        font-size: clamp(22px, 2.7vw, 36px);
+        line-height: 1.15;
+        letter-spacing: -0.035em;
+        margin: 3px 0;
+        overflow-wrap: anywhere;
+      }
+      .tools {
+        gap: 4px;
+      }
+      .tools output {
+        min-width: 48px;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+      }
+      main {
+        position: relative;
+        overflow: hidden;
+        flex: 1;
+        min-height: 100px;
+        border-block: 1px solid var(--line);
+        touch-action: none;
+        user-select: none;
+        cursor: grab;
+        background-color: #242624;
+        background-image: radial-gradient(#41443e 1px, transparent 1px);
+        background-size: 16px 16px;
+      }
+      main.dragging,
+      main.dragging * {
+        cursor: grabbing;
+      }
+      .sheet {
+        position: absolute;
+        left: 0;
+        top: 0;
+        transform-origin: 0 0;
+        display: grid;
+        grid-template-columns: repeat(var(--cols, 5), 238px);
+        gap: 16px;
+      }
+      .option {
+        position: relative;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        text-align: left;
+        border: 1px solid #52564f;
+        border-radius: 5px;
+        background: var(--base);
+        overflow: hidden;
+      }
+      .option:hover:enabled,
+      .picked {
+        border-color: var(--accent);
+      }
+      .picked .label::before {
+        content: '✓ ';
+        color: var(--accent);
+      }
+      .swatch {
+        display: grid;
+        place-items: center;
+        height: 118px;
+        width: 100%;
+        background: repeating-conic-gradient(#555755 0 25%, #5e605e 0 50%) 0
+          0/18px 18px;
+      }
+      .swatch img {
+        width: 100%;
+        height: 118px;
+        object-fit: contain;
+        pointer-events: none;
+      }
+      .label {
+        display: block;
+        font-weight: 620;
+        font-size: 15px;
+        line-height: 1.25;
+        padding: 9px 11px;
+        overflow-wrap: anywhere;
+      }
+      .option:disabled {
+        opacity: 1;
+      }
+      .unavailable .label {
+        color: #ffcebb;
+      }
+      footer {
+        justify-content: space-between;
+        color: var(--quiet);
+        font-size: 13px;
+      }
+      .notice {
+        color: var(--accent);
+      }
+      #empty {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        text-align: center;
+        padding: 20px;
+      }
+      #empty[hidden] {
+        display: none;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      #mode[aria-pressed='true'] {
+        border-color: var(--accent);
+      }
+      .sheet.compare {
+        display: block;
+        background: repeating-conic-gradient(#555755 0 25%, #5e605e 0 50%) 0
+          0/18px 18px;
+      }
+      .compare img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        pointer-events: none;
+      }
+      #needle {
+        position: absolute;
+        inset-block: 0;
+        left: 50%;
+        width: 44px;
+        transform: translateX(-50%);
+        cursor: ew-resize;
+        touch-action: none;
+        display: grid;
+        place-items: center;
+      }
+      #needle::before {
+        content: '';
+        position: absolute;
+        inset-block: 0;
+        width: 2px;
+        background: var(--accent);
+        box-shadow: 0 0 3px #171917;
+      }
+      #needle::after {
+        content: '‹ ›';
+        position: relative;
+        padding: 3px 7px;
+        background: var(--accent);
+        color: var(--base);
+        font-weight: bold;
+        border-radius: 4px;
+      }
+      #pair {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        background: var(--base);
+        padding: 6px clamp(14px, 3vw, 48px);
+        border-top: 1px solid var(--line);
+      }
+      #pair .tools {
+        max-width: 100%;
+      }
+      #candidate {
+        overflow-wrap: anywhere;
+      }
+      #confirm {
+        border-color: var(--accent);
+      }
+      #history {
+        margin: 0 auto 0 0;
+        inset: 0;
+        width: min(350px, 94vw);
+        height: 100dvh;
+        max-height: none;
+        box-sizing: border-box;
+        padding: 0;
+        border: 0;
+        border-right: 1px solid var(--line);
+        background: var(--base);
+        color: var(--text);
+      }
+      #history[open] {
+        display: flex;
+        flex-direction: column;
+      }
+      #history::backdrop {
+        background: #0009;
+      }
+      #history header {
+        justify-content: space-between;
+        padding: 12px 16px;
+      }
+      #history h2 {
+        font-size: 18px;
+        margin: 0;
+      }
+      #historyHint {
+        margin: 0;
+        padding: 8px 16px;
+        color: var(--quiet);
+        font-size: 13px;
+      }
+      #historyList {
+        overflow-y: auto;
+        min-height: 0;
+        overscroll-behavior: contain;
+      }
+      .historyItem {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        text-align: left;
+        background: transparent;
+        border: 0;
+        border-bottom: 1px solid var(--line);
+        padding: 8px 16px;
+        overflow-wrap: anywhere;
+      }
+      .historyItem:hover,
+      .historyItem:focus-visible {
+        background: #323631;
+      }
+      .historyItem img {
+        flex: none;
+        width: 64px;
+        height: 56px;
+        object-fit: contain;
+        background: repeating-conic-gradient(#555755 0 25%, #5e605e 0 50%) 0
+          0/12px 12px;
+      }
+      ::selection {
+        background: var(--accent);
+        color: var(--base);
+      }
+      @media (max-width: 600px) {
+        header,
+        footer,
+        .intro {
+          padding: 8px 12px;
+        }
+        .brand {
+          font-size: 16px;
+        }
+        progress {
+          display: none;
+        }
+        .control {
+          padding: 0 10px;
+        }
+        .intro {
+          gap: 8px;
+        }
+        .meta {
+          display: none;
+        }
+        footer {
+          gap: 3px;
+        }
+        header {
+          gap: 5px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <button
+        class="control"
+        id="openHistory"
+        aria-label="Open selection history"
+        title="Selection history (Q)"
+        aria-keyshortcuts="Q"
+        aria-haspopup="dialog"
+        disabled
+      >
+        ☰
+      </button>
+      <a style="color: var(--accent)" href="/pbr">3D materials</a
+      ><span class="brand"
+        ><span aria-hidden="true" class="mark"></span>Texture review</span
+      ><span class="progress" id="progress"></span
+      ><progress id="meter" aria-label="Review progress"></progress
+      ><button id="mode" class="control">Compare</button
+      ><button id="back" class="control" disabled>← Back</button>
+      <button id="skip" class="control" disabled>
+        Skip · Use nearest neighbour
+      </button>
+    </header>
+    <dialog id="history" aria-labelledby="historyTitle">
+      <header>
+        <h2 id="historyTitle">Selection history</h2>
+        <button
+          class="control"
+          id="closeHistory"
+          autofocus
+          aria-label="Close history"
+        >
+          ×
+        </button>
+      </header>
+      <p id="historyHint" role="status"></p>
+      <div id="historyList"></div>
+    </dialog>
+    <section class="intro" aria-label="Current texture">
+      <div>
+        <div class="path" id="path"></div>
+        <h1 id="name">Loading textures…</h1>
+        <div class="meta" id="meta"></div>
+      </div>
+      <div class="tools" aria-label="Sheet zoom">
+        <button class="control" id="minus" aria-label="Zoom out">−</button
+        ><output id="scale" aria-label="Sheet zoom level">100%</output
+        ><button class="control" id="plus" aria-label="Zoom in">+</button
+        ><button class="control" id="fit">Fit sheet</button>
+      </div>
+    </section>
+    <main id="view" aria-label="Texture comparison canvas">
+      <div class="sheet" id="sheet"></div>
+      <div
+        id="needle"
+        hidden
+        aria-hidden="true"
+        title="Drag divider · Up/Down to adjust"
+      ></div>
+      <div id="empty" hidden></div>
+    </main>
+    <section id="pair" aria-label="Comparison controls" hidden>
+      <span id="beforeLabel" aria-live="polite"></span>
+      <div class="tools">
+        <button class="control" id="prev" aria-label="Previous candidate">
+          ←
+        </button>
+        <span id="candidate" aria-live="polite"></span>
+        <button class="control" id="next" aria-label="Next candidate">→</button>
+      </div>
+      <button class="control" id="confirm" disabled>
+        Choose after · Space
+      </button>
+    </section>
+    <footer>
+      <span id="hint">Click a texture to save and advance.</span
+      ><span>Drag to pan · Scroll or pinch to zoom</span
+      ><span class="notice" role="status" id="status"></span>
+    </footer>
+    <script type="module">
+      const el = (id) => document.getElementById(id);
+      const sheet = el('sheet'),
+        view = el('view');
+      let queue = [],
+        index = 0,
+        busy = false,
+        version = 0,
+        zoom = 1,
+        x = 0,
+        y = 0;
+      let currentExports;
+      const points = new Map();
+      let moved = false,
+        startX = 0,
+        startY = 0;
+      const needle = el('needle');
+      const candidateImages = new Map();
+      let comparing = localStorage.getItem('texture-review-view') !== 'grid';
+      let beforeOptions = [],
+        beforePosition = 0;
+      let options = [],
+        position = 0,
+        split = 0.5,
+        before,
+        after;
+
+      function methodName(file) {
+        return file
+          .split('/')
+          .pop()
+          .split('__4x__')
+          .pop()
+          .replace(/\.png$/i, '')
+          .replaceAll('_', ' · ');
+      }
+      function alignDivider() {
+        if (!before || !after) return;
+        const cut = (split * view.clientWidth - x) / zoom;
+        const pct = Math.min(100, Math.max(0, (100 * cut) / sheet.offsetWidth));
+        before.style.clipPath = 'inset(0 ' + (100 - pct) + '% 0 0)';
+        after.style.clipPath =
+          before === after ? 'none' : 'inset(0 0 0 ' + pct + '%)';
+        needle.style.left = split * 100 + '%';
+      }
+      function setSplit(value) {
+        split = Math.min(1, Math.max(0, value));
+        alignDivider();
+      }
+      needle.onpointerdown = (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        needle.setPointerCapture(e.pointerId);
+      };
+      needle.onpointermove = (e) => {
+        if (needle.hasPointerCapture(e.pointerId))
+          setSplit(
+            (e.clientX - view.getBoundingClientRect().left) / view.clientWidth
+          );
+      };
+      function ready() {
+        return [before, after].every(
+          (img) => img?.complete && img.naturalWidth > 0
+        );
+      }
+      function loadCandidate(key, file, priority) {
+        const cached = candidateImages.get(key);
+        if (cached) {
+          if (priority === 'high') cached.fetchPriority = priority;
+          return cached;
+        }
+        const image = new Image();
+        image.hidden = true;
+        image.fetchPriority = priority;
+        image.alt = methodName(file);
+        candidateImages.set(key, image);
+        image.onload = () => {
+          if (after === image || before === image)
+            el('confirm').disabled = !ready();
+        };
+        image.onerror = () => {
+          if (candidateImages.get(key) === image) candidateImages.delete(key);
+          if (before === image)
+            el('beforeLabel').textContent += ' · Image unavailable';
+          if (after === image)
+            el('candidate').textContent += ' · Image unavailable';
+          image.remove();
+        };
+        sheet.append(image);
+        image.src = '/image/' + index + '/' + key;
+        return image;
+      }
+      function beforeAt(i) {
+        beforePosition = (i + beforeOptions.length) % beforeOptions.length;
+        if (before && before !== after) before.hidden = true;
+        before = loadCandidate(...beforeOptions[beforePosition], 'high');
+        before.hidden = false;
+        el('beforeLabel').textContent = 'Before · ' + before.alt;
+        el('confirm').disabled = !ready();
+        alignDivider();
+      }
+      function candidateAt(i) {
+        if (busy || !options.length) return;
+        position = (i + options.length) % options.length;
+        if (after && after !== before) after.hidden = true;
+        const image = loadCandidate(...options[position], 'high');
+        after = image;
+        image.hidden = false;
+        el('candidate').textContent =
+          'After · ' +
+          image.alt +
+          ' (' +
+          (position + 1) +
+          '/' +
+          options.length +
+          ')';
+        el('confirm').disabled = !ready();
+        alignDivider();
+      }
+      function confirmCandidate() {
+        if (!busy && comparing && options.length && ready())
+          void pick(...options[position]);
+      }
+      el('prev').onclick = () => candidateAt(position - 1);
+      el('next').onclick = () => candidateAt(position + 1);
+      el('confirm').onclick = confirmCandidate;
+      document.addEventListener('keydown', (e) => {
+        if (historyDrawer.open || busy || e.altKey || e.ctrlKey || e.metaKey)
+          return;
+        const key = e.key.toLowerCase();
+        if (key === 'q') {
+          if (!e.repeat) el('openHistory').click();
+          return;
+        }
+        if (key === 'tab' && !e.shiftKey && currentExports && lastRecipe) {
+          e.preventDefault();
+          if (!e.repeat) {
+            if (currentExports[lastRecipe]) previewRecipe(lastRecipe);
+            else
+              el('status').textContent =
+                'Previous recipe unavailable for this texture.';
+          }
+          return;
+        }
+        if (!comparing || !options.length) return;
+        const previous = e.key === 'ArrowLeft' || key === 'a';
+        if (previous || e.key === 'ArrowRight' || key === 'd') {
+          e.preventDefault();
+          const step = previous ? -1 : 1;
+          if (e.shiftKey) beforeAt(beforePosition + step);
+          else candidateAt(position + step);
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          setSplit(split + (e.key === 'ArrowUp' ? 0.02 : -0.02));
+        } else if (e.code === 'Space' && e.target !== el('skip')) {
+          e.preventDefault();
+          if (!e.repeat) confirmCandidate();
+        }
+      });
+      function previewRecipe(key) {
+        if (comparing) previewMethod(key);
+        else {
+          comparing = true;
+          void show(index, '', key);
+        }
+      }
+      function previewMethod(key) {
+        let i = options.findIndex(([method]) => method === key);
+        if (i < 0 && key === 'original_nearest' && currentExports[key]) {
+          options.unshift([key, currentExports[key]]);
+          i = 0;
+        }
+        candidateAt(Math.max(0, i));
+      }
+      function drawPair(asset, entries, previewKey) {
+        el('pair').hidden = false;
+        el('hint').textContent =
+          'Drag the divider · ← → or A/D change After · Hold Shift for Before · Tab previews last recipe · Space chooses';
+        if (!asset.exports.original_nearest) {
+          el('candidate').textContent =
+            'Nearest-neighbour reference unavailable';
+          return;
+        }
+        options = entries.filter(
+          ([key, file]) =>
+            key !== 'original_nearest' ||
+            (returnIndex !== null && queue[index].picked === file)
+        );
+        if (!options.length) {
+          el('candidate').textContent = 'No alternate exports';
+          return;
+        }
+        sheet.style.width = asset.size[0] * 4 + 'px';
+        sheet.style.height = asset.size[1] * 4 + 'px';
+        beforeOptions = entries;
+        beforeAt(entries.findIndex(([key]) => key === 'original_nearest'));
+        needle.hidden = false;
+        previewMethod(
+          previewKey ??
+            options.find(([, file]) => file === queue[index].picked)?.[0]
+        );
+        fit();
+        for (const [key, file] of options) loadCandidate(key, file, 'low');
+      }
+      el('mode').onclick = () => {
+        if (busy) return;
+        comparing = !comparing;
+        localStorage.setItem(
+          'texture-review-view',
+          comparing ? 'compare' : 'grid'
+        );
+        void show(index);
+      };
+      function transform() {
+        alignDivider();
+        sheet.style.transform =
+          'translate(' + x + 'px,' + y + 'px) scale(' + zoom + ')';
+        el('scale').textContent = Math.round(zoom * 100) + '%';
+      }
+      function fit() {
+        if (!sheet.childElementCount) return;
+        zoom = Math.max(
+          0.05,
+          Math.min(
+            comparing ? 64 : 1,
+            (view.clientWidth - 24) / sheet.offsetWidth,
+            (view.clientHeight - 24) / sheet.offsetHeight
+          )
+        );
+        x = (view.clientWidth - sheet.offsetWidth * zoom) / 2;
+        y = (view.clientHeight - sheet.offsetHeight * zoom) / 2;
+        transform();
+      }
+      function magnify(
+        factor,
+        cx = view.clientWidth / 2,
+        cy = view.clientHeight / 2
+      ) {
+        const next = Math.max(0.05, Math.min(64, zoom * factor));
+        x = cx - ((cx - x) * next) / zoom;
+        y = cy - ((cy - y) * next) / zoom;
+        zoom = next;
+        transform();
+      }
+      el('plus').onclick = () => magnify(1.5);
+      el('minus').onclick = () => magnify(1 / 1.5);
+      el('fit').onclick = fit;
+      view.addEventListener(
+        'wheel',
+        (e) => {
+          e.preventDefault();
+          const rect = view.getBoundingClientRect();
+          magnify(
+            Math.exp(
+              -Math.max(
+                -250,
+                Math.min(250, e.deltaY * (e.deltaMode === 1 ? 16 : 1))
+              ) * 0.003
+            ),
+            e.clientX - rect.left,
+            e.clientY - rect.top
+          );
+        },
+        { passive: false }
+      );
+      function gesture() {
+        const [a, b] = points.values();
+        return b
+          ? {
+              x: (a.x + b.x) / 2,
+              y: (a.y + b.y) / 2,
+              d: Math.hypot(a.x - b.x, a.y - b.y)
+            }
+          : { ...a, d: 0 };
+      }
+      view.onpointerdown = (e) => {
+        if (e.button !== 0) return;
+        if (!points.size) {
+          moved = false;
+          startX = e.clientX;
+          startY = e.clientY;
+        } else moved = true;
+        points.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        e.target.setPointerCapture(e.pointerId);
+      };
+      view.onpointermove = (e) => {
+        if (!points.has(e.pointerId)) return;
+        const prev = gesture();
+        points.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const cur = gesture();
+        if (!moved && Math.hypot(e.clientX - startX, e.clientY - startY) < 5)
+          return;
+        moved = true;
+        view.classList.add('dragging');
+        if (prev.d && cur.d) {
+          const r = view.getBoundingClientRect();
+          magnify(cur.d / prev.d, prev.x - r.left, prev.y - r.top);
+        }
+        x += cur.x - prev.x;
+        y += cur.y - prev.y;
+        transform();
+      };
+      function release(e) {
+        points.delete(e.pointerId);
+        if (!points.size) view.classList.remove('dragging');
+      }
+      view.onpointerup = release;
+      view.onpointercancel = release;
+      sheet.addEventListener(
+        'click',
+        (e) => {
+          if (e.detail && moved) {
+            e.stopImmediatePropagation();
+            e.preventDefault();
+          }
+        },
+        true
+      );
+      sheet.addEventListener('focusin', (e) => {
+        if (!e.target.matches(':focus-visible')) return;
+        const r = e.target.getBoundingClientRect(),
+          v = view.getBoundingClientRect();
+        if (
+          r.left < v.left ||
+          r.right > v.right ||
+          r.top < v.top ||
+          r.bottom > v.bottom
+        ) {
+          x += v.left + v.width / 2 - r.left - r.width / 2;
+          y += v.top + v.height / 2 - r.top - r.height / 2;
+          transform();
+        }
+      });
+      async function fetchOk(url, options) {
+        const r = await fetch(url, options);
+        if (!r.ok) throw Error((await r.text()) || r.statusText);
+        return r;
+      }
+      let returnIndex = null;
+      let lastOrder = 0;
+      let lastRecipe;
+      const historyDrawer = el('history');
+      el('closeHistory').onclick = () => historyDrawer.close();
+      historyDrawer.onclick = (e) => {
+        if (
+          e.target === historyDrawer &&
+          e.clientX >= historyDrawer.getBoundingClientRect().right
+        )
+          historyDrawer.close();
+      };
+      el('openHistory').onclick = () => {
+        el('historyHint').textContent = queue[index]
+          ? 'Shift-click to preview a recipe. Press Space to approve.'
+          : '';
+        const list = el('historyList');
+        const rows = document.createDocumentFragment();
+        const saved = queue
+          .map((item, n) => ({ item, n }))
+          .filter(({ item }) => item.picked)
+          .sort((a, b) => a.item.order - b.item.order);
+        for (const { item, n } of saved) {
+          const button = document.createElement('button'),
+            image = new Image();
+          button.className = 'historyItem';
+          image.loading = 'lazy';
+          image.alt = '';
+          image.src = '/image/' + n + '/' + item.method;
+          button.append(image, methodName(item.picked));
+          button.onclick = (event) => {
+            if (event.shiftKey) {
+              const file = currentExports?.[item.method];
+              if (!file) {
+                el('historyHint').textContent = queue[index]
+                  ? 'This recipe is unavailable for the current texture.'
+                  : 'All textures are reviewed. Click an entry to revisit it.';
+                return;
+              }
+              historyDrawer.close();
+              previewRecipe(item.method);
+              return;
+            }
+            returnIndex ??=
+              queue[index] && !queue[index].picked ? index : nextOpen();
+            historyDrawer.close();
+            void show(n);
+          };
+          rows.append(button);
+        }
+        list.replaceChildren(rows);
+        historyDrawer.showModal();
+        list.scrollTop = list.scrollHeight;
+      };
+      function nextOpen() {
+        const n = queue.findIndex((item) => !item.picked);
+        return n < 0 ? queue.length : n;
+      }
+      function updateProgress() {
+        const n = queue.filter((item) => item.picked).length;
+        el('progress').textContent =
+          n.toLocaleString() + ' / ' + queue.length.toLocaleString() + ' saved';
+        el('meter').max = queue.length || 1;
+        el('meter').value = n;
+        el('openHistory').disabled = busy || n === 0;
+        el('back').disabled = busy || index === 0;
+        el('skip').disabled = busy || !currentExports?.original_nearest;
+      }
+      function priority(method) {
+        if (method === 'original_nearest') return 0;
+        if (method === 'lanczos') return 1;
+        return { m: 2, v: 3, b: 4, pbr: 5 }[method.split('_')[0]] ?? 6;
+      }
+      async function pick(key, file) {
+        if (busy) return;
+        busy = true;
+        updateProgress();
+        el('status').textContent = 'Saving…';
+        try {
+          await fetchOk('/pick/' + index + '/' + key, { method: 'POST' });
+          if (!queue[index].picked) queue[index].order = ++lastOrder;
+          queue[index].picked = file;
+          queue[index].method = key;
+          lastRecipe = key;
+          localStorage.setItem(
+            'texture-review-last-source',
+            queue[index].source
+          );
+          const destination =
+            returnIndex ?? (index + 1 < queue.length ? index + 1 : nextOpen());
+          returnIndex = null;
+          busy = false;
+          await show(destination, 'Selection saved');
+        } catch (error) {
+          busy = false;
+          updateProgress();
+          el('status').textContent =
+            'Save failed. Click again to retry. ' + error.message;
+        }
+      }
+      async function show(n, message = '', previewKey) {
+        const ticket = ++version;
+        index = n;
+        busy = false;
+        currentExports = null;
+        before = after = null;
+        candidateImages.clear();
+        options = [];
+        needle.hidden = true;
+        el('pair').hidden = true;
+        el('confirm').disabled = true;
+        el('mode').disabled = n >= queue.length;
+        el('mode').textContent = comparing ? 'Show grid' : 'Show comparison';
+        el('mode').title = comparing
+          ? 'Switch to grid view'
+          : 'Switch to comparison view';
+        el('fit').textContent = comparing ? 'Fit image' : 'Fit sheet';
+        sheet.classList.toggle('compare', comparing);
+        sheet.style.width = '';
+        sheet.style.height = '';
+        sheet.replaceChildren();
+        el('empty').hidden = true;
+        el('status').textContent = message;
+        updateProgress();
+        if (n >= queue.length) {
+          el('path').textContent = '';
+          el('meta').textContent = '';
+          el('name').textContent = queue.length
+            ? 'Review complete'
+            : 'Empty batch';
+          el('empty').textContent = queue.length
+            ? 'Every texture has a saved selection.'
+            : 'This manifest contains no textures.';
+          el('empty').hidden = false;
+          el('hint').textContent = queue.length
+            ? 'Use Back to revisit your choices.'
+            : '';
+          return;
+        }
+        const segments = queue[n].source.split('/');
+        el('name').textContent = segments.pop();
+        el('path').textContent = segments.join(' / ');
+        el('meta').textContent = 'Loading sheet…';
+        el('hint').textContent = 'Click a texture to save and advance.';
+        try {
+          const asset = await (await fetchOk('/sheet/' + n)).json();
+          if (ticket !== version) return;
+          currentExports = asset.exports;
+          el('skip').disabled = !currentExports?.original_nearest;
+          const entries = Object.entries(asset.exports).sort(
+            ([a], [b]) => priority(a) - priority(b) || a.localeCompare(b)
+          );
+          el('meta').textContent =
+            'Sheet ' +
+            (n + 1).toLocaleString() +
+            '  ·  ' +
+            asset.size.join(' × ') +
+            ' px source  ·  ' +
+            entries.length +
+            ' options';
+          if (comparing) {
+            drawPair(asset, entries, previewKey);
+            return;
+          }
+          for (const [key, file] of entries) {
+            const b = document.createElement('button'),
+              swatch = document.createElement('span'),
+              img = new Image(),
+              label = document.createElement('span');
+            b.className = 'option';
+            b.disabled = true;
+            b.title = file;
+            b.setAttribute('aria-pressed', String(queue[n].picked === file));
+            if (queue[n].picked === file) b.classList.add('picked');
+            swatch.className = 'swatch';
+            label.className = 'label';
+            label.textContent = methodName(file);
+            img.alt = '';
+            img.draggable = false;
+            img.onload = () => {
+              b.disabled = false;
+            };
+            img.onerror = () => {
+              b.classList.add('unavailable');
+              label.append(' · Image unavailable');
+            };
+            img.src = '/image/' + n + '/' + key;
+            swatch.append(img);
+            b.append(swatch, label);
+            b.onclick = () => pick(key, file);
+            sheet.append(b);
+          }
+          sheet.style.setProperty(
+            '--cols',
+            String(view.clientWidth < 650 ? 3 : 5)
+          );
+          fit();
+        } catch (error) {
+          if (ticket === version)
+            el('status').textContent =
+              'Could not load sheet. Reload to retry. ' + error.message;
+        }
+      }
+      el('skip').onclick = () => {
+        if (currentExports?.original_nearest)
+          void pick('original_nearest', currentExports.original_nearest);
+      };
+      el('back').onclick = () => {
+        if (!busy && index > 0) void show(index - 1);
+      };
+      // Candidate labels can wrap and resize the canvas. Keep its camera in place.
+      new ResizeObserver(() => {
+        if (comparing) alignDivider();
+        else fit();
+      }).observe(view);
+      window.addEventListener('resize', () => {
+        if (comparing) fit();
+      });
+      try {
+        queue = await (await fetchOk('/queue')).json();
+        lastOrder = queue.reduce(
+          (max, item) => Math.max(max, item.order ?? 0),
+          0
+        );
+        const lastSource = localStorage.getItem('texture-review-last-source');
+        lastRecipe =
+          queue.find((item) => item.source === lastSource)?.method ??
+          queue.find((item) => item.order === lastOrder)?.method;
+        await show(nextOpen());
+      } catch (error) {
+        el('name').textContent = 'Could not open review';
+        el('status').textContent = 'Reload to retry. ' + error.message;
+      }
+    </script>
+  </body>
+</html>

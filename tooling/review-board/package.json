@@ -1,4 +1,7 @@
 {
+  "dependencies": {
+    "three": "^0.187.0"
+  },
   "description": "Serves a manifest of visual decisions as a local web page and prints each answer on stdout until the owner submits",
   "devDependencies": {
     "@botzin/rust-gate": "workspace:*"

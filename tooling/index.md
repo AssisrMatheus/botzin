@@ -319,6 +319,31 @@ Example (T-197): `pnpm --filter @botzin/frame-compare start compare work/t-197/p
 
 ### review-board
 
+#### Texture and material review
+
+From the repository root, run `cargo run -p botzin-review-board -- textures work/texture-upscale/manifest.json`.
+Open `http://127.0.0.1:8791/` for albedo or `/pbr` for materials. An optional port follows the manifest.
+The 3D view requires the workspace’s installed three.js dependency, the original assets under `originals`, and
+the converted GLBs under `work/converted`. Override the asset directories with `--originals DIR` and
+`--converted DIR`. Generated terrain geometry is cached alongside the manifest in `pbr-review-cache/`.
+
+Drag to orbit, scroll to zoom, and move the divider to compare the original material with the enabled layers.
+Choose an original asset when several use the same texture. Where mission placement is available, the scene
+selector switches between map surroundings and the isolated asset. Assets without a linked mesh use a labeled
+flat preview. Baked lightmaps and self-illuminating materials compare colour only. Terrain patches isolate the
+chosen layer at its original UV scale, with blended terrain and nearby placed objects surrounding the patch.
+Approve material or Space saves the decision and advances. Reopening resumes at the first outstanding texture.
+
+The database `texture-selections.sqlite3` sits beside the export manifest. The `selections` table holds albedo
+answers. Each row of `pbr_selections` stores a source path and JSON containing the chosen owner, settings, and
+exact enabled layer files relative to the manifest directory. Read the decisions with Bun from the repository root:
+
+```sh
+bun -e 'import {Database} from "bun:sqlite"; const db=new Database("work/texture-upscale/texture-selections.sqlite3",{readonly:true}); for(const {source,decision} of db.query("SELECT source, decision FROM pbr_selections ORDER BY source").all()) console.log(source, JSON.parse(decision).files)'
+```
+
+#### Golden review
+
 `pnpm --filter @botzin/review-board start serve <manifest.json> [--host 127.0.0.1] [--port 8790] [--timeout-min 120]`
 
 The owner reviews visual decisions in a browser on another machine; the agent that launched the tool reads its stdout

@@ -1485,6 +1485,10 @@ importers:
         version: link:../rust-gate
 
   tooling/review-board:
+    dependencies:
+      three:
+        specifier: ^0.187.0
+        version: 0.187.0
     devDependencies:
       '@botzin/rust-gate':
         specifier: workspace:*

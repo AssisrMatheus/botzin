@@ -552,6 +552,11 @@ dependencies = [
 name = "botzin-review-board"
 version = "2026.11.25-0.16.1"
 dependencies = [
+ "botzin-dif",
+ "botzin-dif-to-gltf",
+ "botzin-terrain",
+ "image",
+ "rusqlite",
  "serde",
  "serde_json",
  "thiserror",
