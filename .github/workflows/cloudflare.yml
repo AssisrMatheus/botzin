@@ -180,12 +180,14 @@ jobs:
       # spec: docs/specs/release/versions.md#static-release-staging
       - name: Build the validator at the exported simulation revision
         if: steps.shell.outputs.deployed != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           shell_source=$(git rev-parse HEAD)
           sim_source=$(jq -er '.simSource | select(test("^[a-f0-9]{40}$"))' apps/game/content-origin.json)
           git merge-base --is-ancestor "$sim_source" "$shell_source"
           # Keep the sparse checkout and the compiler path used to build the published WASM.
-          git switch --detach "$sim_source"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' switch --detach "$sim_source"
           pnpm install --frozen-lockfile
           pnpm --filter @botzin/sim run build
           echo "$PINNED_SIM_HASH  packages/sim/dist/botzin_sim.wasm" | sha256sum --check --strict
@@ -198,7 +200,7 @@ jobs:
           const embedded = Buffer.from(wasm.memory.buffer, wasm.botzin_validator_build_ptr(), wasm.botzin_validator_build_len()).toString();
           if (embedded !== process.env.PINNED_SIM_HASH) throw new Error('Validator targets a different simulation');
           JS
-          git switch --detach "$shell_source"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' switch --detach "$shell_source"
           pnpm install --frozen-lockfile
       # spec: docs/specs/networking/match-validator.md#deployment
       - name: Publish the validator and the application shell
