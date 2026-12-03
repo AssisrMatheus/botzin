@@ -1,5 +1,17 @@
 # @botzin/game
 
+## 2026.12.3-3.17.53
+
+### Patch Changes
+
+- 1595b65: Show loading activity with a left-to-right sweep of the power gauge until measured progress is available.
+- a646fd8: Show match death announcements and the chat flood warning in each player’s selected language.
+- Publish main commit `a646fd881a02ef4b0ccc4de00ada362b60918705`.
+- Updated dependencies [a646fd8](https://github.com/AssisrMatheus/botzin/commit/a646fd881a02ef4b0ccc4de00ada362b60918705)
+  - @botzin/i18n@2026.12.3-3.17.53
+  - @botzin/ui@2026.12.3-1.37.58
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+
 ## 2026.12.3-1.48.11
 
 ### Patch Changes

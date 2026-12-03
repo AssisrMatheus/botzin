@@ -1,5 +1,12 @@
 # @botzin/i18n
 
+## 2026.12.3-3.17.53
+
+### Patch Changes
+
+- a646fd8: Show match death announcements and the chat flood warning in each player’s selected language.
+- Publish main commit `a646fd881a02ef4b0ccc4de00ada362b60918705`.
+
 ## 2026.12.3-1.37.58
 
 ### Minor Changes
