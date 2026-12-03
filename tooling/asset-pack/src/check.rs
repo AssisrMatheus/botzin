@@ -312,6 +312,18 @@ fn check_image(
     ranges: &[&[u8]],
     originals: bool,
 ) -> Result<(), String> {
+    if image.get("bufferView").is_none()
+        && let Some(uri) = image.get("uri").and_then(Value::as_str)
+    {
+        if uri.is_empty() || uri.contains('/') || uri.contains('\\') || uri == "." || uri == ".." {
+            return Err(format!("image {number}: invalid external uri `{uri}`"));
+        }
+        return if image.get("mimeType").and_then(Value::as_str) == Some("image/ktx2") {
+            Ok(())
+        } else {
+            Err(format!("image {number}: external uri must be image/ktx2"))
+        };
+    }
     let view = image
         .get("bufferView")
         .and_then(Value::as_u64)

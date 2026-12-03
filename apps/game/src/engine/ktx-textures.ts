@@ -12,7 +12,6 @@ import {
   RGBA_S3TC_DXT1_Format,
   RGBA_S3TC_DXT5_Format,
   type Texture,
-  TextureLoader,
   type WebGPURenderer
 } from 'three/webgpu';
 
@@ -83,13 +82,16 @@ export const createKtxLoader = (
   return loader;
 };
 
-/** Loads a chosen KTX2 texture, or the pack's quality/dimension WebP exception. */
+/** Loads a KTX2 texture; any other file is refused (world images are KTX2 only, `textures/world-textures.ts`). */
 export const loadPackTexture = async (
   loader: KTX2Loader,
   url: string
 ): Promise<Texture> => {
-  if (!url.endsWith('.ktx2')) return new TextureLoader().loadAsync(url);
+  if (!url.replace(/[?#].*$/u, '').endsWith('.ktx2'))
+    throw new Error(`${url}: not a KTX2 file`);
   const texture = await loader.loadAsync(url);
+  // The DFD's colour space, kept for `applyPackColorSpace`: a raw KTX2 is a `DataTexture`, not a compressed one.
+  texture.userData.ktx2ColorSpace = texture.colorSpace;
   if (!reported.has(loader)) {
     reported.add(loader);
     const targets = new Map<number, string>([
@@ -109,16 +111,15 @@ export const loadPackTexture = async (
   return texture;
 };
 
-/** Checks the KTX2 DFD against its consumer and applies the consumer's colour space. */
+/** Checks the KTX2 DFD (compressed or raw) against its consumer and applies the consumer's colour space. */
 export const applyPackColorSpace = (texture: Texture, expected: ColorSpace) => {
-  if (
-    'isCompressedTexture' in texture &&
-    texture.isCompressedTexture === true &&
-    texture.colorSpace !== expected
-  ) {
-    throw new Error(
-      `KTX2 colour space ${texture.colorSpace} differs from ${expected}`
-    );
+  const dfd =
+    (texture.userData.ktx2ColorSpace as ColorSpace | undefined) ??
+    ('isCompressedTexture' in texture && texture.isCompressedTexture === true
+      ? texture.colorSpace
+      : undefined);
+  if (dfd !== undefined && dfd !== expected) {
+    throw new Error(`KTX2 colour space ${dfd} differs from ${expected}`);
   }
   texture.colorSpace = expected;
 };

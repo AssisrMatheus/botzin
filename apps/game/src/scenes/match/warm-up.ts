@@ -105,7 +105,7 @@ export const warmUpMatch = async (
 
   // The weapon shape loads when a bot first mounts it, which is the turn's start, seconds in. Loading the match's
   // weapon here, and drawing one clone, puts its materials in the warm-up frames (T-158).
-  driver.weaponModelFor(EFFECT_WEAPON);
+  if (!deps.stage?.roster.requiredOnly) driver.weaponModelFor(EFFECT_WEAPON);
 
   const weaponLoad = driver.weaponShape(EFFECT_WEAPON);
 

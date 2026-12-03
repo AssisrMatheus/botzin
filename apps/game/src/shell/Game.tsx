@@ -13,13 +13,17 @@ import type { LiveRegistry } from '../debug/live-registry.ts';
 import type { SandboxCommands } from '../debug/sandbox-controls.ts';
 import type { ScenarioCommands } from '../debug/scenario-command.ts';
 import type { SimCommands, SimDebugSeam } from '../debug/sim-commands.ts';
-import type { GpuSeam } from '../engine/engine.ts';
+import type { GpuSeam, TexturesSeam } from '../engine/engine.ts';
 import type { PageParams } from '../pages/_page-params.ts';
 import type { Engine } from '../renderer/engine.ts';
 import type { TouchTuningSlot } from './touch/touch-tuning.ts';
 
 import { m } from '../../__generated__/paraglide/messages.js';
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
+import {
+  hasDebugTextureQuality,
+  readTextureQuality
+} from '../engine/player-graphics.ts';
 import { WebGpuUnavailableError } from '../engine/webgpu-error.ts';
 import { createPage } from '../pages/_page.ts';
 import { playerAdmission } from '../pages/_spectator-link.ts';
@@ -82,6 +86,8 @@ type DebugHandle = (
   scenario?: ScenarioCommands;
   /** The simulation debug commands (T-183): place a bot, spawn an item, kill or destroy a bot. */
   sim?: SimCommands;
+  /** The renderer's texture quality and the world files it refused for having no KTX2 form (strict KTX2 acceptance). */
+  textures?: TexturesSeam;
 };
 
 /** The seams the match scene exposes, as the debug record keeps them: its own module types them, the shell does not import it. */
@@ -176,6 +182,7 @@ export const Game = (props: {
         gpu: GpuSeam;
         sandbox: SandboxCommands;
         sim: SimCommands;
+        textures: TexturesSeam;
       }
     > = {};
     let matchBackend: null | string = null;
@@ -298,6 +305,15 @@ export const Game = (props: {
             loadDefinition: loadSceneDefinition,
             pad: padPort,
             page,
+            /** Seeds each scene with its starting Texture quality; benchmark frames stay classic, and explicit `?debug&preset=classic` holds unless overridden by a debug lever. */
+            readTextureQuality: props.benchmark
+              ? () => 'classic'
+              : () =>
+                  debugSession &&
+                  url.match?.debug.preset === 'classic' &&
+                  !hasDebugTextureQuality()
+                    ? 'classic'
+                    : readTextureQuality(),
             touch: touchPort,
             trackTimestamp: url.debug
           });
@@ -378,6 +394,9 @@ export const Game = (props: {
                     ...(matchSeams.gpu === undefined
                       ? {}
                       : { gpu: matchSeams.gpu }),
+                    ...(matchSeams.textures === undefined
+                      ? {}
+                      : { textures: matchSeams.textures }),
                     match,
                     net,
                     resources

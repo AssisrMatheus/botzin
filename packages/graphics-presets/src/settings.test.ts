@@ -16,6 +16,7 @@ const CONTROLS = {
   dropdown: [
     'antiAliasing',
     'depthEffects',
+    'textureQuality',
     'textureFiltering',
     'shadowQuality',
     'liquidQuality',
@@ -70,6 +71,7 @@ const ENUM_ORDER: Readonly<Record<string, readonly ParamValue[]>> = {
   'shadows.filter': [null, 'pcf', 'pcf-wide', 'pcss'],
   'shafts.kind': [null, 'march', 'volume'],
   'textures.filter': ['classic', 'trilinear'],
+  'textures.quality': [...LEVELS],
   'water.level': [...LEVELS],
   'weather.puddles': [null, 'sky', 'screen'],
   'weather.rain': ['classic', 'composite', 'streaks', 'streaks+far']
@@ -133,7 +135,7 @@ describe('the settings level files', () => {
       }
     }
 
-    expect(SETTINGS).toHaveLength(24);
+    expect(SETTINGS).toHaveLength(25);
   });
 
   test('every level has a citation, and every Modern value cites its page', () => {

@@ -2,9 +2,7 @@
 
 > **Status:** Partial
 
-How to upscale the original's 2D art for the port, if a task needs it. No task has adopted a tool yet: the first two
-pages are a web survey from 2026-11-08, the third a test on eight of the original's textures from 2026-12-01. None is a
-decision.
+The first two pages survey upscaling methods. The third records the eight-texture trial that preceded the December review.
 
 | Page                           | Covers                                                                                                                                                    |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -22,3 +20,5 @@ decision.
   run belongs in a tool under `tooling/` ([`../../tooling/index.md`](../../tooling/index.md)).
 - Prefer a permissive licence (BSD, Apache, MIT, CC-BY, WTFPL). CC-BY-NC(-SA) models rule out commercial use; GPL-3.0
   weights need a decision before anything ships with them.
+
+[Reviewed texture recipes](reviewed-textures.jsonl) records all selections in SQLite review order. Each row identifies the original source, the selected export relative to the review database, its recipe ID and the SHA-256 of the selected PNG. The 1,183 rows include menu chrome retained for reference. The [private master archive](https://github.com/AssisrMatheus/botzin/releases/tag/texture-masters-e351f43e2f68fcc3147b90a028ffc45d809859f2870a4ea640b90aeb7919131f) preserves every selected PNG at its recorded path. Verify each extracted file against its row. The private release pack supplies baked assets for deployment. [Release inputs](../architecture/cloudflare.md#release-inputs)

@@ -3,7 +3,6 @@
 // the same way, so the same preset and camera draw the same frame (render-kit.md, "Same preset, same pixels").
 
 import type { TerrainData } from '@botzin/terrain/terrain-wasm';
-import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import type { Node, PerspectiveCamera, Texture } from 'three/webgpu';
 
 import { createLogger } from '@botzin/log/logger';
@@ -12,6 +11,7 @@ import { createTerrainMesh } from '@botzin/terrain-view/terrain-factory';
 import type { WorldAssetUrl } from '../../engine/assets/world-asset-url.ts';
 import type { Disposer } from '../../engine/disposer.ts';
 import type { TextureSelections } from '../../engine/ktx-textures.ts';
+import type { WorldTextures } from '../../engine/textures/world-textures.ts';
 import type { RenderStack } from '../stack/render-stack.ts';
 import type { MapEnvironment, MapTerrain } from './map-environment.ts';
 
@@ -68,11 +68,9 @@ export type MapWorldInputs = {
   readonly fullTerrain: boolean;
   /** Debug only (T-287 readout): draw interiors black under the haze. */
   readonly interiorHazeOnly: boolean;
-  /** The engine's KTX2 loader the shapes and interiors decode through. */
-  readonly ktx: KTX2Loader;
   /** Whether the pack holds a baked terrain light for this map (the dev manifest's `lightmaps`). */
   readonly lightmap: boolean;
-  /** Loads a selected texture through the engine's shared loader. */
+  /** Loads a selected texture through the renderer's texture loader (`WorldTextures.loadTexture`), top row first. */
   readonly loadTexture: (url: string) => Promise<Texture>;
   /** The map's id (`world_1`). */
   readonly map: string;
@@ -84,6 +82,8 @@ export type MapWorldInputs = {
   readonly shadowReceiver?: Node<'vec3'>;
   /** The map's terrain heights, alpha maps and material names. */
   readonly terrainData: TerrainData | undefined;
+  /** The renderer's texture loader the shapes, interiors and lobby-pack lookups resolve and decode through. */
+  readonly textures: WorldTextures;
 };
 
 /** Thrown into a `MapWorld` load when a part of the world could not be built. */
@@ -103,7 +103,11 @@ const loadMapTerrain = async (
   placement: MapTerrain,
   terrainData: TerrainData
 ) => {
-  const { assetUrl, loadTexture, map, selections } = inputs;
+  const { loadTexture, map, selections } = inputs;
+  const assetUrl =
+    inputs.assetUrl === undefined
+      ? undefined
+      : inputs.textures.assetUrl(inputs.assetUrl);
   const terrainTextures = new Map<string, Texture>();
 
   disposer.add(() => {
@@ -142,11 +146,17 @@ const loadMapTerrain = async (
 
   // The map's baked terrain light (T-093 world_1, T-195 iceland). A map the pack has none for draws the neutral lumel.
   const terrainLightmap = inputs.lightmap
-    ? await loadTexture(
-        assetUrl === undefined
-          ? gameFileUrl(`textures/${map}_light.webp`)
-          : requireWorldAsset(assetUrl, `data/terrains/${map}_light.webp`)
-      ).catch(asError)
+    ? await inputs.textures
+        // The lighting reads the lumels back on the CPU (`readLumels`): the Classic raw RGBA KTX2, never a tier.
+        .loadData(
+          inputs.assetUrl === undefined
+            ? gameFileUrl(`textures/${map}_light.webp`)
+            : requireWorldAsset(
+                inputs.textures.dataAssetUrl(inputs.assetUrl),
+                `data/terrains/${map}_light.webp`
+              )
+        )
+        .catch(asError)
     : neutralLightmap();
 
   if (terrainLightmap instanceof Error) return terrainLightmap;
@@ -208,7 +218,7 @@ export const loadMapWorld = async (
 ): Promise<Error | MapWorld> => {
   const { environment: mapEnvironment, terrainData } = inputs;
   const { fog, geometryDetail, lighting } = stack;
-  const { assetUrl, ktx, loadTexture, map, selections } = inputs;
+  const { assetUrl, loadTexture, map, selections, textures } = inputs;
   const placement = mapEnvironment.terrain;
 
   if ((placement === undefined) !== (terrainData === undefined))
@@ -224,7 +234,8 @@ export const loadMapWorld = async (
 
   // The sky and the river (T-087): TSL node materials, textures from the local asset pack.
   const environment = await loadEnvironment({
-    assetUrl,
+    // A lobby pack's sky and water files resolve to the texture quality's tiers (`world-textures.ts`).
+    assetUrl: assetUrl === undefined ? undefined : textures.assetUrl(assetUrl),
     environment: mapEnvironment,
     fog,
     heights: terrainData?.heights,
@@ -242,7 +253,7 @@ export const loadMapWorld = async (
   const statics = await loadStatics(
     inputs.content,
     map,
-    ktx,
+    textures,
     lighting,
     fog.hazeAt,
     assetUrl
@@ -257,7 +268,7 @@ export const loadMapWorld = async (
   const interiors = await loadInteriors(
     inputs.content,
     map,
-    ktx,
+    textures,
     lighting,
     // Stock SceneGraph::buildFogTexture (sceneGraph.cc:216–285) fills its height table only with a terrain block.
     terrainData === undefined

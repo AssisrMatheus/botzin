@@ -27,6 +27,7 @@ import shadowQuality from '../presets/settings/shadowQuality.json';
 import targetFps from '../presets/settings/targetFps.json';
 import targetResolution from '../presets/settings/targetResolution.json';
 import textureFiltering from '../presets/settings/textureFiltering.json';
+import textureQuality from '../presets/settings/textureQuality.json';
 import viewDistance from '../presets/settings/viewDistance.json';
 import volumetricsQuality from '../presets/settings/volumetricsQuality.json';
 import schema from '../schema/setting.schema.json';
@@ -167,6 +168,7 @@ const FILES: readonly unknown[] = [
   geometryDetail,
   antiAliasing,
   depthEffects,
+  textureQuality,
   textureFiltering,
   shadowQuality,
   liquidQuality,

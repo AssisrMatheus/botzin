@@ -78,3 +78,36 @@ test('release follows the pinned index and fetches only the preview file listed 
     }
   }
 });
+
+test('a current release reads only the indexed tier and skips the older bot preview manifest', async () => {
+  const index = new URL(`${VERSION}/index.json`, BASE).href;
+  const preview = new URL(
+    `${VERSION}/game/files/player/bot01/player_view.low.ktx2.glb`,
+    BASE
+  ).href;
+  const urls: string[] = [];
+  const asset = await loadPreviewAsset('bot01', new AbortController().signal, {
+    base: BASE,
+    dev: false,
+    /** Only the index and selected tier should be fetched. */
+    fetch: (url) => {
+      urls.push(url);
+      return Promise.resolve(
+        url === index
+          ? Response.json({
+              assets: VERSION,
+              bundles: {
+                'bots/bot01': 'bots/bot01/manifest.json',
+                'game/files': 'game/files/manifest.json'
+              }
+            })
+          : new Response('glb')
+      );
+    },
+    /** Represents the renderer's resolved low tier URL. */
+    pickUrl: () => preview,
+    version: VERSION
+  });
+  expect(urls).toEqual([index, preview]);
+  expect(asset?.data.byteLength).toBe(3);
+});

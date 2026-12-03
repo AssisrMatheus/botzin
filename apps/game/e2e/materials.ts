@@ -95,7 +95,11 @@ const waitFor = async (browser: Browser, expression: string, what: string) => {
     await Bun.sleep(POLL_MS);
   }
 
-  throw new Error(`timed out waiting for ${what}`);
+  const status = await browser.evaluate<string>(`JSON.stringify({
+    hud: document.querySelector('[data-testid=hud-status]')?.textContent,
+    screen: document.body.innerText.slice(0, 700)
+  })`);
+  throw new Error(`timed out waiting for ${what}: ${status ?? 'no status'}`);
 };
 
 /**
@@ -152,7 +156,10 @@ export const materialChecks = async (browser: Browser, url: string) => {
   };
 
   await browser.run(['set', 'viewport', '1280', '720']);
-  await browser.run(['open', `${url}?match&debug&clock=manual&script=fire`]);
+  await browser.run([
+    'open',
+    `${url}?match&debug&type=sandbox&clock=manual&script=fire`
+  ]);
   await waitFor(browser, READY, 'the match to be ready');
   await waitFor(
     browser,
@@ -160,6 +167,12 @@ export const materialChecks = async (browser: Browser, url: string) => {
     'a first frame'
   );
 
+  // The sandbox offers every weapon. Its optional effects stream after scene readiness.
+  await waitFor(
+    browser,
+    "window.botzin.match.materialAudit().some((entry) => entry.owner === 'splash')",
+    'the sandbox combat materials to finish prefetching'
+  );
   const start = await browser.evaluate<Observation>(OBSERVE);
 
   // One tick per step until the scripted shot has a projectile in flight; the animation loop then draws it.

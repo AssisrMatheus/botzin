@@ -14,6 +14,7 @@ use asset_pack::paths::Kind;
 use asset_pack::plan::{Citation, Plan};
 use asset_pack::produce::{AssetHeaders, Context, DifToGltf, DtsToGltf, FfmpegSoundTool, produce};
 use asset_pack::report::{Summary, render};
+use asset_pack::reviewed_ktx::{self, BakeOptions, Tier};
 use asset_pack::{Layout, Resolved, compare, encode_ktx2, ktx_pack, resolve};
 use botzin_log::{Value, logger};
 
@@ -21,7 +22,7 @@ use botzin_log::{Value, logger};
 const HELP: &str = "\
 # asset-pack: the MVP asset pack (T-060)
 
-synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|menu-layout|atlas|bundle|bundle-lobby|check-bundles|check-lobby|push] [--root <repo>] [--out <path>] [--version <id>] [--app <dir>]... [--lang <dir>] [--input <file>] [--ktx <path>] [--mission <stem>]... [--weapon <name>]... [--mvp]
+synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|menu-layout|atlas|reviewed-ktx|bundle|bundle-lobby|check-bundles|check-lobby|push] [--root <repo>] [--out <path>] [--version <id>] [--app <dir>]... [--lang <dir>] [--input <file>] [--selections <jsonl>] [--tiers <list>] [--jobs <n>] [--force] [--dry-run] [--ktx <path>] [--mission <stem>]... [--weapon <name>]... [--mvp]
 
 - bundle          write an immutable version under work/cdn/assets (or --out)
 - bundle-lobby    stage the lobby's immutable private pack under work/private-lobby/assets (or --out)
@@ -58,6 +59,14 @@ synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|
                   mission's `InteriorInstance` order; writes <dir>/<stem>_interior<k>_vc.bin (detail 0's vertex colours, RGB bytes per winding entry; T-288) and <dir>/<stem>_interior<k>_lm.webp, the pages of detail
                   level 0 stacked as `botzin_dif::atlas_layout` places them (lossless); refuses a CRC, size or count
                   mismatch
+- reviewed-ktx    bake reviewed world textures (low, medium, high, ultra) into `<stem>.<tier>.ktx2` and
+                  `<stem>.<tier>.ktx2.glb` beside classic files under --out (default work/converted); omits UI chrome,
+                  mission banners and DIF lightmap pages; requires --selections <jsonl>
+- --selections <file> JSONL or JSON array of `{\"source\",\"file\"}` rows exported from the reviewed selections SQLite DB
+- --tiers <list>  comma-separated subset of `low,medium,high,ultra` for `reviewed-ktx` (default: all four)
+- --jobs <n>      parallel worker threads for `reviewed-ktx` (default: host CPU count)
+- --force         rebuild every `reviewed-ktx` output ignoring `reviewed-ktx-fingerprints.json`
+- --dry-run       plan `reviewed-ktx` and report exact coverage/gaps without encoding or writing files
 - --dif <file>    a `.dif` copy under work/ for `interior-lighting` (repeatable)
 - --root <repo>   repository root (default: found from the current directory)
 - --lang <dir>    copy of the install's lang/en-us folder (default: work/lang/en-us)
@@ -111,6 +120,22 @@ struct RunArgs {
     difs: Vec<PathBuf>,
     /// The release commands' options.
     release: ReleaseArgs,
+    /// The `reviewed-ktx` command's options.
+    reviewed: ReviewedArgs,
+}
+
+/// The options of `reviewed-ktx`.
+struct ReviewedArgs {
+    /// Path to JSONL/JSON selections exported from the reviewed SQLite DB.
+    selections: Option<PathBuf>,
+    /// Optional tier subset.
+    tiers: Vec<Tier>,
+    /// Optional parallel worker count.
+    jobs: Option<usize>,
+    /// Rebuild ignoring fingerprint cache.
+    force: bool,
+    /// Plan only, write nothing.
+    dry_run: bool,
 }
 
 /// The options of `bundle`, `check-bundles` and `push`.
@@ -119,6 +144,21 @@ struct ReleaseArgs {
     version: Option<String>,
     /// The apps `push` copies into.
     apps: Vec<PathBuf>,
+}
+
+/// Parses a comma-separated `--tiers` list into unique [`Tier`] values.
+fn parse_tiers_arg(raw: &str, tiers: &mut Vec<Tier>) -> Result<(), String> {
+    for name in raw.split(',').filter(|s| !s.is_empty()) {
+        let tier = Tier::from_name(name)
+            .ok_or_else(|| format!("unknown tier: {name} (expected low,medium,high,ultra)"))?;
+        if !tiers.contains(&tier) {
+            tiers.push(tier);
+        }
+    }
+    if tiers.is_empty() {
+        return Err("--tiers needs at least one tier".to_owned());
+    }
+    Ok(())
 }
 
 /// Parses the arguments after the program name; `Err` carries the message to print.
@@ -131,6 +171,11 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
     let mut difs = Vec::new();
     let mut apps = Vec::new();
     let mut version = None;
+    let mut selections = None;
+    let mut tiers = Vec::new();
+    let mut jobs = None;
+    let mut force = false;
+    let mut dry_run = false;
     let mut args = args;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -143,6 +188,25 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
             "--app" => apps.push(args.next().ok_or("--app needs an app folder")?.into()),
             "--input" => input = Some(args.next().ok_or("--input needs a file")?.into()),
             "--version" => version = Some(args.next().ok_or("--version needs an ID")?),
+            "--selections" => {
+                selections = Some(args.next().ok_or("--selections needs a file")?.into());
+            }
+            "--tiers" => {
+                let raw = args.next().ok_or("--tiers needs a comma-separated list")?;
+                parse_tiers_arg(&raw, &mut tiers)?;
+            }
+            "--jobs" => {
+                let raw = args.next().ok_or("--jobs needs a positive integer")?;
+                let parsed: usize = raw
+                    .parse()
+                    .map_err(|_| format!("invalid --jobs value: {raw}"))?;
+                if parsed == 0 {
+                    return Err("--jobs must be at least 1".to_owned());
+                }
+                jobs = Some(parsed);
+            }
+            "--force" => force = true,
+            "--dry-run" => dry_run = true,
             "--mission" => {
                 let stem = args.next().ok_or("--mission needs a mission file stem")?;
                 if stem.is_empty() || !stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
@@ -165,8 +229,8 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
             }
             "--mvp" => mvp = true,
             "build" | "list" | "encoders" | "lighting" | "interior-lighting" | "sounds" | "hud"
-            | "menu-layout" | "atlas" | "bundle" | "bundle-lobby" | "check-bundles"
-            | "check-lobby" | "push"
+            | "menu-layout" | "atlas" | "reviewed-ktx" | "bundle" | "bundle-lobby"
+            | "check-bundles" | "check-lobby" | "push"
                 if command.is_none() =>
             {
                 command = Some(arg);
@@ -186,6 +250,13 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
         mvp,
         difs,
         release: ReleaseArgs { version, apps },
+        reviewed: ReviewedArgs {
+            selections,
+            tiers,
+            jobs,
+            force,
+            dry_run,
+        },
     })))
 }
 
@@ -229,6 +300,9 @@ fn run() -> io::Result<ExitCode> {
     }
     if let Some(result) = lighting_command(&mut out, &run, &root)? {
         return Ok(result);
+    }
+    if run.command == "reviewed-ktx" {
+        return reviewed_ktx_command(&mut out, &run, &root, &cwd);
     }
     let layout = match Layout::new(&root, run.out.map(|path| cwd.join(path)).as_deref()) {
         Ok(mut layout) => {
@@ -291,6 +365,70 @@ fn run() -> io::Result<ExitCode> {
         return encoders(&mut out, &layout, &resolved, &ktx);
     }
     build(&mut out, &layout, &resolved, &ktx)
+}
+
+/// Runs `reviewed-ktx`, baking reviewed world textures into `<stem>.<tier>.ktx2[.glb]` under `work/`.
+fn reviewed_ktx_command(
+    out: &mut impl Write,
+    run: &RunArgs,
+    root: &Path,
+    cwd: &Path,
+) -> io::Result<ExitCode> {
+    let Some(selections) = run.reviewed.selections.as_ref() else {
+        writeln!(
+            out,
+            "FAIL asset-pack reviewed-ktx: requires --selections <jsonl>"
+        )?;
+        return Ok(ExitCode::from(2));
+    };
+    let layout = match Layout::new(root, run.out.as_ref().map(|p| cwd.join(p)).as_deref()) {
+        Ok(layout) => layout,
+        Err(error) => {
+            writeln!(out, "FAIL asset-pack reviewed-ktx: {error}")?;
+            return Ok(ExitCode::from(2));
+        }
+    };
+    let ktx = run
+        .ktx
+        .clone()
+        .unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "ktx.exe" } else { "ktx" }));
+    if !run.reviewed.dry_run
+        && let Err(error) = encode_ktx2::check_version(&ktx)
+    {
+        writeln!(
+            out,
+            "FAIL asset-pack reviewed-ktx: KTX-Software 4.4.2 required; install the official release or pass --ktx: {error}"
+        )?;
+        return Ok(ExitCode::from(2));
+    }
+    let tiers = if run.reviewed.tiers.is_empty() {
+        Tier::ALL.to_vec()
+    } else {
+        run.reviewed.tiers.clone()
+    };
+    let jobs = run
+        .reviewed
+        .jobs
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, usize::from));
+    let options = BakeOptions {
+        selections: cwd.join(selections),
+        out: layout.out,
+        ktx,
+        tiers,
+        jobs,
+        force: run.reviewed.force,
+        dry_run: run.reviewed.dry_run,
+    };
+    match reviewed_ktx::bake(&options) {
+        Ok(report) => {
+            writeln!(out, "# asset-pack reviewed-ktx\n\n{}", report.render())?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(error) => {
+            writeln!(out, "FAIL asset-pack reviewed-ktx: {error}")?;
+            Ok(ExitCode::FAILURE)
+        }
+    }
 }
 
 /// Runs a lighting extraction before constructing the conversion layout.

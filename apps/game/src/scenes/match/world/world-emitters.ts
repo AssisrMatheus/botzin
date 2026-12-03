@@ -27,10 +27,11 @@ import {
   Frustum,
   Group,
   Matrix4,
-  TextureLoader,
+  NoColorSpace,
   Vector3
 } from 'three/webgpu';
 
+import type { WorldTextures } from '../../../engine/textures/world-textures.ts';
 import type { WaterPlane } from '../../../render-kit/effects/translucent-order.ts';
 
 import { gameFileUrl } from '../../../engine/assets/game-files.ts';
@@ -136,9 +137,16 @@ type Placed = {
   readonly useInverseAlpha: boolean;
 };
 
-/** Loads a particle texture from the dev route of the converted originals (INV-ORIGINALS-002). */
-const loadFromDevServer = (name: string) =>
-  new TextureLoader().loadAsync(gameFileUrl(`particles/${name}.webp`));
+/**
+ * Loads a world emitter's particle texture by name through the renderer's loader: the pack's KTX2 choice at the texture
+ * quality, top row first, sampled in the encoded domain as the particle layers compose (`particle-layer.ts`).
+ */
+export const worldParticleTexture =
+  (textures: WorldTextures) =>
+  (name: string): Promise<Texture> =>
+    textures.loadTexture(gameFileUrl(`particles/${name}.webp`), {
+      colorSpace: NoColorSpace
+    });
 
 /**
  * Builds the emitters of a map: the Rust effects, the layers and their textures. The failure is a value; a map without
@@ -148,7 +156,7 @@ export const loadWorldEmitters = async ({
   additive,
   data,
   exact,
-  loadTexture = loadFromDevServer,
+  loadTexture,
   wasm,
   waters
 }: {
@@ -157,7 +165,8 @@ export const loadWorldEmitters = async ({
   readonly data: WorldEmitters;
   /** Whether the exact additive accumulation is on this frame. */
   readonly exact: () => boolean;
-  readonly loadTexture?: (name: string) => Promise<Texture>;
+  /** Loads a particle texture by name (`worldParticleTexture` in the match). */
+  readonly loadTexture: (name: string) => Promise<Texture>;
   readonly wasm: MovieWasm;
   /** The map's water blocks, in file order. */
   readonly waters: readonly WaterPlane[];

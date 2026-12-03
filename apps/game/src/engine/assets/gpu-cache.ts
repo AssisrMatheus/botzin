@@ -26,6 +26,8 @@ export type GpuContentCache = {
     id: number,
     build: () => Promise<GpuBuild<Value>>
   ) => Promise<Value>;
+  /** Accounts for a change to a cached resource and evicts idle entries if the new size exceeds the budget. */
+  readonly adjustBytes: (id: number, delta: number) => void;
   /** Builders run so far, loads included (the debug seam's count: a scene loaded again builds nothing it holds). */
   readonly builds: () => number;
   /** Bytes held by every entry. */
@@ -57,6 +59,7 @@ export type GpuContentCacheOptions = {
 
 type GpuEntry = {
   readonly build: GpuBuild<unknown>;
+  bytes: number;
   leases: number;
   /** Order of its last release to zero leases; the oldest is evicted first. */
   releasedAt: number;
@@ -83,7 +86,7 @@ export const createGpuContentCache = (
   /** Frees one entry. */
   const evict = (id: number, entry: GpuEntry) => {
     entries.delete(id);
-    total -= entry.build.bytes;
+    total -= entry.bytes;
     entry.build.dispose();
   };
 
@@ -138,7 +141,12 @@ export const createGpuContentCache = (
     const built = build();
 
     makeRoom(built.bytes);
-    entries.set(id, { build: built, leases: 1, releasedAt: 0 });
+    entries.set(id, {
+      build: built,
+      bytes: built.bytes,
+      leases: 1,
+      releasedAt: 0
+    });
     total += built.bytes;
 
     return built.value;
@@ -177,6 +185,7 @@ export const createGpuContentCache = (
             // Every caller waiting holds its lease from the moment the entry exists, so no eviction can take it between.
             const entry: GpuEntry = {
               build: built,
+              bytes: built.bytes,
               leases: started.waiters,
               releasedAt: 0
             };
@@ -240,6 +249,14 @@ export const createGpuContentCache = (
   return {
     acquire,
     acquireAsync,
+    /** Rechecks the budget on resource replacement, outside the frame loop. */
+    adjustBytes: (id, delta) => {
+      const entry = entries.get(id);
+      if (entry === undefined || delta === 0) return;
+      entry.bytes += delta;
+      total += delta;
+      if (delta > 0) makeRoom(0);
+    },
     /** Builders run so far. */
     builds: () => builds,
     /** Bytes the cache holds. */

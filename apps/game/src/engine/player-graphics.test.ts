@@ -1,18 +1,31 @@
 // spec: docs/specs/ui/classic-menu.md#options-access
-import { valueAtLevel } from '@botzin/graphics-presets/settings';
-import { expect, test } from 'bun:test';
+import {
+  isLevel,
+  type Level,
+  LEVELS,
+  valueAtLevel
+} from '@botzin/graphics-presets/settings';
+import { afterEach, expect, test } from 'bun:test';
 
 import {
   applyModernVideoSettings,
   applyPlayerGraphicsSettings,
   attachPlayerGraphics,
+  hasDebugTextureQuality,
   loadPlayerGraphics,
   modernExperienceSettings,
   playerGraphicsSettings,
   playerVideoSettings,
+  readTextureQuality,
   resetClassicVideoSettings,
+  setDebugTextureQuality,
   setPlayerGraphics
 } from './player-graphics.ts';
+import { readPlayerSettings, writePlayerSettings } from './player-settings.ts';
+
+afterEach(() => {
+  setDebugTextureQuality(undefined);
+});
 
 /** Saved and live preferences share one allowlist independent of any debug registry. */
 test('ordinary settings survive a scene change and restricted settings cannot reach the renderer', () => {
@@ -137,6 +150,8 @@ test('the Modern starting experience is medium with every effect switch on and t
       reflectionQuality: 'medium',
       resampleSharpness: 0.2,
       shadowQuality: 'medium',
+      textureFiltering: 'medium',
+      textureQuality: 'medium',
       volumetricsQuality: 'medium'
     });
     expect(applied).toEqual(modernExperienceSettings());
@@ -166,6 +181,106 @@ test('a profile with no saved graphics uses the Modern experience only when the 
     attachPlayerGraphics(renderer)();
     expect(batches).toEqual([]);
   } finally {
+    loadPlayerGraphics();
+  }
+});
+
+// spec: docs/modern-rendering/quality-tiers.md#texture-quality
+test('Texture quality persists every tier, handles legacy profiles and respects debug overrides', () => {
+  const originalStorage = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'localStorage'
+  );
+  const entries = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      /** Reads one stored key in this test's browser profile. */
+      getItem: (key: string) => entries.get(key) ?? null,
+      /** Writes one stored key in this test's browser profile. */
+      setItem: (key: string, value: string) => entries.set(key, value)
+    }
+  });
+  try {
+    loadPlayerGraphics();
+    expect(readTextureQuality()).toBe('classic');
+
+    // Unset profile with Modern onboarding fallback reads `medium`.
+    loadPlayerGraphics('modern');
+    expect(readTextureQuality()).toBe('medium');
+
+    // Every tier persists and survives a fresh profile reload; invalid values are refused.
+    loadPlayerGraphics();
+    for (const tier of LEVELS) {
+      expect(setPlayerGraphics('textureQuality', tier)).toBe(true);
+      expect(readTextureQuality()).toBe(tier);
+      loadPlayerGraphics();
+      expect(readTextureQuality()).toBe(tier);
+    }
+    expect(setPlayerGraphics('textureQuality', 'extreme')).toBe(false);
+    expect(setPlayerGraphics('textureQuality', 3)).toBe(false);
+    expect(readTextureQuality()).toBe('ultra');
+
+    // Classic reset and Modern preset both include Texture quality.
+    expect(resetClassicVideoSettings()).toBe(true);
+    expect(readTextureQuality()).toBe('classic');
+    expect(applyModernVideoSettings()).toBe(true);
+    expect(readTextureQuality()).toBe('medium');
+
+    // Legacy `botzin.player.graphics.v1` saved before `textureQuality` existed defaults to `classic`,
+    // even when `botzin.player-settings.v1` also exists (e.g. from toggling Foot IK).
+    entries.clear();
+    entries.set('botzin.player.graphics.v1', '{"shadowQuality":"high"}');
+    writePlayerSettings({ ...readPlayerSettings(), footIk: false });
+    loadPlayerGraphics();
+    expect(readTextureQuality()).toBe('classic');
+
+    // Corrupt stored `textureQuality` is ignored cleanly.
+    entries.clear();
+    entries.set('botzin.player.graphics.v1', '{"textureQuality":"bogus"}');
+    loadPlayerGraphics();
+    expect(readTextureQuality()).toBe('classic');
+
+    // Legacy Lobby settings (`botzin.player-settings.v1`) supply Texture quality when no graphics profile exists.
+    entries.clear();
+    writePlayerSettings({ ...readPlayerSettings(), graphicsQuality: 'high' });
+    loadPlayerGraphics();
+    expect(readTextureQuality()).toBe('high');
+
+    // Live attached renderer value wins over storage until detached.
+    let liveQuality: Level = 'low';
+    const detach = attachPlayerGraphics({
+      /** Supplies the active texture quality. */
+      get: (id) => (id === 'textureQuality' ? liveQuality : undefined),
+      /** Records live edits. */
+      set: (id, value) => {
+        if (id === 'textureQuality' && isLevel(value)) liveQuality = value;
+      },
+      /** Applies initial values. */
+      setMany: () => undefined
+    });
+    try {
+      expect(readTextureQuality()).toBe('low');
+
+      // Debug session override wins over live/saved and clears when player writes Texture quality.
+      expect(hasDebugTextureQuality()).toBe(false);
+      setDebugTextureQuality('ultra');
+      expect(hasDebugTextureQuality()).toBe(true);
+      expect(readTextureQuality()).toBe('ultra');
+
+      expect(setPlayerGraphics('textureQuality', 'medium')).toBe(true);
+      expect(hasDebugTextureQuality()).toBe(false);
+      expect(readTextureQuality()).toBe('medium');
+    } finally {
+      detach();
+    }
+  } finally {
+    setDebugTextureQuality(undefined);
+    if (originalStorage === undefined) {
+      Reflect.deleteProperty(globalThis, 'localStorage');
+    } else {
+      Object.defineProperty(globalThis, 'localStorage', originalStorage);
+    }
     loadPlayerGraphics();
   }
 });

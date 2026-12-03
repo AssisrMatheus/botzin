@@ -34,12 +34,12 @@ level files under `packages/graphics-presets/presets/settings/` set their values
   holds the same Modern default, so "apply to all" never changes a player's taste between Modern levels.
 - **A feature reads another setting's value, never a global tier.** For example AO reads the anti-aliasing setting to
   know whether the resolve is temporal.
-- **Players see 23 controls, the renderer many parameters.** The reference game works the same way (`wow-
+- **Players see 24 controls, the renderer many parameters.** The reference game works the same way (`wow-
 globalstrings`). Individual feature parameters are levers in debug builds only.
 
 ## The settings
 
-The table contains four checks, nine sliders (including Geometry detail) and eleven dropdowns. The production Options menu exposes eight of the sliders. View distance is available in debug sessions. "Built" says which values reach the frame
+The table contains four checks, nine sliders (including Geometry detail) and twelve dropdowns. The production Options menu exposes eight of the sliders. View distance is available in debug sessions. "Built" says which values reach the frame
 today; every other value is accepted, resolved and reported `not-built` until its phase builds it. Settings the earlier
 version of this page had are folded in (ADR 0050 Decision 2): local lights into Shadow quality, fog into
 Volumetrics quality, weather and extra GPU particles into Particle quality, Effects into Bloom intensity and Particle
@@ -62,6 +62,7 @@ quality, Render scale into Target resolution and Dynamic resolution.
 | Slider   | Geometry detail (`geometryDetail`)           | `geometry.detailScale`, 1 to 2 times the projection scale for terrain and shape LOD                              | 1.5                                                          | 1, 1.25, 1.5, 2                                                                                                         | **every value**                  | Built               |
 | Dropdown | Anti-aliasing (`antiAliasing`)               | `render.msaaSamples`, `aa.kind` (`resolve` or `display` stage), `aa.upscale`                                     | MSAA 4 in the scene pass                                     | MSAA 4 + FSR 1; MSAA 4 + SMAA + FSR 1; TAAU; TRAA                                                                       | **every value**                  | T-456               |
 | Hidden   | Depth effects (`depthEffects`)               | Retained preset values for `dof.kind` and `dof.scale`                                                            | off                                                          | off at every level                                                                                                      | disabled                         | T-457               |
+| Dropdown | Texture quality (`textureQuality`)           | `textures.quality` (reviewed KTX2 tier streamed as each replacement decodes; lower-tier fallback to `classic`)   | original packed textures                                     | `low`, `medium`, `high`, `ultra` reviewed KTX2 tiers (nearest lower tier, else `classic`)                               | **every level**                  | Built               |
 | Dropdown | Texture filtering (`textureFiltering`)       | `textures.filter`, `textures.anisotropy` (capped by `renderer.getMaxAnisotropy()`)                               | each material's Classic filter (anisotropy 1, trilinear off) | trilinear x1; x4; x8; x16                                                                                               | **every level**                  | T-465               |
 | Dropdown | Shadow quality (`shadowQuality`)             | `lighting.model`, sun cascades, map size, distance, fade, filter, terrain horizon, contact shadows, local lights | baked lighting, no shadow maps, the Classic lights           | the "Shadows and local lights" table                                                                                    | `classic`                        | T-453, T-454, T-463 |
 | Dropdown | Liquid quality (`liquidQuality`)             | water level, wave cascades, FFT size, ripples, grid, caustics; acid and lava                                     | the original's water, acid and lava                          | the [`water.md`](water.md) levels; acid and lava Modern from low                                                        | `classic`                        | T-461               |
@@ -292,6 +293,14 @@ composite, which measured about 0.7 ms at 2560x1440 (three full-screen blended s
 streak level; the composite stays the `compute-unusable` fallback and Ultra's far sheet. And `weather.wetGround` is new
 (wet ground on a rain map from `medium`). Only the flash in the fog volume is not built (`flash-in-volume-needs-fog-volume`
 turns it off while no fog volume exists).
+
+### Texture quality
+
+Texture quality (`textureQuality`, parameter `textures.quality`) selects the texture tier loaded when a scene builds:
+`classic` uses the original packed textures, while `low`, `medium`, `high` and `ultra` request that reviewed KTX2 tier
+and fall back to the nearest lower available tier and then `classic`. A scene starts at the saved tier. Changing Texture quality during play queues the currently used textures for background replacement. Each texture stays visible until its replacement is ready. A second change supersedes pending work. An unavailable replacement leaves its current texture visible. In development and debug builds, `graphics.textureQuality` is exposed as
+a lever and console command (`window.botzin.graphics`, `?debug&levers=...`) that overrides the player setting for the
+session until cleared or replaced by an Options edit.
 
 ### Texture filtering and view distance as built (T-465)
 

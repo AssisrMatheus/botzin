@@ -28,10 +28,12 @@ export type AssetScope = {
   readonly get: (name: string) => Error | LoadedBundle;
   /** Leases this scope holds on `name` (for tests). */
   readonly leases: (name: string) => number;
-  /** Starts both lanes; resolves when the blocking lane is ready, or with the error that stopped it. */
+  /** Plans both lanes; resolves when the blocking lane is ready, or with the error that stopped it. */
   readonly load: (plan: AssetPlan) => Promise<Error | undefined>;
   /** Gives one `acquireOne` lease back; a release with none held is ignored. */
   readonly releaseOne: (name: string) => void;
+  /** Releases all registered low-priority requests after activation. */
+  readonly startPrefetch: () => void;
   /** The readiness of a planned or acquired name; `unplanned` otherwise. Never rejects, never acquires. */
   readonly whenReady: (name: string) => Promise<Readiness>;
 };
@@ -50,6 +52,7 @@ export type AssetScopeOptions = {
 export const createAssetScope = (options: AssetScopeOptions): AssetScope => {
   const { runtime } = options;
   const controller = new AbortController();
+  const activation = Promise.withResolvers<undefined>();
   const effects: ScopeEffect[] = [];
   const store = createStore(INITIAL_SCOPE_STATE, scopeReducer, effects);
   // Every lease this scope holds on the runtime, by name: the one table lanes and `acquireOne` share.
@@ -160,23 +163,30 @@ export const createAssetScope = (options: AssetScopeOptions): AssetScope => {
 
     dispatch({ lane, name, type: 'scope/planned' });
 
-    const outcome = acquireLease(name, lane, priority);
+    const outcome =
+      lane === 'prefetch'
+        ? activation.promise.then(() =>
+            disposed
+              ? { status: 'aborted' as const }
+              : acquireLease(name, lane, priority)
+          )
+        : acquireLease(name, lane, priority);
 
     outcomes.set(name, outcome);
 
     return outcome;
   };
 
-  /** Starts both lanes and waits for the blocking one. */
+  /** Registers both lanes and waits for the blocking downloads. */
   const load = async (assetPlan: AssetPlan): Promise<Error | undefined> => {
     if (disposed) return abortError();
 
-    // Every name is registered before any is awaited, so `whenReady` answers for a deferred name at once.
+    // Every name is registered before any is awaited, so `whenReady` answers for a prefetch name at once.
     const blocking = assetPlan.blocking.map((name) =>
       plan(name, 'blocking', 'high')
     );
 
-    for (const name of assetPlan.deferred) void plan(name, 'deferred', 'low');
+    for (const name of assetPlan.prefetch) void plan(name, 'prefetch', 'low');
 
     for (const outcome of await Promise.all(blocking)) {
       if (outcome.status === 'failed') return outcome.error;
@@ -225,6 +235,7 @@ export const createAssetScope = (options: AssetScopeOptions): AssetScope => {
 
     disposed = true;
     controller.abort();
+    activation.resolve(undefined);
 
     for (const [name, held] of leases) {
       for (let index = 0; index < held; index += 1) runtime.release(name);
@@ -253,6 +264,10 @@ export const createAssetScope = (options: AssetScopeOptions): AssetScope => {
     leases: (name) => leases.get(name) ?? 0,
     load,
     releaseOne,
+    /** Starts background downloads once the scene is ready. */
+    startPrefetch: () => {
+      activation.resolve(undefined);
+    },
     /** The readiness of a planned or acquired name. */
     whenReady: (name) =>
       outcomes.get(name) ?? Promise.resolve({ status: 'unplanned' })

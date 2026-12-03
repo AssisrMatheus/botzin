@@ -1,3 +1,5 @@
+import type { WorldAssetUrl } from '../../engine/assets/world-asset-url.ts';
+
 import { gameFileUrl } from '../../engine/assets/game-files.ts';
 import {
   parseAssetsIndex,
@@ -14,10 +16,18 @@ export const loadPreviewAsset = async (
     readonly base: string;
     readonly dev: boolean;
     readonly fetch: (url: string, options: RequestInit) => Promise<Response>;
+    /**
+     * Picks the KTX2 file of a bundle path at the texture quality (`WorldTextures.assetUrl`): a tier or the Classic
+     * sibling the bundle lists, else the path. Absent, the listed preview path loads.
+     */
+    readonly pickPath?: (lookup: WorldAssetUrl) => WorldAssetUrl;
+    /** Picks the KTX2 file of a game-file URL at the texture quality (`WorldTextures.url`). Absent, the route loads. */
+    readonly pickUrl?: (url: string) => string;
     readonly version: string;
   }
 ) => {
-  let url = gameFileUrl(`player/${bot}/player_view.ktx2.glb`);
+  const route = gameFileUrl(`player/${bot}/player_view.ktx2.glb`);
+  let url = io.pickUrl?.(route) ?? route;
   let bytes: number | undefined;
   if (!io.dev) {
     const indexUrl = new URL(`${io.version}/index.json`, io.base).href;
@@ -28,9 +38,10 @@ export const loadPreviewAsset = async (
 
     const bundle = `bots/${bot}`;
     const entry = index.bundles[bundle];
-    // A version without the bot's bundle reads the preview from its game files bundle (`url` above).
+    // A release's game files already hold the quality-indexed preview. Legacy bundles name their own preview role.
     // spec: docs/specs/game/engine/asset-bundles.md#game-files-bundle
-    if (entry !== undefined) {
+    if (index.bundles['game/files'] === undefined) {
+      if (entry === undefined) return undefined;
       const manifestUrl = new URL(entry, indexUrl).href;
       const manifestResponse = await io.fetch(manifestUrl, { signal });
       if (!manifestResponse.ok) return undefined;
@@ -40,14 +51,16 @@ export const loadPreviewAsset = async (
       );
       if (manifest instanceof Error) return undefined;
 
-      const path = manifest.roles.preview?.[0];
-      if (path !== undefined) {
-        if (manifest.files[path]?.kind !== 'gltf') return undefined;
+      const listed = manifest.roles.preview?.[0];
+      if (listed !== undefined) {
+        if (manifest.files[listed]?.kind !== 'gltf') return undefined;
+        /** A glTF the bundle lists, as a path relative to its manifest. */
+        const lookup: WorldAssetUrl = (candidate) =>
+          manifest.files[candidate]?.kind === 'gltf' ? candidate : undefined;
+        const path = io.pickPath?.(lookup)(listed) ?? listed;
         url = new URL(path, manifestUrl).href;
-        bytes = manifest.files[path].bytes;
-      } else if (index.bundles['game/files'] === undefined) {
-        return undefined;
-      }
+        bytes = manifest.files[path]?.bytes;
+      } else return undefined;
     }
   }
 

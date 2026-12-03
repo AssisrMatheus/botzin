@@ -54,6 +54,8 @@ elapsed wall time. Pipelines outside the sampled frames compile on first use.
 
 ## The stage
 
+Normal match startup stages the visible bots. Once the manager emits `scene:ready`, the match requests roster weapons, projectile models and combat effects in the background. Field items and deployed shapes load when their entities first appear. The benchmark retains the complete synthetic roster stage described below.
+
 **The stage (T-503).** After the reveal frame, the match's warm-up builds a stage under the loading overlay and draws it
 through the real pipeline, so the pipelines of every bot, weapon and effect this match's roster can show exist before the
 sim starts (`warm-up-stage.ts`, `warm-up-camera.ts`).

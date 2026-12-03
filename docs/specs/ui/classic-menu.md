@@ -4,6 +4,8 @@
 
 ## Control layout
 
+Numbered inventory illustrations, shop tiles, mission banners and bot preview portraits use the original PNGs at Classic texture quality. Other texture settings use the reviewed PNGs at the same layout dimensions. Their image elements request lazy loading and asynchronous decoding. Both locale routes use the shared catalog artwork.
+
 The browser tab shows the localized room list, waiting, ready, in-match or results status ahead of the game name.
 
 The shop describes the ten weapon classes in section 5.1 of the archived English and Portuguese FAQs. Hovering a documented weapon displays its published attack, range, weight and description in the page language. The hint follows the pointer and anchors to the tile on keyboard focus.

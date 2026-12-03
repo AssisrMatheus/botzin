@@ -57,6 +57,7 @@ const labels: Record<string, () => string> = {
   targetFps: m.menu_video_target_fps,
   targetResolution: m.menu_video_target_resolution,
   textureFiltering: m.menu_video_texture_filtering,
+  textureQuality: m.menu_video_texture_quality,
   volumetricsQuality: m.menu_video_volumetrics_quality
 };
 let debug: typeof DebugBindings | undefined;

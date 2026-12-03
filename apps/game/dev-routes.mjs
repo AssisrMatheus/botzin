@@ -1,9 +1,17 @@
 // The files the dev server serves under `/__dev/` (`astro.config.mjs`), as one allow-list both the dev server and the
 // static release stager (`stage-release.mjs`) read, so a staged release holds exactly the bytes the dev server answers
 // for the same route. Every route is an allow-list entry rather than a path join; segments are `\\w` only, so no route
-// leaves the directories below. Original and converted files stay out of git (INV-ORIGINALS-005).
+// leaves the directories below. The release stager copies its runtime inputs from these same routes.
 // spec: docs/specs/game/engine/asset-bundles.md#game-files-bundle
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { Buffer } from 'node:buffer';
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readdirSync,
+  readSync,
+  statSync
+} from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 
 import { createDevShapeManifest } from './src/engine/assets/dev-shape-manifest.ts';
@@ -119,6 +127,9 @@ const PARTICLE_URL = /^\/particles\/(\w+(?:\.ktx2)?\.(?:glb|webp))$/;
 // Weapon particle and debris paths preserve the directory named by the datablock.
 const WEAPON_FX_PNG =
   /^\/weapon-fx\/((?:fx\/exp_particles|shapes\/particles)\/\w+\.png)$/;
+// The pack's KTX2 choice of a weapon particle image (`asset-pack` writes `work/converted/data/<dir>/<name>.ktx2`).
+const WEAPON_FX_KTX2 =
+  /^\/weapon-fx\/((?:fx\/exp_particles|shapes\/particles)\/\w+\.ktx2)$/;
 const WEAPON_FX_SHAPE =
   /^\/weapon-fx\/((?:shapes\/weapons\/\w+\/debris|fx\/exp_debris\/invisible)\.glb)$/;
 // T-185: the bots' footprint decals (player.cs:541-555).
@@ -236,13 +247,166 @@ const FILES = {
   )
 };
 
+/** The reviewed-art texture tiers a pack may hold beside a classic file (`work/texture-contract.md`). */
+export const TEXTURE_TIERS = /** @type {const} */ ([
+  'low',
+  'medium',
+  'high',
+  'ultra'
+]);
+
+/**
+ * A tier route: the classic route's stem, the tier, then `.ktx2` (a texture) or `.ktx2.glb` (a shape). `classic` names
+ * the original art's lossless KTX2 sibling (`work/texture-contract.md`, "Strict KTX2 runtime").
+ */
+const TIER_ROUTE = /^(\/.+?)\.(classic|low|medium|high|ultra)\.ktx2(\.glb)?$/u;
+
+/** The extensions a classic texture or shape route may carry, in the order a tier route tries them. */
+const CLASSIC_SHAPE = ['.ktx2.glb', '.glb'];
+const CLASSIC_TEXTURE = ['.ktx2', '.webp', '.png'];
+const CLASSIC_EXTENSION = /(?:\.ktx2\.glb|\.glb|\.ktx2|\.webp|\.png)$/u;
+
+/** Read-only source trees whose converted counterpart lives under `work/converted/data/`. */
+const SOURCE_DATA = [
+  `${ROOT}work/assets/data/`,
+  `${ROOT}originals/game/base/data/`
+];
+
+/**
+ * Where the pack writes files derived from `file`: the same path, or the converted tree for a read-only source file.
+ * @param {string} file a resolved file
+ * @returns {string} the path the derived files sit beside
+ */
+const derivedBase = (file) => {
+  const source = SOURCE_DATA.find((root) => file.startsWith(root));
+  return source === undefined
+    ? file
+    : `${ROOT}work/converted/data/${file.slice(source.length)}`;
+};
+
+/**
+ * The tier file of a classic file: same folder and stem (the converted tree for a source file), the tier before
+ * `.ktx2` (`.ktx2.glb` for a shape).
+ * @param {string} file the classic file
+ * @param {string} tier the tier
+ * @returns {string | undefined} the tier file, or undefined when `file` is not a texture or shape
+ */
+const tierFile = (file, tier) =>
+  CLASSIC_EXTENSION.test(file)
+    ? derivedBase(file).replace(
+        CLASSIC_EXTENSION,
+        `.${tier}.ktx2${file.endsWith('.glb') ? '.glb' : ''}`
+      )
+    : undefined;
+
+/**
+ * The pack's classic KTX2 file of an image or a non-KTX2 shape (`<stem>.ktx2`, `<stem>.ktx2.glb`), whether or not it
+ * exists; undefined for a file that already is KTX2.
+ * @param {string} file the classic file
+ * @returns {string | undefined} the KTX2 sibling
+ */
+const ktx2File = (file) => {
+  if (/\.(?:webp|png)$/u.test(file))
+    return derivedBase(file).replace(/\.(?:webp|png)$/u, '.ktx2');
+  if (file.endsWith('.glb') && !file.endsWith('.ktx2.glb'))
+    return derivedBase(file).replace(/\.glb$/u, '.ktx2.glb');
+  return undefined;
+};
+
+/**
+ * The route the pack's classic KTX2 choice of a route is served at (`x.webp` -> `x.ktx2`, `x.glb` -> `x.ktx2.glb`).
+ * @param {string} route an image or non-KTX2 shape route
+ * @returns {string} the KTX2 route
+ */
+export const ktx2Route = (route) =>
+  route.endsWith('.glb')
+    ? route.replace(/\.glb$/u, '.ktx2.glb')
+    : route.replace(/\.(?:webp|png)$/u, '.ktx2');
+
+/**
+ * The tier route of a classic route (`/environment/sky_01.webp` + `high` -> `/environment/sky_01.high.ktx2`).
+ * @param {string} route the classic route
+ * @param {string} tier the tier
+ * @returns {string} the tier route
+ */
+export const tierRoute = (route, tier) =>
+  route.replace(
+    CLASSIC_EXTENSION,
+    `.${tier}.ktx2${route.endsWith('.glb') ? '.glb' : ''}`
+  );
+
+const LIBRARY_TEXTURE =
+  /^\/world-library\/((?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.ktx2(?:\.glb)?)$/u;
+const MODEL_IMAGE =
+  /^(\/[\w/-]+(?:\.(?:classic|low|medium|high|ultra))?)\.img(\d+)\.ktx2$/u;
+const CONVERTED_DATA = `${ROOT}work/converted/data`;
+
+/**
+ * The file the dev server serves for a `/__dev` route, or undefined for a route outside the allow-list. A tier route
+ * (`<stem>.<tier>.ktx2[.glb]`, `work/texture-contract.md`) answers the tier file beside the file its classic route
+ * resolves to. The file may be missing on disk; the caller checks.
+ * @param {string} pathname the route below `/__dev`, with its leading slash (`/bot01.ktx2.glb`)
+ * @returns {string | undefined} the file's path
+ */
+export const resolveDevRoute = (pathname) => {
+  const library = LIBRARY_TEXTURE.exec(pathname)?.[1];
+  if (library !== undefined) return `${CONVERTED_DATA}/${library}`;
+  const sidecar = MODEL_IMAGE.exec(pathname);
+  if (sidecar !== null) {
+    const model = resolveDevRoute(`${sidecar[1]}.ktx2.glb`);
+    return model?.replace(/\.ktx2\.glb$/u, `.img${sidecar[2]}.ktx2`);
+  }
+  const tier = TIER_ROUTE.exec(pathname);
+  if (tier === null) {
+    const effectKtx2 = WEAPON_FX_KTX2.exec(pathname)?.[1];
+    if (effectKtx2 !== undefined)
+      return `${ROOT}work/converted/data/${effectKtx2}`;
+    const classic = resolveClassicRoute(pathname);
+    if (
+      !pathname.endsWith('.ktx2') && !pathname.endsWith('.ktx2.glb')
+        ? true
+        : classic !== undefined && existsSync(classic)
+    )
+      return classic;
+    // The pack's KTX2 choice beside an image's or a shape's file (`<stem>.ktx2` exists only where it was chosen).
+    const glb = pathname.endsWith('.glb');
+    const stem = pathname.slice(0, -(glb ? '.ktx2.glb' : '.ktx2').length);
+    for (const extension of glb ? ['.glb'] : ['.webp', '.png']) {
+      const file = resolveClassicRoute(`${stem}${extension}`);
+      if (file !== undefined && existsSync(file)) return ktx2File(file);
+    }
+    return classic;
+  }
+  const [, stem, name, glb] = tier;
+  for (const extension of glb === undefined ? CLASSIC_TEXTURE : CLASSIC_SHAPE) {
+    const classic = resolveClassicRoute(`${stem}${extension}`);
+    if (classic !== undefined && existsSync(classic))
+      return tierFile(classic, name);
+  }
+  return undefined;
+};
+
+/**
+ * The classic file of a route when it is a texture or shape file on disk.
+ * @param {string} route the route
+ * @returns {string | undefined} the file
+ */
+const classicFile = (route) => {
+  if (TIER_ROUTE.test(route) || !CLASSIC_EXTENSION.test(route))
+    return undefined;
+  const file = resolveClassicRoute(route);
+  return file !== undefined && existsSync(file) && statSync(file).isFile()
+    ? file
+    : undefined;
+};
+
 /**
  * The file the dev server serves for a `/__dev` route, or undefined for a route outside the allow-list. The file may be
  * missing on disk; the caller checks.
  * @param {string} pathname the route below `/__dev`, with its leading slash (`/bot01.ktx2.glb`)
  * @returns {string | undefined} the file's path
  */
-export const resolveDevRoute = (pathname) => {
+const resolveClassicRoute = (pathname) => {
   const texture = TEXTURE_URL.exec(pathname);
   const dataTexture = DATA_TEXTURE_URL.exec(pathname);
   const preview = MAP_PREVIEW_URL.exec(pathname)?.[1];
@@ -498,8 +662,18 @@ const candidateRoutes = () => [
 // spec: docs/specs/game/engine/asset-bundles.md#game-files-bundle
 export const listReleaseRoutes = () => {
   const routes = new Map();
+  const index = textureVariantIndex();
+  const tiers = [
+    ...Object.entries(index.variants).flatMap(([route, names]) =>
+      names.map((name) => tierRoute(route, name))
+    ),
+    ...index.ktx2.map(ktx2Route),
+    ...index.classic.map((route) => tierRoute(route, 'classic'))
+  ];
 
-  for (const route of [...new Set(candidateRoutes())].toSorted()) {
+  for (const route of [
+    ...new Set([...candidateRoutes(), ...tiers])
+  ].toSorted()) {
     if (DEV_ONLY.some((pattern) => pattern.test(route))) continue;
     const file = resolveDevRoute(route);
 
@@ -508,5 +682,197 @@ export const listReleaseRoutes = () => {
     }
   }
 
+  // Oversized GLBs list their Basis images as relative siblings. Each alias of
+  // the model needs those sibling URLs, including aliases below a different directory.
+  for (const [route, file] of [...routes]) {
+    if (!file.endsWith('.ktx2.glb')) continue;
+    for (const image of readGlbDocument(file)?.images ?? []) {
+      if (image.uri === undefined) continue;
+      const sibling = route.slice(0, route.lastIndexOf('/') + 1) + image.uri;
+      if (!MODEL_IMAGE.test(sibling))
+        throw new Error(`unsupported model image URI in ${file}: ${image.uri}`);
+      const source = resolveDevRoute(sibling);
+      if (source === undefined || !existsSync(source))
+        throw new Error(`missing model image: ${sibling}`);
+      routes.set(sibling, source);
+    }
+  }
+  // Some reviewed inputs belong to maps or actors without a current route. Publish each
+  // otherwise unaddressed KTX2 once, so it is available on demand without any startup fetch.
+  const published = new Set(routes.values());
+  for (const path of walk(CONVERTED_DATA).toSorted()) {
+    const route = `/world-library/${path}`;
+    if (!LIBRARY_TEXTURE.test(route)) continue;
+    const file = `${CONVERTED_DATA}/${path}`;
+    if (!published.has(file)) routes.set(route, file);
+  }
   return routes;
+};
+
+/** Route families the DOM or the 2D HUD draw as browser images; every other image or shape route is world imagery. */
+const NON_WORLD = [
+  /^\/hud\//u,
+  /^\/gui-font\//u,
+  /^\/menu-art\//u,
+  /^\/menu-missions\//u,
+  /^\/mission-preview\//u
+];
+
+/** World images a CPU reads back (`WorldTextures.loadData`): the terrain light and the interiors' lightmap atlases. */
+const DATA_IMAGE = /^\/textures\/\w+_(?:light|interior\d+_lm)\.(?:webp|png)$/u;
+
+/**
+ * Whether a route names world imagery the renderer loads through its KTX2 loader (`engine/textures/world-textures.ts`).
+ * @param {string} route the route
+ * @returns {boolean} true for a classic world texture or shape route
+ */
+export const isWorldImageRoute = (route) =>
+  CLASSIC_EXTENSION.test(route) &&
+  !TIER_ROUTE.test(route) &&
+  !NON_WORLD.some((pattern) => pattern.test(route));
+
+/**
+ * Reads a KTX2 file's header fields the runtime depends on.
+ * @param {string} file the file
+ * @returns {{ levelCount: number, supercompression: number, vkFormat: number } | undefined} the fields, or undefined
+ *   when the file is not KTX2
+ */
+const ktx2Header = (file) => {
+  const header = Buffer.alloc(48);
+  const fd = openSync(file, 'r');
+  try {
+    if (readSync(fd, header, 0, 48, 0) < 48) return undefined;
+  } finally {
+    closeSync(fd);
+  }
+  if (header.toString('latin1', 1, 7) !== 'KTX 20') return undefined;
+  return {
+    levelCount: header.readUInt32LE(40),
+    supercompression: header.readUInt32LE(44),
+    vkFormat: header.readUInt32LE(12)
+  };
+};
+
+/** `VK_FORMAT_R8G8B8A8_UNORM` and `_SRGB`: the raw formats `KTX2Loader` returns as 8-bit RGBA `DataTexture`s. */
+const RAW_RGBA8 = new Set([37, 43]);
+
+/**
+ * Reads the binary glTF JSON chunk without loading the model's geometry.
+ * @param {string} file the GLB on disk
+ * @returns {{ images?: { uri?: string }[], textures?: { extensions?: Record<string, unknown> }[] } | undefined} its document
+ */
+const readGlbDocument = (file) => {
+  const fd = openSync(file, 'r');
+  try {
+    const head = Buffer.alloc(20);
+    if (readSync(fd, head, 0, 20, 0) < 20) return undefined;
+    if (head.toString('latin1', 0, 4) !== 'glTF') return undefined;
+    if (head.toString('latin1', 16, 20) !== 'JSON') return undefined;
+    const json = Buffer.alloc(head.readUInt32LE(12));
+    readSync(fd, json, 0, json.length, 20);
+    return JSON.parse(json.toString('utf8'));
+  } finally {
+    closeSync(fd);
+  }
+};
+
+/**
+ * Why a file the runtime would load at Classic is not acceptable KTX2, or undefined when it is.
+ * @param {string} file the file
+ * @param {boolean} data whether a CPU reads its pixels back (raw RGBA8 required)
+ * @returns {string | undefined} the reason
+ */
+const ktx2Problem = (file, data) => {
+  if (file.endsWith('.glb')) {
+    const document = readGlbDocument(file);
+    if (document === undefined) return 'not a binary glTF';
+    const images = (document.textures ?? []).flatMap((texture, index) =>
+      texture.extensions?.KHR_texture_basisu === undefined ? [index] : []
+    );
+    return images.length === 0
+      ? undefined
+      : `textures ${images.join(', ')} lack KHR_texture_basisu`;
+  }
+  const header = ktx2Header(file);
+  if (header === undefined) return 'not a KTX2 file';
+  if (data && !RAW_RGBA8.has(header.vkFormat))
+    return `data image must be raw R8G8B8A8 (vkFormat ${String(header.vkFormat)})`;
+  if (data && header.supercompression !== 0 && header.supercompression !== 2)
+    return `data image supercompression ${String(header.supercompression)} (none or zstd only)`;
+  return undefined;
+};
+
+/**
+ * The world routes whose Classic load (`resolveTextureUrl` at `classic`: the Classic sibling, else the pack's KTX2
+ * choice, else the route) is not acceptable KTX2, with the reason. The release must not ship any (strict KTX2 runtime);
+ * reviewed-art tiers of a shape are checked too.
+ * @returns {{ file: string, reason: string, route: string }[]} the gaps, sorted by route
+ */
+export const worldKtx2Gaps = () => {
+  /** @type {{ file: string, reason: string, route: string }[]} */
+  const gaps = [];
+  for (const route of [...new Set(candidateRoutes())].toSorted()) {
+    if (DEV_ONLY.some((pattern) => pattern.test(route))) continue;
+    if (!isWorldImageRoute(route)) continue;
+    const file = classicFile(route);
+    if (file === undefined) continue;
+    const data = DATA_IMAGE.test(route);
+    const sibling = tierFile(file, 'classic');
+    const choice = ktx2File(file);
+    const chosen =
+      sibling !== undefined && existsSync(sibling)
+        ? sibling
+        : choice !== undefined && existsSync(choice)
+          ? choice
+          : file;
+    const reason = /\.(?:webp|png)$/u.test(chosen)
+      ? 'no KTX2 file (needs <stem>.classic.ktx2)'
+      : ktx2Problem(chosen, data);
+    if (reason !== undefined) gaps.push({ file: chosen, reason, route });
+    if (data || !file.endsWith('.glb')) continue;
+    for (const name of TEXTURE_TIERS) {
+      const tier = tierFile(file, name);
+      if (tier === undefined || !existsSync(tier)) continue;
+      const problem = ktx2Problem(tier, false);
+      if (problem !== undefined)
+        gaps.push({
+          file: tier,
+          reason: problem,
+          route: tierRoute(route, name)
+        });
+    }
+  }
+  return gaps;
+};
+
+/**
+ * The texture index the renderer reads once instead of probing (`/__dev/texture-variants.json`,
+ * `work/texture-contract.md`): the routes with the original art's lossless Classic KTX2 sibling beside their file
+ * (`classic`, loaded as `<stem>.classic.ktx2[.glb]`), the image and non-KTX2 shape routes whose file has the pack's KTX2
+ * choice beside it (`ktx2`, loaded as `<stem>.ktx2` or `<stem>.ktx2.glb`), and the reviewed-art tiers present beside
+ * each classic texture or shape route (`variants`).
+ * @returns {{ classic: string[], ktx2: string[], version: 1, variants: Record<string, string[]> }} the index, routes sorted
+ */
+export const textureVariantIndex = () => {
+  /** @type {Record<string, string[]>} */
+  const variants = {};
+  /** @type {string[]} */
+  const ktx2 = [];
+  /** @type {string[]} */
+  const classic = [];
+  for (const route of [...new Set(candidateRoutes())].toSorted()) {
+    if (DEV_ONLY.some((pattern) => pattern.test(route))) continue;
+    const file = classicFile(route);
+    if (file === undefined) continue;
+    const sibling = tierFile(file, 'classic');
+    if (sibling !== undefined && existsSync(sibling)) classic.push(route);
+    const choice = ktx2File(file);
+    if (choice !== undefined && existsSync(choice)) ktx2.push(route);
+    const present = TEXTURE_TIERS.filter((name) => {
+      const tier = tierFile(file, name);
+      return tier !== undefined && existsSync(tier);
+    });
+    if (present.length > 0) variants[route] = present;
+  }
+  return { classic, ktx2, variants, version: 1 };
 };

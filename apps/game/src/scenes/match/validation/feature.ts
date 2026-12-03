@@ -45,7 +45,7 @@ export const composeFeature = async (
   name: string,
   { matchModules }: MatchComposition
 ): ReturnType<CreateMatchBody> => {
-  const { bus, disposer, ktx, renderer } = context;
+  const { bus, disposer, renderer, textures } = context;
   const definition = await loadFeature(name);
 
   if (definition instanceof Error) return definition;
@@ -122,14 +122,14 @@ export const composeFeature = async (
     disposer: owned,
     environment,
     gpu: context.gpu,
-    ktx,
     ...(context.debug?.levers === undefined
       ? {}
       : { levers: context.debug.levers }),
     map: data.params.map,
     renderer,
     scene,
-    stack
+    stack,
+    textures
   });
 
   if (built instanceof Error) {

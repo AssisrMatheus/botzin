@@ -1,8 +1,7 @@
-import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-
 import { SkinnedMesh } from 'three/webgpu';
 
 import type { GpuContentCache } from '../../engine/assets/gpu-cache.ts';
+import type { WorldTextures } from '../../engine/textures/world-textures.ts';
 import type { SceneLighting } from '../../render-kit/stack/scene-lighting.ts';
 import type { LobbyPack } from './assets.ts';
 import type { LobbyChoices, LobbyMember } from './catalog.ts';
@@ -19,7 +18,7 @@ import {
 export const loadLobbyActor = async (
   member: LobbyMember,
   choices: LobbyChoices,
-  ktx: KTX2Loader,
+  textures: WorldTextures,
   lighting: SceneLighting,
   gpu: GpuContentCache,
   signal: AbortSignal,
@@ -35,12 +34,12 @@ export const loadLobbyActor = async (
   const modelUrl = (path: string) =>
     pack === undefined
       ? `/__dev/${path}`
-      : requireWorldAsset(pack.url, `data/shapes/${path}`);
+      : requireWorldAsset(textures.assetUrl(pack.url), `data/shapes/${path}`);
   const scope = createDisposer();
   try {
     const template = await loadBotModel(
       modelUrl(`player/${member.bot}/player.ktx2.glb`),
-      ktx,
+      textures,
       lighting,
       gpu,
       undefined,
@@ -63,7 +62,7 @@ export const loadLobbyActor = async (
     if (member.gun !== null) {
       const weapon = await loadWeaponModel(
         modelUrl(`weapons/${member.gun}/weapon.ktx2.glb`),
-        ktx,
+        textures,
         lighting,
         gpu,
         undefined,

@@ -11,8 +11,7 @@ import type { attachInspector } from '../../debug/dev-inspector.ts';
 // (T-378); `create` composes the match from the scene's own modules on the engine's renderer (T-393 deleted the old
 // one-file body): the world, the HUD, the sim loop, the entity driver, the camera rig, the effects,
 // the net session, the sound, the frame and the activation. It decides no rule: positions, phases and health come out of
-// the WebAssembly simulation, and reach the HUD only through the bus (INV-STRUCTURE-005, INV-DATA-001). Dev only: it
-// loads the original terrain and the converted bot from `work/` (INV-ORIGINALS-002).
+// the WebAssembly simulation, and reach the HUD only through the bus (INV-STRUCTURE-005, INV-DATA-001). The client pins the assets used for its terrain and roster (INV-RELEASE-002).
 import type { EngineContext } from '../../engine/engine.ts';
 import type {
   Scene,
@@ -42,6 +41,10 @@ import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 import { trackUniformGroups } from '../../debug/uniform-groups.ts';
 import { devManifest } from '../../engine/assets/dev-assets.ts';
 import { attachPlayerGraphics } from '../../engine/player-graphics.ts';
+import {
+  observeTextureRequests,
+  type TextureLane
+} from '../../engine/textures/texture-requests.ts';
 import { groundDropParams } from '../../render-kit/animation/ground-drop-params.ts';
 import { botBlowUps } from '../../render-kit/effects/blow-up.ts';
 import { createDecals } from '../../render-kit/effects/decals.ts';
@@ -126,7 +129,10 @@ import { rosterOf } from './warm-up-stage.ts';
 import { gpuIdle, warmUpMatch } from './warm-up.ts';
 import { createMatchWorld } from './world.ts';
 import { shapeBoundsOf } from './world/projected-shadow.ts';
-import { loadWorldEmitters } from './world/world-emitters.ts';
+import {
+  loadWorldEmitters,
+  worldParticleTexture
+} from './world/world-emitters.ts';
 
 const log = createLogger().scope('match');
 
@@ -302,7 +308,21 @@ export const composeMatch = async (
   data: MatchData,
   modules: MatchModules = matchModules
 ): ReturnType<CreateMatchBody> => {
-  const { bus, canvas, disposer, ktx, page, renderer } = context;
+  const { bus, canvas, disposer, page, renderer } = context;
+  // The world owns pending replacements until the scene is torn down.
+  const sceneTextures = context.textures.scene(context.events);
+  disposer.add(sceneTextures.dispose);
+  let lane: TextureLane = 'required';
+  const textures = observeTextureRequests(
+    sceneTextures,
+    context.events,
+    () => lane
+  );
+  const combatTextures = observeTextureRequests(
+    sceneTextures,
+    context.events,
+    () => 'prefetch'
+  );
   const preset = resolve({ base: 'classic' }, {});
   if (preset instanceof Error) return preset;
 
@@ -429,10 +449,10 @@ export const composeMatch = async (
     debugPerformance,
     files,
     gpu: context.gpu,
-    ktx,
     manifest,
     preset,
-    renderer
+    renderer,
+    textures
   });
 
   if (matchWorld instanceof Error) return fail(matchWorld);
@@ -486,7 +506,8 @@ export const composeMatch = async (
     scene,
     /** The viewport the tracker measured, read at each use. */
     viewport: () => cells.viewport,
-    visibleDistance: mapEnvironment.sky.visibleDistance
+    visibleDistance: mapEnvironment.sky.visibleDistance,
+    worldShapes: textures
   });
 
   if (hud instanceof Error) {
@@ -591,7 +612,7 @@ export const composeMatch = async (
   const { rayCast, rayT, terrainCast } = simLoop;
 
   // The bots' footprints (T-185), when the dev server has the converted images.
-  const decals = modules.createDecals(await modules.loadFootprintTextures());
+  const decals = modules.createDecals();
   const footprints = modules.createFootprints({
     cast: terrainCast,
     hooks: { add: decals.add }
@@ -606,54 +627,71 @@ export const composeMatch = async (
   /** Looks up authored footfalls on the active player model. */
   const footTriggers = (defId: string, sequence: number) =>
     botModels.get(defId)?.triggers[sequence];
-  const loadedEffects = await modules
-    .loadSingleCannonEffects({
-      additive: {
-        layer: ADDITIVE_LAYER,
-        /** Remembers the cannon's state and runs the pass when either source has additive particles. */
-        setActive: (alive: boolean) => {
-          cells.cannonAdditive = alive;
-          pipeline.setAdditiveActive(
-            alive || (cells.worldEmitters?.additiveAlive() ?? false)
-          );
+  let effects: SingleCannonEffects | undefined;
+  /** Fetch combat-only assets after the manager publishes scene readiness. */
+  const prefetchCombat = async () => {
+    const name = 'combat-effects';
+    context.events.emit({ name, type: 'asset:prefetch' });
+    const loadedEffects = await modules
+      .loadSingleCannonEffects({
+        additive: {
+          layer: ADDITIVE_LAYER,
+          /** Remembers the cannon's state and runs the pass when either source has additive particles. */
+          setActive: (alive: boolean) => {
+            cells.cannonAdditive = alive;
+            pipeline.setAdditiveActive(
+              alive || (cells.worldEmitters?.additiveAlive() ?? false)
+            );
+          },
+          setEnabled: pipeline.setExactAdditive
         },
-        setEnabled: pipeline.setExactAdditive
-      },
-      botExplosions: botBlowUps(
-        content,
-        seats.clients.map((client) => client.botDef)
-      ),
-      castRay: rayCast,
-      footTriggers,
-      heights: playerHeights(content),
-      ktx,
-      lighting,
-      /**
-       * The T-483 Modern bot water contact, behind `particles.playerSpray` (off: the original's particles at every
-       * level, owner 2026-12-01, T-517). Per-setting quality also covers custom mixes and every apply-to-all level.
-       */
-      // spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
-      modernParticles: () =>
-        particleTuning.playerSpray &&
-        matchWorld.graphics.get('particleQuality') !== 'classic',
-      volleySize: inFlightPeaks(content).projectiles,
-      wasm: sceneObjects.wasm,
-      water: mapEnvironment.waters,
-      weapons: keys.weapons
-    })
-    .catch((error: unknown) =>
-      error instanceof Error ? error : new MatchStartError(String(error))
-    );
-  const effects: SingleCannonEffects | undefined =
-    loadedEffects instanceof Error ? undefined : loadedEffects;
-
-  if (loadedEffects instanceof Error) {
-    log.warn('SingleCannon effects not loaded', {
-      message: loadedEffects.message
-    });
-  } else {
-    scene.add(loadedEffects.group);
-  }
+        botExplosions: botBlowUps(
+          content,
+          seats.clients.map((client) => client.botDef)
+        ),
+        castRay: rayCast,
+        footTriggers,
+        heights: playerHeights(content),
+        lighting,
+        /**
+         * The T-483 Modern bot water contact, behind `particles.playerSpray` (off: the original's particles at every
+         * level, owner 2026-12-01, T-517). Per-setting quality also covers custom mixes and every apply-to-all level.
+         */
+        // spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
+        modernParticles: () =>
+          particleTuning.playerSpray &&
+          matchWorld.graphics.get('particleQuality') !== 'classic',
+        textures: combatTextures,
+        volleySize: inFlightPeaks(content).projectiles,
+        wasm: sceneObjects.wasm,
+        water: mapEnvironment.waters,
+        weapons: setup.type === 'sandbox' ? keys.weapons : stageRoster.weapons
+      })
+      .catch((error: unknown) =>
+        error instanceof Error ? error : new MatchStartError(String(error))
+      );
+    if (loadedEffects instanceof Error) {
+      if (!context.signal.aborted) {
+        context.events.emit({
+          cause: loadedEffects,
+          name,
+          type: 'asset:failed'
+        });
+        log.warn('combat effects unavailable', {
+          message: loadedEffects.message
+        });
+      }
+      return;
+    }
+    if (context.signal.aborted) {
+      loadedEffects.dispose();
+      return;
+    }
+    effects = loadedEffects;
+    scene.add(effects.group);
+    matchEffects.attachCannon(effects);
+    context.events.emit({ name, type: 'asset:ready' });
+  };
 
   // The entity objects and where they are each frame (`scenes/match/driver.ts`); it owns the item and weapon shapes.
   // The weapons that deploy a shape on impact, by weapon id (the wall gun's `EnergyWall`), for the driver and the stage.
@@ -690,7 +728,10 @@ export const composeMatch = async (
     dev: import.meta.env.DEV,
     /** Each bot's drone slots and offsets from the content (`droneMounts`, `player.cs:737-740`). */
     droneMounts: (defId) => droneMountsOf(content, defId),
-    effects,
+    /** Reads the combat effects once their background load has finished. */
+    get effects() {
+      return effects;
+    },
     effectWeapon: EFFECT_WEAPON,
     // T-534: the bodies rest their nearer sole on the drawn ground (presentation only; the holders keep the sim's place).
     groundDrop: modules.createGroundDropDriver(
@@ -722,8 +763,8 @@ export const composeMatch = async (
     loaders: modules.createShapeLoaders({
       geometryDetail: matchWorld.stack.geometryDetail,
       gpu: context.gpu,
-      ktx,
-      lighting
+      lighting,
+      textures
     }),
     /** A view pool that grew past its size says so once. */
     log: (message) => {
@@ -795,6 +836,7 @@ export const composeMatch = async (
         data: emitterData,
         /** Whether the exact additive accumulation is on. */
         exact: () => effects?.exactAdditive() ?? false,
+        loadTexture: worldParticleTexture(textures),
         wasm: sceneObjects.wasm,
         waters: mapEnvironment.waters.map(({ position, scale }, index) => ({
           area: scale[0] * scale[1],
@@ -1032,6 +1074,17 @@ export const composeMatch = async (
   });
 
   matchEffects.attachWorldEmitters(cells.worldEmitters);
+  context.events.on('scene:ready', () => {
+    lane = 'prefetch';
+    for (const weapon of stageRoster.weapons) driver.weaponModelFor(weapon);
+    void modules.loadFootprintTextures(combatTextures).then((loaded) => {
+      if (context.signal.aborted) {
+        for (const map of Object.values(loaded)) map?.dispose();
+      } else decals.attachTextures(loaded);
+    });
+    void prefetchCombat();
+    lane = 'deferred';
+  });
 
   // The tick fan-out (`scenes/match/tick-fanout.ts`): the sound, the effects, the HUD, the log and the seam's trail.
   const ticks = modules.createTickFanout({
@@ -1280,7 +1333,10 @@ export const composeMatch = async (
     camera,
     cells,
     driver,
-    effects,
+    /** Reads the combat effects once their background load has finished. */
+    get effects() {
+      return effects;
+    },
     hud,
     lightning,
     local: room.kind === 'local',
@@ -1372,12 +1428,14 @@ export const composeMatch = async (
             spent
           }),
           // The roster's weapons that deploy a shape (the wall gun's wall) are staged as that shape too (T-505).
-          roster: {
-            ...stageRoster,
-            deployed: stageRoster.weapons.filter((weapon) =>
-              deployedShapes.has(weapon)
-            )
-          }
+          roster: benchmark
+            ? {
+                ...stageRoster,
+                deployed: stageRoster.weapons.filter((weapon) =>
+                  deployedShapes.has(weapon)
+                )
+              }
+            : { botDefs: stageRoster.botDefs, requiredOnly: true, weapons: [] }
         },
         statics,
         /** The world emitters handler of this fake or option. */
@@ -1421,7 +1479,10 @@ export const composeMatch = async (
     decals,
     draw,
     driver,
-    effects,
+    /** Reads the combat effects once their background load has finished. */
+    get effects() {
+      return effects;
+    },
     footprints,
     hud,
     inspector,

@@ -410,6 +410,7 @@
   "menu_video_target_fps": "Quadros por segundo desejados",
   "menu_video_target_resolution": "Resolução desejada",
   "menu_video_texture_filtering": "Filtragem de texturas",
+  "menu_video_texture_quality": "Qualidade de texturas",
   "menu_video_volumetrics_quality": "Efeitos volumétricos",
   "menu_weapon": "Arma",
   "menu_wind": "Vento",

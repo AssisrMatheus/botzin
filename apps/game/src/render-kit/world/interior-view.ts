@@ -8,9 +8,7 @@
 // (`/__dev/textures/<map>_interior<k>_lm.webp`, `asset-pack interior-lighting`; `k` is the mission's `InteriorInstance`
 // order) draws base times lightmap; one without draws with the shape lighting of the scene's sun and ambient
 // (`convertNodeMaterials`, kind `static`, the T-264 look). Either way it fogs per fragment like the terrain, not per object.
-import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   Group,
   type Material,
@@ -24,6 +22,11 @@ import {
 
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 import type { FogModel } from '../stack/world-fog.ts';
+
+import {
+  isKtx2TextureUrl,
+  type WorldTextures
+} from '../../engine/textures/world-textures.ts';
 
 /** One mission `InteriorInstance` as the content pack holds it (`tooling/content-import` `interiors`, schema v8). */
 export type InteriorEntry = {
@@ -44,7 +47,7 @@ import { convertNodeMaterials } from '../shapes/node-materials.ts';
 import { disposeShapeResources } from '../shapes/shape-template.ts';
 import {
   convertLightmappedMaterials,
-  loadLightmapAtlas
+  prepareLightmapAtlas
 } from './interior-materials.ts';
 import { placeStatic } from './static-view.ts';
 
@@ -278,7 +281,7 @@ export const createMatchInteriors = (
 export const loadInteriors = async (
   content: unknown,
   mapId: string,
-  ktx: KTX2Loader,
+  textures: WorldTextures,
   lighting: SceneLighting,
   fog?: InteriorFogInputs,
   shadow?: Node<'vec3'>,
@@ -290,15 +293,16 @@ export const loadInteriors = async (
     return entries;
   }
 
-  const loader = new GLTFLoader().setKTX2Loader(ktx);
+  const packUrl =
+    assetUrl === undefined ? undefined : textures.assetUrl(assetUrl);
   const models = new Map<string, Object3D>();
 
   for (const file of new Set(entries.map((entry) => entry.interior))) {
-    const gltf = await loader.loadAsync(
-      assetUrl === undefined
+    const gltf = await textures.loadGltf(
+      packUrl === undefined
         ? interiorModelUrl(file)
         : requireWorldAsset(
-            assetUrl,
+            packUrl,
             `data/interiors/${file.replace(/\.dif$/iu, '.glb')}`
           )
     );
@@ -306,21 +310,30 @@ export const loadInteriors = async (
     models.set(file, gltf.scene);
   }
 
-  // One atlas per instance (T-270); the pack holds them for the maps whose `.ml` cache it decoded, and a missing file
-  // leaves that instance on the scene's sun and ambient. Never a placeholder texture.
+  // One atlas per instance (T-270); the pack holds them for the maps whose `.ml` cache it decoded, and a map without
+  // one leaves that instance on the scene's sun and ambient. Never a placeholder texture.
   /** Optional baked inputs fall back to the scene lighting when unstaged. */
   const lightingUrl = (file: string) =>
     assetUrl === undefined
       ? gameFileUrl(`textures/${file}`)
       : assetUrl(`data/terrains/${file}`);
+  const dataUrl =
+    assetUrl === undefined ? undefined : textures.dataAssetUrl(assetUrl);
   const atlases: (Texture | undefined)[] = [];
 
+  await textures.prepare();
   for (const index of entries.keys()) {
-    const url = lightingUrl(`${mapId}_interior${String(index)}_lm.webp`);
+    const file = `${mapId}_interior${String(index)}_lm.webp`;
+    // The atlas is read only from its Classic raw KTX2 (`loadData`). An instance the pack holds no KTX2 atlas for keeps
+    // the scene lighting; a KTX2 atlas that fails to load or holds the wrong pixels is the scene's error.
+    const url =
+      dataUrl === undefined
+        ? textures.dataUrl(gameFileUrl(`textures/${file}`))
+        : dataUrl(`data/terrains/${file}`);
     atlases.push(
-      url === undefined
+      url === undefined || !isKtx2TextureUrl(url)
         ? undefined
-        : await loadLightmapAtlas(url).catch(() => undefined)
+        : prepareLightmapAtlas(await textures.loadData(url))
     );
   }
 

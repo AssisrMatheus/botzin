@@ -123,10 +123,18 @@ const checkerTexture = () => {
 // spec: docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built
 export const feature: FeatureDefinition = {
   /** Adds the ground, the column, the screen and the bot; everything is released with the scene. */
-  build: async ({ camera, disposer, gpu, ktx, renderer, scene, stack }) => {
+  build: async ({
+    camera,
+    disposer,
+    gpu,
+    renderer,
+    scene,
+    stack,
+    textures
+  }) => {
     const botModel = await loadBotModel(
       BOT_SHAPE_URL,
-      ktx,
+      textures,
       stack.lighting,
       gpu
     ).catch((error: unknown) =>

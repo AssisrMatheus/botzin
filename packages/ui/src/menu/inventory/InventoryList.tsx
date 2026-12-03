@@ -142,6 +142,8 @@ export function InventoryList(props: InventoryListProps) {
                   })}
                 >
                   <img
+                    decoding="async"
+                    loading="lazy"
                     alt=""
                     class={inventoryIconRecipe({
                       preset: props.preset,
@@ -238,6 +240,8 @@ export function InventoryList(props: InventoryListProps) {
                 })}
               >
                 <img
+                  decoding="async"
+                  loading="lazy"
                   alt=""
                   class={shopIconRecipe({
                     preset: props.preset,

@@ -19,6 +19,10 @@ import type { SceneLighting } from '../stack/scene-lighting.ts';
 import type { ShapeSource } from './shape-source.ts';
 
 import { createGpuContentCache } from '../../engine/assets/gpu-cache.ts';
+import {
+  createWorldTextures,
+  NO_TEXTURE_VARIANTS
+} from '../../engine/textures/world-textures.ts';
 import { detailFadeParams } from './detail-fade.ts';
 import {
   drawAlways,
@@ -60,7 +64,12 @@ describe('drawAlways', () => {
 
 // spec: docs/specs/game/engine/render-kit.md#materials
 describe('a shape template over the GPU content cache (T-390)', () => {
-  const KTX = {} as KTX2Loader;
+  /** The renderer's texture loader over a stub KTX2 loader: no index, every URL loads as named. */
+  const KTX = createWorldTextures({
+    /** No index. */
+    fetchVariants: () => Promise.resolve(NO_TEXTURE_VARIANTS),
+    ktx: {} as KTX2Loader
+  });
 
   /** A lighting stand-in: the materials only keep it. */
   const lightingOf = (name: string) =>

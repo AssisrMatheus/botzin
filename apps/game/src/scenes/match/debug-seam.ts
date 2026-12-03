@@ -183,7 +183,6 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
     decals,
     draw,
     driver,
-    effects,
     footprints,
     hud,
     inspector,
@@ -652,7 +651,7 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
         .map(([id, object]) => ({ id, ...object.animator?.active() }));
     },
     /** SingleCannon's effects as drawn now: visible meshes of each kind and the live pools (T-150); `null` without them. */
-    effects: () => effects?.describe() ?? null,
+    effects: () => deps.effects?.describe() ?? null,
     /** Points the camera at one entity until cleared with `null`. */
     focus: (id: null | number) => {
       matchRig.setFocus(id);
@@ -1096,7 +1095,7 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
     audio: sound.stats(),
     calls: renderer.info.render.drawCalls,
     decals: decals.stats(),
-    effects: effects?.stats() ?? null,
+    effects: deps.effects?.stats() ?? null,
     entities: driver.entities.size,
     features: pipeline.ownedResources(),
     // The roots the lighting holds: a holder that left the match and stayed here is a leak (T-220).

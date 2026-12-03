@@ -107,30 +107,26 @@ export const neutralLightmap = () => {
 export const terrainFramebufferChannel = (lit: number, factor: number) =>
   Math.min(1, Math.max(0, lit * factor));
 
-/** Reads the terrain lightmap's 5-bit lumels from its decoded image, or undefined when no 2D canvas is available. */
+/**
+ * Reads the terrain lightmap's 5-bit lumels from its pixels: the raw RGBA bytes of the Classic KTX2 data texture
+ * (`WorldTextures.loadData`), top row first. Undefined for any other image (the neutral 1x1 lumel, a compressed file).
+ */
 const readLumels = (image: unknown) => {
   if (
-    typeof OffscreenCanvas === 'undefined' ||
     typeof image !== 'object' ||
     image === null ||
     !('width' in image) ||
     image.width !== LIGHTMAP_SIZE ||
     !('height' in image) ||
-    image.height !== LIGHTMAP_SIZE
+    image.height !== LIGHTMAP_SIZE ||
+    !('data' in image) ||
+    !(image.data instanceof Uint8Array) ||
+    image.data.length !== LIGHTMAP_SIZE * LIGHTMAP_SIZE * 4
   ) {
     return undefined;
   }
 
-  const context = new OffscreenCanvas(LIGHTMAP_SIZE, LIGHTMAP_SIZE).getContext(
-    '2d',
-    { colorSpace: 'srgb', willReadFrequently: true }
-  );
-
-  if (context === null) return undefined;
-
-  context.drawImage(image as CanvasImageSource, 0, 0);
-
-  const rgba = context.getImageData(0, 0, LIGHTMAP_SIZE, LIGHTMAP_SIZE).data;
+  const rgba = image.data;
   const v5 = new Uint8Array(LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3);
 
   for (let lumel = 0; lumel < LIGHTMAP_SIZE * LIGHTMAP_SIZE; lumel += 1) {

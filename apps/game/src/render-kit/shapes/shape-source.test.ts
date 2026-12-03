@@ -15,6 +15,11 @@ import {
 import type { RigData } from '../animation/thread-pose.ts';
 
 import { createGpuContentCache } from '../../engine/assets/gpu-cache.ts';
+import { replaceTexturePixels } from '../../engine/textures/live-textures.ts';
+import {
+  createWorldTextures,
+  NO_TEXTURE_VARIANTS
+} from '../../engine/textures/world-textures.ts';
 import {
   acquireShapeSource,
   rigBytes,
@@ -23,7 +28,12 @@ import {
   type ShapeSource
 } from './shape-source.ts';
 
-const KTX = {} as KTX2Loader;
+/** The renderer's texture loader over a stub KTX2 loader: no index, every URL loads as named. */
+const KTX = createWorldTextures({
+  /** No index. */
+  fetchVariants: () => Promise.resolve(NO_TEXTURE_VARIANTS),
+  ktx: {} as KTX2Loader
+});
 
 const RIG: RigData = {
   nodeCount: 1,
@@ -73,7 +83,7 @@ const makeSource = (freed: string[]) => {
     sequenceIndex: () => -1
   };
 
-  return { geometry, source };
+  return { geometry, map, source };
 };
 
 describe('shapeBytes', () => {
@@ -184,6 +194,35 @@ describe('acquireShapeSource', () => {
     expect(freed).toContain('texture');
     expect(freed).toContain('material');
     expect(cache.bytes()).toBe(0);
+  });
+
+  test('a replacement counts a shared texture once and releases its new size on eviction', async () => {
+    const { map, source } = makeSource([]);
+    const initial = shapeBytes(source.scene, RIG);
+    const cache = createGpuContentCache({ budgetBytes: initial + 16 });
+    const freed: string[] = [];
+    cache.acquire(-1, () => ({
+      bytes: 16,
+      /** Records eviction under pressure from the texture upgrade. */
+      dispose: () => freed.push('idle'),
+      value: 'idle'
+    }));
+    cache.release(-1);
+    const lease = await acquireShapeSource(cache, '/a.glb', KTX, () =>
+      Promise.resolve(source)
+    );
+    const large = new DataTexture(new Uint8Array(8 * 8 * 4), 8, 8);
+    replaceTexturePixels(map, large);
+    expect(cache.bytes()).toBe(initial + (8 * 8 - 4 * 4) * 4);
+    expect(freed).toEqual(['idle']);
+    const small = new DataTexture(new Uint8Array(2 * 2 * 4), 2, 2);
+    replaceTexturePixels(map, small);
+    expect(cache.bytes()).toBe(initial + (2 * 2 - 4 * 4) * 4);
+    lease.release();
+    cache.flush();
+    expect(cache.bytes()).toBe(0);
+    large.dispose();
+    small.dispose();
   });
 
   test('the cache holds the bytes the builder reports', async () => {

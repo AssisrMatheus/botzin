@@ -98,7 +98,7 @@ const bed = (
     planAssets: () => {
       log.push(`${name}.planAssets`);
 
-      return { blocking: [`${name}/blocking`], deferred: [] };
+      return { blocking: [`${name}/blocking`], prefetch: [] };
     },
     /** Fake `resolve`: logs, then returns the input or what the test supplies. */
     resolve: (context, input) => {

@@ -5,7 +5,6 @@
 // drops, the underwater filter, the tone grade and the projected shadows. It decides no rule (INV-STRUCTURE-005).
 import type { GraphicsPreset } from '@botzin/graphics-presets/preset';
 import type { RenderSnapshot } from '@botzin/snapshot/types';
-import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import type { Texture, WebGPURenderer } from 'three/webgpu';
 
 import { modern, resolve } from '@botzin/graphics-presets/preset';
@@ -14,6 +13,7 @@ import { PerspectiveCamera, Scene } from 'three/webgpu';
 
 import type { DevManifest } from '../../engine/assets/dev-assets.ts';
 import type { GpuContentCache } from '../../engine/assets/gpu-cache.ts';
+import type { WorldTextures } from '../../engine/textures/world-textures.ts';
 import type { createToneGrade } from '../../render-kit/stack/features/tone-grade.ts';
 import type { PrecipitationDesc } from '../../render-kit/world/map-environment.ts';
 import type { MatchData } from './resolve.ts';
@@ -25,7 +25,6 @@ import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 import { gameFileUrl } from '../../engine/assets/game-files.ts';
 import { createDisposer } from '../../engine/disposer.ts';
 import {
-  loadPackTexture,
   loadTextureSelections,
   selectedTexture
 } from '../../engine/ktx-textures.ts';
@@ -175,7 +174,8 @@ export type WorldParts = Readonly<{
   loadMapWorld: typeof loadMapWorld;
   loadMatchReplicas: typeof loadMatchReplicas;
   loadMatchSceneObjects: typeof loadMatchSceneObjects;
-  loadPackTexture: typeof loadPackTexture;
+  /** Loads a selected texture through the renderer's loader (`WorldTextures.loadTexture`). */
+  loadPackTexture: (textures: WorldTextures, url: string) => Promise<Texture>;
   loadTextureSelections: typeof loadTextureSelections;
 }>;
 
@@ -189,7 +189,8 @@ const REAL_PARTS: WorldParts = {
   loadMapWorld,
   loadMatchReplicas,
   loadMatchSceneObjects,
-  loadPackTexture,
+  /** The renderer's loader: the pack's KTX2 choice at the texture quality, top row first. */
+  loadPackTexture: (textures, url) => textures.loadTexture(url),
   loadTextureSelections
 };
 
@@ -278,14 +279,14 @@ export type MatchWorldInputs = Readonly<{
   files: SimFiles;
   /** The engine's GPU content cache: the bot template is leased from it and given back by the world's disposer. */
   gpu: GpuContentCache;
-  /** The engine's KTX2 loader. */
-  ktx: KTX2Loader;
   /** The dev server's manifest: which maps have a baked terrain light. */
   manifest: Pick<DevManifest, 'lightmaps'>;
   /** The Classic preset the match starts on. */
   preset: GraphicsPreset;
   /** The page's one renderer. */
   renderer: WebGPURenderer;
+  /** The renderer's texture and shape loader (its one KTX2 loader, the texture quality). */
+  textures: WorldTextures;
 }>;
 
 /** What a frame hands the world: a stable function that builds the scene view, called at the point the body called it. */
@@ -306,7 +307,8 @@ export const createMatchWorld = async (
   inputs: MatchWorldInputs,
   parts: WorldParts = REAL_PARTS
 ): Promise<Error | MatchWorld> => {
-  const { clock, data, files, gpu, ktx, manifest, preset, renderer } = inputs;
+  const { clock, data, files, gpu, manifest, preset, renderer, textures } =
+    inputs;
   // A production build replaces `import.meta.env.MODE` statically, so this folds to `false` there and the minifier
   // drops the debug-only dynamic imports below (the tone grade, the planted leak); `inputs.debugBuild ?? DEBUG_BUILD`
   // alone does not fold, and their chunks shipped (INV-LEVERS-001; B4 levers, 2026-11-18). Tests leave MODE unset.
@@ -345,8 +347,8 @@ export const createMatchWorld = async (
 
   if (selections instanceof Error) return fail(selections);
 
-  /** Loads a selected texture through the engine's shared loader. */
-  const loadTexture = (url: string) => parts.loadPackTexture(ktx, url);
+  /** Loads a selected texture through the renderer's loader. */
+  const loadTexture = (url: string) => parts.loadPackTexture(textures, url);
   // The scene holds the sky, the light, the terrain and one holder per entity; the projected shadows draw from it (T-216).
   const scene = new Scene();
   const camera = new PerspectiveCamera(55, 16 / 9, 0.1, 6000);
@@ -385,12 +387,18 @@ export const createMatchWorld = async (
   const graphics = createGraphicsSettings({
     ...(initialBloom === undefined ? {} : { initialBloom }),
     device: readDeviceFacts(renderer as Parameters<typeof readDeviceFacts>[0]),
+    initialTextureQuality: textures.quality(),
     // The fog is the stack's (T-455): a Volumetrics level above `classic` draws the Modern layers.
     // View distance (T-465) is the stack's too: the far plane, the mission haze and the sky it scales.
     target: {
       ...pipeline,
       setFog: stack.setFog,
       setGeometryDetail: stack.setGeometryDetail,
+      /** Starts background replacements without suspending the graphics transaction or the game loop. */
+      setTextureQuality: (level) => {
+        textures.setQuality?.(level);
+        return undefined;
+      },
       setViewDistance: stack.setViewDistance
     }
   });
@@ -416,13 +424,13 @@ export const createMatchWorld = async (
     environment: mapEnvironment,
     fullTerrain: switches.fullTerrain,
     interiorHazeOnly: switches.interiorHazeOnly,
-    ktx,
     lightmap: manifest.lightmaps.includes(map),
     loadTexture,
     map,
     previewLayers: switches.previewLayers,
     selections,
-    terrainData
+    terrainData,
+    textures
   };
   const world = await parts.loadMapWorld(stack, worldDisposer, {
     ...worldInputs,
@@ -445,7 +453,14 @@ export const createMatchWorld = async (
       return fail(new MatchWorldError(`Missing player definition ${botDef}`));
     const url = botShapeUrl(definition.shapePath);
     const model = await parts
-      .loadBotModel(url, ktx, lighting, gpu, undefined, stack.geometryDetail)
+      .loadBotModel(
+        url,
+        textures,
+        lighting,
+        gpu,
+        undefined,
+        stack.geometryDetail
+      )
       .catch(asError);
     if (model instanceof Error) return fail(model);
     scope.add(model.dispose);
@@ -459,7 +474,7 @@ export const createMatchWorld = async (
   }
 
   const replicas = await parts
-    .loadMatchReplicas(content, data.setup.mapId, ktx, lighting)
+    .loadMatchReplicas(content, data.setup.mapId, textures, lighting)
     .catch(asError);
 
   if (replicas instanceof Error) return fail(replicas);
@@ -529,7 +544,7 @@ export const createMatchWorld = async (
   if (missionWall instanceof Error) return fail(missionWall);
 
   const sceneObjects = await parts
-    .loadMatchSceneObjects(ktx, lighting, {
+    .loadMatchSceneObjects(textures, lighting, {
       flare: mapEnvironment.flare,
       ...(missionWall === undefined ? {} : { missionWall }),
       scenery,

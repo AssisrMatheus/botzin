@@ -33,6 +33,7 @@ test('a slower second map limits one setting while cheap quality survives on bot
   }
   expect(result.settings.shadowQuality).toBe('high');
   expect(result.settings.textureFiltering).toBe('ultra');
+  expect(result.settings.textureQuality).toBe('ultra');
   expect(Object.keys(result.settings).sort()).toEqual(
     [
       ...playerGraphicsSections.display,

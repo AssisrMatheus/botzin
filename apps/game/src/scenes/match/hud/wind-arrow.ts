@@ -1,9 +1,10 @@
 // The Classic HUD's wind arrow (T-157): the original's `GuiWindHud` draws `windarrow.dts` in a small 3D view at the
 // control's rectangle. The pose rules (a fixed tilted camera, the arrow turned by the wind in the player camera's
-// frame) are in `wind-arrow-pose.ts` with their evidence. This file owns the GPU side: the converted shape (a dev-only
-// asset, INV-ORIGINALS-002), a small render target the shape is drawn into, and the pass that lays that target over the
+// frame) are in `wind-arrow-pose.ts` with their evidence. This file owns the GPU side: the converted shape,
+// a small render target the shape is drawn into, and the pass that lays that target over the
 // frame in the control's rectangle, like the nameplates' text overlay (`nameplate.ts`). Nothing is allocated per frame.
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
+
 import {
   dot,
   max,
@@ -74,10 +75,17 @@ const toScene = (v: Vec3, out: Vector3) => {
   return out;
 };
 
+/** The renderer's world shape loader (`WorldTextures.loadGltf`): KTX2 textures only, at the scene's quality. */
+export type WindArrowShapes = Readonly<{
+  loadGltf: (url: string) => Promise<Pick<GLTF, 'scene'>>;
+}>;
+
 /** Creates the wind arrow, or the error that stopped loading the shape. */
-export const createWindArrow = async () => {
-  const gltf = await new GLTFLoader()
-    .loadAsync(SHAPE_ROUTE)
+export const createWindArrow = async (shapes?: WindArrowShapes) => {
+  if (shapes === undefined)
+    return new Error('the wind arrow needs the renderer world shape loader');
+  const gltf = await shapes
+    .loadGltf(SHAPE_ROUTE)
     .catch((error: unknown) =>
       error instanceof Error ? error : new Error(String(error))
     );

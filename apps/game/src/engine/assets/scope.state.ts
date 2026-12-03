@@ -2,7 +2,7 @@
 // progress, which only moves forward. Pure: no fetch, no clock. The leases themselves live in the impure scope.
 
 /** The lane a name was planned in, or `acquired` for `acquireOne`. */
-export type Lane = 'acquired' | 'blocking' | 'deferred';
+export type Lane = 'acquired' | 'blocking' | 'prefetch';
 
 /** Every way the scope's state changes. */
 export type ScopeAction =

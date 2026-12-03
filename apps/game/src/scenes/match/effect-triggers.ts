@@ -839,6 +839,11 @@ export const createMatchEffects = ({
      * passed to a call that is not inlined is a new heap number every frame (T-400). The same writes.
      */
     advanceFrom,
+    /** Binds combat effects that arrived after the first playable frame. */
+    attachCannon: (loaded: NonNullable<typeof cannon>) => {
+      cannon = loaded;
+      cannon.bindTriggerQueue?.(effectQueue);
+    },
     /** Hands over the world's emitters once they are loaded (they load after the cannon's effects). */
     attachWorldEmitters: (set: typeof worldEmitters) => {
       worldEmitters = set;

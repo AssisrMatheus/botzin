@@ -16,6 +16,7 @@ const fakeCdn = (
 ) => {
   const documents = new Map<string, string>();
   const gates = new Map<string, Promise<void>>();
+  const requests: string[] = [];
   const openers = new Map<string, () => void>();
   const index: Record<string, string> = {};
 
@@ -65,6 +66,7 @@ const fakeCdn = (
     documents,
     /** The fake `fetch`. */
     fetch: async (url: string, init: { signal: AbortSignal }) => {
+      requests.push(url);
       await gates.get(url);
 
       if (init.signal.aborted) throw new DOMException('aborted', 'AbortError');
@@ -78,7 +80,8 @@ const fakeCdn = (
     /** Releases a held URL. */
     open: (url: string) => {
       openers.get(url)?.();
-    }
+    },
+    requests
   };
 };
 
@@ -121,7 +124,7 @@ const BUNDLES = {
 
 // spec: docs/specs/game/engine/asset-loading.md#the-scene-asset-scope
 describe('createAssetScope', () => {
-  test('load resolves with the blocking lane while the deferred lane keeps loading', async () => {
+  test('only required bundles start before activation and lazy names stay unplanned', async () => {
     const cdn = fakeCdn(BUNDLES);
     const { runtime } = runtimeOver(cdn);
     const scope = createAssetScope({
@@ -134,7 +137,7 @@ describe('createAssetScope', () => {
     expect(
       await scope.load({
         blocking: ['maps/world_1'],
-        deferred: ['items/health']
+        prefetch: ['items/health']
       })
     ).toBe(undefined);
 
@@ -147,6 +150,11 @@ describe('createAssetScope', () => {
 
     const deferred = scope.whenReady('items/health');
 
+    expect(cdn.requests.some((url) => url.includes('items/health'))).toBe(
+      false
+    );
+    expect((await scope.whenReady('unused')).status).toBe('unplanned');
+    scope.startPrefetch();
     cdn.open(`${BASE}dev/items/health/item.json`);
     expect((await deferred).status).toBe('ready');
     expect(scope.get('items/health')).not.toBeInstanceOf(Error);
@@ -167,10 +175,11 @@ describe('createAssetScope', () => {
     cdn.close(`${BASE}dev/items/health/item.json`);
     await scope.load({
       blocking: ['maps/world_1'],
-      deferred: ['items/health', 'weapons/gun']
+      prefetch: ['items/health', 'weapons/gun']
     });
 
     expect((await scope.whenReady('maps/world_1')).status).toBe('ready');
+    scope.startPrefetch();
     expect((await scope.whenReady('weapons/gun')).status).toBe('failed');
     expect((await scope.whenReady('bots/never')).status).toBe('unplanned');
 
@@ -196,7 +205,7 @@ describe('createAssetScope', () => {
     });
     const outcome = await scope.load({
       blocking: ['maps/world_1'],
-      deferred: []
+      prefetch: []
     });
 
     expect(outcome?.name).toBe('ManifestError');
@@ -210,7 +219,7 @@ describe('createAssetScope', () => {
       signal: new AbortController().signal
     });
 
-    await scope.load({ blocking: ['maps/world_1'], deferred: [] });
+    await scope.load({ blocking: ['maps/world_1'], prefetch: [] });
     expect((await scope.acquireOne('weapons/gun', 'high')).status).toBe(
       'ready'
     );
@@ -255,7 +264,7 @@ describe('createAssetScope', () => {
 
     await scope.load({
       blocking: ['maps/world_1', 'weapons/gun'],
-      deferred: ['items/health']
+      prefetch: ['items/health']
     });
 
     const last = progress.at(-1);
@@ -280,8 +289,9 @@ describe('createAssetScope', () => {
 
     await scope.load({
       blocking: ['maps/world_1'],
-      deferred: ['items/health']
+      prefetch: ['items/health']
     });
+    scope.startPrefetch();
     await scope.whenReady('items/health');
     expect(runtime.cacheSize()).toBe(3);
 
@@ -310,7 +320,7 @@ describe('createAssetScope', () => {
     });
 
     expect(
-      (await scope.load({ blocking: ['maps/world_1'], deferred: [] }))?.message
+      (await scope.load({ blocking: ['maps/world_1'], prefetch: [] }))?.message
     ).toContain('this client pins dev');
   });
 
@@ -381,7 +391,7 @@ describe('createAssetScope', () => {
       signal: new AbortController().signal
     });
 
-    await scope.load({ blocking: ['maps/world_1'], deferred: [] });
+    await scope.load({ blocking: ['maps/world_1'], prefetch: [] });
 
     expect(progress.at(-1)).toEqual([9, 9]);
   });

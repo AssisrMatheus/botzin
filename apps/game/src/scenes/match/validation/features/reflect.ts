@@ -126,10 +126,10 @@ const flatTexture = (rgb: readonly [number, number, number]) => {
 // spec: docs/specs/game/scenes/validation.md#feature-scenes
 export const feature: FeatureDefinition = {
   /** Adds the sky dome, the water, the lakebed, the shore and its objects; all released with the scene. */
-  build: async ({ camera, disposer, gpu, ktx, scene, stack }) => {
+  build: async ({ camera, disposer, gpu, scene, stack, textures }) => {
     const botModel = await loadBotModel(
       BOT_SHAPE_URL,
-      ktx,
+      textures,
       stack.lighting,
       gpu
     ).catch((error: unknown) =>

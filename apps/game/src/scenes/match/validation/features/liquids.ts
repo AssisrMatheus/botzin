@@ -300,10 +300,18 @@ const round = (value: number, digits = 3) => Number(value.toFixed(digits));
 // spec: docs/specs/game/scenes/validation.md#feature-scenes
 export const feature: FeatureDefinition = {
   /** Adds the sky dome, the bed, the lake, the pools, the pole and the bot; all released with the scene. */
-  build: async ({ camera, disposer, gpu, ktx, renderer, scene, stack }) => {
+  build: async ({
+    camera,
+    disposer,
+    gpu,
+    renderer,
+    scene,
+    stack,
+    textures
+  }) => {
     const botModel = await loadBotModel(
       BOT_SHAPE_URL,
-      ktx,
+      textures,
       stack.lighting,
       gpu
     ).catch((error: unknown) =>

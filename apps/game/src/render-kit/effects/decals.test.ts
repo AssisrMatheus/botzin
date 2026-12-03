@@ -24,6 +24,17 @@ describe('createDecals', () => {
     expect(freed.sort()).toEqual(['footprint', 'footprint_g2_01']);
   });
 
+  test('footprints first draw when the background texture arrives', () => {
+    const decals = createDecals();
+    const corners = new Float32Array(12);
+    decals.add('footprint', corners);
+    expect(decals.stats().live).toBe(0);
+    decals.attachTextures({ footprint: new Texture() });
+    decals.add('footprint', corners);
+    expect(decals.stats().live).toBe(1);
+    decals.dispose();
+  });
+
   // spec: docs/specs/game/engine/effects.md#the-trigger-queue-drained-once-per-frame
   test('T-400: advanceFrom ages the decals by clock.deltaMs like advance by its argument', () => {
     const corners = new Float32Array(12);

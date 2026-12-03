@@ -1,7 +1,10 @@
 // spec: docs/specs/ui/classic-menu.md#options-access
 import type { LeverCommands, LeverInfo } from '@botzin/levers/registry';
 
+import { isLevel } from '@botzin/graphics-presets/settings';
 import { checkValue, type Lever, type LeverValue } from '@botzin/levers/schema';
+
+import { setDebugTextureQuality } from '../engine/player-graphics.ts';
 
 let commands: LeverCommands | undefined;
 let catalog: readonly Lever[] = [];
@@ -58,5 +61,7 @@ export async function setDebugOption(id: string, value: LeverValue) {
     if (!lever || !('ok' in checkValue(lever, value))) return false;
   }
   selected.set(id, value);
+  if (id === 'graphics.textureQuality' && isLevel(value))
+    setDebugTextureQuality(value);
   return true;
 }

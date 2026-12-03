@@ -30,6 +30,10 @@ import {
   readPlayerSettings,
   writePlayerSettings
 } from '../../engine/player-settings.ts';
+import {
+  createWorldTextures,
+  NO_TEXTURE_VARIANTS
+} from '../../engine/textures/world-textures.ts';
 import { readMapEnvironment } from '../../render-kit/world/map-environment.ts';
 import {
   WORLD_CANVAS_HEIGHT,
@@ -41,6 +45,13 @@ import {
   MatchWorldError,
   readWorldSwitches
 } from './world.ts';
+
+/** The renderer's texture loader over a stub KTX2 loader: no index, every URL loads as named. */
+const STUB_TEXTURES = createWorldTextures({
+  /** No index. */
+  fetchVariants: () => Promise.resolve(NO_TEXTURE_VARIANTS),
+  ktx: {} as never
+});
 
 /** The debug params a test turns; every other switch is off. */
 type DebugParams = Partial<MatchData['params']['debug']>;
@@ -422,10 +433,10 @@ const inputsOf = (
     debugPerformance: false,
     files: more.files ?? filesOf(map),
     gpu: GPU,
-    ktx: {},
     manifest: { lightmaps: [] },
     preset: resolve({ base: 'classic' }, {}),
     renderer: { domElement: { height: 720 } },
+    textures: STUB_TEXTURES,
     ...more
   }) as never as MatchWorldInputs;
 
@@ -1144,6 +1155,44 @@ describe('the Modern switch', () => {
 
       expect(world.activePresetId()).toBe('classic');
       expect(fakes.features).toHaveLength(0);
+    }
+  });
+
+  // spec: docs/modern-rendering/quality-tiers.md#player-preferences
+  test('a live quality edit returns to the match while replacement textures are pending', async () => {
+    const levels: string[] = [];
+    const pending = Promise.withResolvers<boolean>();
+    const finished: string[] = [];
+    const { parts } = rig([]);
+    const world = await createMatchWorld(
+      inputsOf(
+        'world_4',
+        {},
+        {
+          textures: {
+            ...STUB_TEXTURES,
+            /** Records the requested quality while the network is stalled. */
+            setQuality: (level) => {
+              levels.push(level);
+              void pending.promise.then(() => finished.push(level));
+            }
+          }
+        }
+      ),
+      parts
+    );
+    if (world instanceof Error) throw world;
+    try {
+      const result = world.graphics.set('textureQuality', 'ultra');
+      expect(result).not.toBeInstanceOf(Error);
+      expect(world.graphics.get('textureQuality')).toBe('ultra');
+      expect(levels.at(-1)).toBe('ultra');
+      world.graphics.set('textureQuality', 'low');
+      expect(levels.at(-1)).toBe('low');
+      expect(finished).toHaveLength(0);
+    } finally {
+      pending.resolve(true);
+      world.dispose();
     }
   });
 

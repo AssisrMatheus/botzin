@@ -40,6 +40,8 @@ export function RoomBotPreview(props: RoomBotPreviewProps) {
       data-game-theme={props.theme}
     >
       <img
+        decoding="async"
+        loading="lazy"
         alt={props.alt}
         class={roomBotImageRecipe({
           preset: props.preset,

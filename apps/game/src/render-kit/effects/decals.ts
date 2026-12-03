@@ -53,17 +53,18 @@ import { DECAL_TEXTURES } from './footprints.ts';
 type DecalTextureName = (typeof DECAL_TEXTURES)[number];
 
 /**
- * Texture coordinates of the four corners in three.js's image space (`flipY`, v up): `renderDecal` gives corner `i` the Torque
- * coordinates `(0, 0)`, `(0, 1)`, `(1, 1)`, `(1, 0)`, whose v runs down the image, so v is flipped here.
+ * Texture coordinates of the four corners: `renderDecal` gives corner `i` the Torque coordinates `(0, 0)`, `(0, 1)`,
+ * `(1, 1)`, `(1, 0)`, whose v runs down the image. The renderer's textures are stored top row first (`flipY = false`,
+ * `engine/textures/world-textures.ts`), so they are used as they are.
  */
-const CORNER_UV = [0, 1, 0, 0, 1, 0, 1, 1];
+const CORNER_UV = [0, 0, 0, 1, 1, 1, 1, 0];
 
 /** Draws the decals before the other translucent surfaces (`SceneRenderImage::BeginSort`, `decalManager.cc:303`). */
 const RENDER_ORDER = -10;
 
 /** Creates the pool, one mesh per texture; `textures` are the loaded images by name. */
 export const createDecals = (
-  textures: Readonly<Partial<Record<DecalTextureName, Texture>>>
+  textures: Readonly<Partial<Record<DecalTextureName, Texture>>> = {}
 ) => {
   const queue = createDecalQueue(MAX_DECALS);
   // The clock lives in a `Vector4` field: a double stored into a node's tagged `value` property is a new heap number per frame (T-340).
@@ -80,14 +81,18 @@ export const createDecals = (
   /** The centre of the newest print in Torque coordinates, for the test seam. */
   const newest = [0, 0, 0];
 
-  const kinds = DECAL_TEXTURES.map((name, kind) => {
-    const map = textures[name];
-
+  /** Builds the GPU batch when its texture arrives. */
+  const createKind = (
+    name: DecalTextureName,
+    kind: number,
+    map: Texture | undefined
+  ) => {
     if (map === undefined) {
       return undefined;
     }
 
     // The texel's bytes as stored: the blend below is on encoded values (`DECAL_ALPHA_TEST`, `decalBlend`).
+    map.flipY = false;
     map.colorSpace = NoColorSpace;
 
     const positions = new Float32Array(MAX_DECALS * 12);
@@ -166,8 +171,23 @@ export const createDecals = (
     mesh.renderOrder = RENDER_ORDER;
     group.add(mesh);
 
-    return { birth, geometry, kind, material, mesh, position };
-  });
+    return { birth, geometry, kind, map, material, mesh, position };
+  };
+  const kinds = DECAL_TEXTURES.map((name, kind) =>
+    createKind(name, kind, textures[name])
+  );
+  /** Takes ownership of footprint textures fetched after scene activation. */
+  const attachTextures = (
+    loaded: Readonly<Partial<Record<DecalTextureName, Texture>>>
+  ) => {
+    DECAL_TEXTURES.forEach((name, kind) => {
+      const map = loaded[name];
+      if (!map) return;
+      const current = kinds[kind];
+      if (!current) kinds[kind] = createKind(name, kind, map);
+      else if (current.map !== map) map.dispose();
+    });
+  };
 
   /** Collapses one slot's quad of a texture to a point, so nothing of it draws. */
   const clearSlot = (kind: number, slot: number) => {
@@ -263,12 +283,21 @@ export const createDecals = (
   /** Frees the geometry, the materials and the textures it was given (T-390: a match loaded again leaves none on the device). */
   const dispose = () => {
     for (const found of kinds) {
+      found?.map.dispose();
       found?.geometry.dispose();
       found?.material.dispose();
       found?.mesh.removeFromParent();
     }
-    for (const found of Object.values(textures)) found.dispose();
   };
 
-  return { add, advance, advanceFrom, dispose, group, reset, stats };
+  return {
+    add,
+    advance,
+    advanceFrom,
+    attachTextures,
+    dispose,
+    group,
+    reset,
+    stats
+  };
 };

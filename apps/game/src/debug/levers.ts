@@ -1,4 +1,6 @@
+import { isLevel } from '@botzin/graphics-presets/settings';
 import { createRegistry } from '@botzin/levers/registry';
+import { parseLeversParam } from '@botzin/levers/url';
 import { createLogger } from '@botzin/log/logger';
 
 // Installs the lever registry for a debug build opened with `?debug` (ADR 0019 Decisions 3-4; T-391): creates it, binds
@@ -10,6 +12,7 @@ import { createLogger } from '@botzin/log/logger';
 import type { EngineLevers } from '../engine/engine.ts';
 
 import { cell } from '../engine/lever-cell.ts';
+import { setDebugTextureQuality } from '../engine/player-graphics.ts';
 import { attachDebugOptions, detachDebugOptions } from './option-bindings.ts';
 import { createTestState, testLevers } from './test-levers.ts';
 
@@ -36,6 +39,14 @@ export const installLevers = ({
   inspector: boolean;
   search: string;
 }) => {
+  // Apply `?levers={"graphics.textureQuality":...}` before the first scene loads textures (INV-LEVERS-002: debug only).
+  const initialTextureQuality: unknown = Reflect.get(
+    parseLeversParam(search).entries,
+    'graphics.textureQuality'
+  );
+  if (isLevel(initialTextureQuality))
+    setDebugTextureQuality(initialTextureQuality);
+
   // Content-scope groups (the `cpu` tuning, T-521) are bound by a local match only, so the registry offers them whenever
   // one is bound; a networked match binds none.
   /** Offers content-scope groups: only a local match binds one. */
@@ -73,6 +84,7 @@ export const installLevers = ({
     commands: registry.commands,
     /** Removes the panel's groups, unbinds every engine group and drops the registry. */
     dispose: () => {
+      setDebugTextureQuality(undefined);
       detachDebugOptions(registry.commands);
       unmount?.();
 

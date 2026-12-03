@@ -236,3 +236,9 @@ and interior vertex colours, each read by the world loader that owns the format.
 - `apps/game/src/engine/assets/dev-shape-manifest.ts` the dev shape manifest: each served shape file's route and the SHA-256 of its bytes, recomputed when the file's size or time changes (T-401)
 - `apps/game/dev-routes.mjs` — the dev routes' allow-list, shared by the dev server and the static release stager (T-498).
 - `apps/game/src/engine/assets/game-files.ts` — the route-to-URL seam of the game files bundle (T-498).
+
+## Reviewed texture resolutions
+
+The game-files route publishes separately addressable texture resolutions next to their Classic counterparts. Each resolution carries its own mip chain so a player downloading a smaller version avoids the full-size top levels. The pinned version's texture index lists the available files. Reviewed files without a current actor or mission route are individually addressable under `game/files/world-library/` with their converted data path. No scene requests that directory as a bundle. A file requested for one quality therefore shares the client’s normal version and offline-cache rules. The KTX2 loader fetches a complete array buffer for transcoding. [three.js r187 loader](https://github.com/mrdoob/three.js/blob/r187/examples/jsm/loaders/KTX2Loader.js) · [Khronos KTX encoding and mipmap options](https://github.khronos.org/KTX-Software/ktxtools/ktx_create.html)
+
+The Shopify skate-game research's “Textures and loading” section traces its shared loader and per-texture swap to the shipped VirtualShadows chunk (captured lines 10744–10804). The old texture remains bound until the KTX2 decode succeeds. Botzin applies the same ordering to an active quality change, reusing the visible texture while the next tier loads. [Shopify Engineering](https://shopify.engineering/bfcm-skate-game)

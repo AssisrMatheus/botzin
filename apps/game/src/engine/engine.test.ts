@@ -141,7 +141,7 @@ const harness = () => {
     planAssets: () => {
       log.push(`${name} planAssets`);
 
-      return { blocking: [], deferred: [] };
+      return { blocking: [], prefetch: [] };
     },
     /** Logs and returns the input, or what `resolveTo` gives. */
     resolve: (context, input) => {

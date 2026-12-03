@@ -1,7 +1,3 @@
-import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-
-// Dev-only rendering of mission TSStatic shapes. Converted meshes use (-x, z, y); the terrain uses (x, z, -y).
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   Group,
   MathUtils,
@@ -12,6 +8,8 @@ import {
 } from 'three/webgpu';
 
 import type { WorldAssetUrl } from '../../engine/assets/world-asset-url.ts';
+// Dev-only rendering of mission TSStatic shapes. Converted meshes use (-x, z, y); the terrain uses (x, z, -y).
+import type { WorldTextures } from '../../engine/textures/world-textures.ts';
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 
 import { fetchDevBytes } from '../../engine/assets/dev-assets.ts';
@@ -404,27 +402,28 @@ export const createMatchStatics = (
 export const loadStatics = async (
   content: unknown,
   mapId: string,
-  ktx: KTX2Loader,
+  textures: WorldTextures,
   lighting: SceneLighting,
   fogHaze: HazeAt = worldFogHaze,
   assetUrl?: WorldAssetUrl
 ) => {
   const entries = readStaticEntries(content, mapId);
   if (entries instanceof Error) return entries;
-  const loader = new GLTFLoader().setKTX2Loader(ktx);
+  const packUrl =
+    assetUrl === undefined ? undefined : textures.assetUrl(assetUrl);
   const shapes = new Map<string, StaticShape>();
   for (const shape of new Set(entries.map((entry) => entry.shape))) {
     const model =
-      assetUrl === undefined
+      packUrl === undefined
         ? staticModelUrl(shape)
-        : requireWorldAsset(assetUrl, `statics/${staticModelPath(shape)}`);
+        : requireWorldAsset(packUrl, `statics/${staticModelPath(shape)}`);
     const headerPath = staticPath(shape);
     const headerUrl =
       assetUrl === undefined
         ? undefined
         : requireWorldAsset(assetUrl, `statics/${headerPath}`);
     const [gltf, bytes] = await Promise.all([
-      loader.loadAsync(model),
+      textures.loadGltf(model),
       headerUrl === undefined
         ? fetchDevBytes(`/shapes/${headerPath}`)
         : fetchWorldAsset(headerUrl).then(

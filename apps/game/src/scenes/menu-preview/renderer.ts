@@ -1,4 +1,3 @@
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   AmbientLight,
   Box3,
@@ -13,6 +12,8 @@ import {
 } from 'three/webgpu';
 
 import { createKtxLoader } from '../../engine/ktx-textures.ts';
+import { readTextureQuality } from '../../engine/player-graphics.ts';
+import { createWorldTextures } from '../../engine/textures/world-textures.ts';
 import {
   ASSETS_BASE,
   assetsFolderUrl,
@@ -151,14 +152,19 @@ export const createPreviewRenderer = async (
   );
   const elapsed = new Float64Array(1);
   const clientBase = new URL(import.meta.env.BASE_URL, document.baseURI);
-  const ktx = createKtxLoader(renderer).setTranscoderPath(
-    new URL('basis/', clientBase).href
-  );
-  const loader = new GLTFLoader().setKTX2Loader(ktx);
+  // The preview's own renderer gets its own world loader: KTX2 only, at the player's texture quality, like the match.
+  const textures = createWorldTextures({
+    ktx: createKtxLoader(renderer).setTranscoderPath(
+      new URL('basis/', clientBase).href
+    ),
+    readQuality: readTextureQuality
+  });
   const io = {
     base: assetsFolderUrl(ASSETS_BASE, document.baseURI),
     dev: import.meta.env.DEV,
     fetch: globalThis.fetch.bind(globalThis),
+    pickPath: textures.assetUrl,
+    pickUrl: textures.url,
     version: BUILD_RELEASE.assets
   };
 
@@ -200,7 +206,7 @@ export const createPreviewRenderer = async (
       canvas.removeEventListener(type, listener as EventListener);
     void renderer.setAnimationLoop(null);
     clear();
-    if (decodes === 0) ktx.dispose();
+    if (decodes === 0) textures.dispose();
     void renderer.dispose();
   };
 
@@ -287,12 +293,15 @@ export const createPreviewRenderer = async (
     /** Checks whether this request can still install a model. */
     const stopped = () => signal.aborted || isDisposed();
     if (stopped()) return;
+    await textures.prepare();
+    if (stopped()) return;
     const asset = await loadPreviewAsset(bot, signal, io);
     if (asset === undefined || stopped()) return;
     decodes += 1;
     let owned: Object3D | undefined;
     try {
-      const gltf = await loader.parseAsync(asset.data, asset.directory);
+      // Refuses a preview whose textures do not decode from KTX2; the control keeps its DOM portrait.
+      const gltf = await textures.parseGltf(asset.data, asset.directory);
       owned = gltf.scene;
       if (stopped()) return;
       const clip = gltf.animations.find(isPreviewClip);
@@ -312,7 +321,7 @@ export const createPreviewRenderer = async (
     } finally {
       if (owned !== undefined) disposeModel(owned);
       decodes -= 1;
-      if (isDisposed() && decodes === 0) ktx.dispose();
+      if (isDisposed() && decodes === 0) textures.dispose();
     }
   };
 

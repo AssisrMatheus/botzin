@@ -95,10 +95,22 @@ export type SceneDefinition<
 /** The events every scene's bus carries; a scene adds its own members to its own union. */
 // spec: docs/specs/game/engine/scene-management.md#the-scene-event-bus
 export type SceneEvent =
+  | {
+      readonly cause: Error;
+      readonly name: string;
+      readonly type: 'asset:failed';
+    }
   | { readonly cause: Error; readonly type: 'scene:error' }
   | { readonly handle: number; readonly type: 'pointer:click' }
   | { readonly handle: number; readonly type: 'pointer:enter' }
   | { readonly handle: number; readonly type: 'pointer:leave' }
+  | {
+      readonly lane: 'deferred' | 'prefetch' | 'required';
+      readonly name: string;
+      readonly type: 'asset:request';
+    }
+  | { readonly name: string; readonly type: 'asset:prefetch' }
+  | { readonly name: string; readonly type: 'asset:ready' }
   | { readonly type: 'scene:loading' }
   | { readonly type: 'scene:ready' };
 

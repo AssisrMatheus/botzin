@@ -1,13 +1,3 @@
-// The converted DTS shapes the effects draw (T-150): `projectile.dts`, `shockwave.dts` and `debris.dts`
-// (`work/converted/data/shapes/...`, dev only, INV-ORIGINALS-002). A shape is loaded once as a template and cloned per
-// instance, each clone owning its materials where an animation drives them.
-//
-// The materials follow the DTS flags the converter keeps in the glTF material extras (`dtsFlagNames`): a `selfIlluminating`
-// material is drawn unlit; `additive` blends `GL_SRC_ALPHA, GL_ONE` and `translucent` `GL_SRC_ALPHA,
-// GL_ONE_MINUS_SRC_ALPHA` without a depth write (`TSMesh::render` `ts/tsMesh.cc:845-860`, read for the rule). The lit
-// debris uses the shapes' own lighting (`convertNodeMaterials`, kind `dynamic`). The converter's axes are turned half a
-// turn about the vertical to the scene's, as a bot's model is (`match-model.ts`).
-import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import type {
   AnimationClip,
   Color,
@@ -16,7 +6,6 @@ import type {
   Object3D
 } from 'three/webgpu';
 
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { materialColor } from 'three/tsl';
 import {
@@ -29,6 +18,16 @@ import {
   Texture
 } from 'three/webgpu';
 
+// The converted DTS shapes the effects draw (T-150): `projectile.dts`, `shockwave.dts` and `debris.dts`
+// from the pinned game-files routes. A shape is loaded once as a template and cloned per
+// instance, each clone owning its materials where an animation drives them.
+//
+// The materials follow the DTS flags the converter keeps in the glTF material extras (`dtsFlagNames`): a `selfIlluminating`
+// material is drawn unlit; `additive` blends `GL_SRC_ALPHA, GL_ONE` and `translucent` `GL_SRC_ALPHA,
+// GL_ONE_MINUS_SRC_ALPHA` without a depth write (`TSMesh::render` `ts/tsMesh.cc:845-860`, read for the rule). The lit
+// debris uses the shapes' own lighting (`convertNodeMaterials`, kind `dynamic`). The converter's axes are turned half a
+// turn about the vertical to the scene's, as a bot's model is (`match-model.ts`).
+import type { WorldTextures } from '../../engine/textures/world-textures.ts';
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 
 import { convertNodeMaterials } from '../shapes/node-materials.ts';
@@ -84,17 +83,17 @@ const visibilityOf = (clip: AnimationClip) => {
 
 /** The shape loaded as a template. */
 export const loadEffectShape = async ({
-  ktx,
   lighting,
   lit,
+  textures,
   url
 }: {
-  readonly ktx: KTX2Loader;
   readonly lighting: SceneLighting;
   readonly lit: boolean;
+  readonly textures: WorldTextures;
   readonly url: string;
 }) => {
-  const gltf = await new GLTFLoader().setKTX2Loader(ktx).loadAsync(url);
+  const gltf = await textures.loadGltf(url);
   const dropped: Object3D[] = [];
 
   // Only the visual detail is drawn: a collision detail carries a negative size (`TSShapeInstance::selectCurrentDetail`).

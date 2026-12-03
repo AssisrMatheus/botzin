@@ -25,7 +25,9 @@ import type { MenuControl } from './layout.ts';
 import type { MenuData } from './model.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import { readTextureQuality } from '../../engine/player-graphics.ts';
 import { loadMenuPreviewRenderer } from '../../scenes/registry.ts';
+import { inventoryArtUrl } from './menu-assets.ts';
 import {
   itemName,
   missionDescription,
@@ -52,7 +54,7 @@ const previewBot = (shapeDir: string) =>
 /** Derives the private mission banner URL from the loaded menu art root. */
 export const missionBannerUrl = (artRoot: string, stem: string) => {
   const base = artRoot.replace(/\/menu-art\/(?:en|br)$/u, '');
-  return `${base}/menu-missions/${stem.toLowerCase()}.png`;
+  return `${base}/menu-missions/${stem.toLowerCase()}${readTextureQuality() === 'classic' ? '' : '_reviewed'}.png`;
 };
 
 /** Resolves a player's displayed HT/ST/IQ/DX stats from live local state or catalog bot base values. */
@@ -212,7 +214,7 @@ export function RoomBotPreview(
   /** Resolves the full-body `_big.png` portrait URL for the selected bot. */
   const src = () => {
     const id = selected()?.id ?? 17;
-    return `${props.data.artRoot}/inventory/${String(id)}_big.png`;
+    return inventoryArtUrl(props.data.artRoot, id, true);
   };
   const bot = createMemo(() => previewBot(selected()?.shapeDir ?? ''));
   const [ready, setReady] = createSignal(false);

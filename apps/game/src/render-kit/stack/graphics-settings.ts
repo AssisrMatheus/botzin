@@ -14,6 +14,7 @@ import { type DeviceFacts, FULL_DEVICE } from '@botzin/graphics-presets/rules';
 import {
   CLASSIC_GEOMETRY_DETAIL_SCALE,
   isLevel,
+  type Level,
   SettingsError,
   type SettingValue
 } from '@botzin/graphics-presets/settings';
@@ -126,6 +127,8 @@ export type GraphicsTarget = {
   readonly setTextureFiltering?: (
     setup: TextureFilterSetup
   ) => Error | undefined;
+  /** Queues replacement textures for the active world while the current assets remain visible. */
+  readonly setTextureQuality?: (quality: Level) => Error | undefined;
   /** View distance (T-465): the far plane, the haze and the sky times the scale, where the target owns them. */
   readonly setViewDistance?: (scale: number) => Error | undefined;
   /** The volumetrics (T-462): the volumetric shadow map, the shafts stage and the fog volume. */
@@ -165,15 +168,18 @@ const resolveValid = (
 export const createGraphicsSettings = ({
   device = FULL_DEVICE,
   initialBloom,
+  initialTextureQuality,
   target
 }: {
   readonly device?: DeviceFacts;
   readonly initialBloom?: number;
+  readonly initialTextureQuality?: Level;
   readonly target: GraphicsTarget;
 }) => {
   let current: ResolvedSettings = resolveValid(
     {
       ...applyToAll('classic'),
+      textureQuality: initialTextureQuality ?? 'classic',
       ...(initialBloom === undefined ? {} : { bloomIntensity: initialBloom })
     },
     device
@@ -287,6 +293,17 @@ export const createGraphicsSettings = ({
         return undefined;
       },
       id: 'geometryDetail'
+    },
+    {
+      /** Stream the resolved tier into the current scene. */
+      apply: ({ params }) => {
+        const quality = params['textures.quality'];
+
+        return target.setTextureQuality?.(
+          isLevel(quality) ? quality : 'classic'
+        );
+      },
+      id: 'textureQuality'
     },
     {
       /** Texture filtering (T-465): independent of every other step. */

@@ -2,7 +2,6 @@
 // `Movie` (the `BOTZIN` blimp) and its two `outdoorflash` `StaticShape`s, read from the map's data (T-194,
 // `map-scenery.ts`; world_1's `dirigible2`, iceland's `dirigible8`). The blimp's pose comes from the Rust movie module
 // (`@botzin/movie`: the engine's `Actor::advanceTime` rule); this file places and draws.
-import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
 import {
   loadMovieWasm,
@@ -10,7 +9,6 @@ import {
   type MutableMoviePose,
   PARTICLE_RECORD_FLOATS
 } from '@botzin/movie/movie-wasm';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import {
   type AnimationClip,
@@ -19,12 +17,14 @@ import {
   Group,
   Matrix4,
   Mesh,
+  NoColorSpace,
   type Object3D,
   type PerspectiveCamera,
   type Texture,
   Vector3
 } from 'three/webgpu';
 
+import type { WorldTextures } from '../../../engine/textures/world-textures.ts';
 import type { ClipSampler } from '../../../render-kit/animation/clip-sampler.ts';
 import type { StaticEmitter } from '../../../render-kit/stack/features/local-lights/pool.ts';
 import type { SceneLighting } from '../../../render-kit/stack/scene-lighting.ts';
@@ -39,7 +39,6 @@ import {
   fetchDevText
 } from '../../../engine/assets/dev-assets.ts';
 import { gameFileUrl } from '../../../engine/assets/game-files.ts';
-import { loadPackTexture } from '../../../engine/ktx-textures.ts';
 import { createClipSampler } from '../../../render-kit/animation/clip-sampler.ts';
 import {
   createSmokeMesh,
@@ -55,10 +54,7 @@ import { markSelfLit } from '../../../render-kit/stack/features/emissive/emissiv
 import { shapeEmitterOf } from '../../../render-kit/stack/features/local-lights/static-emitters.ts';
 import { SHADOWLESS } from '../../../render-kit/stack/scene-lighting.ts';
 import { markFogOrigin } from '../../../render-kit/stack/world-fog-shapes.ts';
-import {
-  createMissionWall,
-  loadWallTexture
-} from '../../../render-kit/world/mission-area-wall.ts';
+import { createMissionWall } from '../../../render-kit/world/mission-area-wall.ts';
 import {
   detailSizesOf,
   placeStatic
@@ -965,7 +961,7 @@ const threadsOf = (scripts: readonly { readonly script: string }[]) => [
 
 /** Loads the movie, the Rust module and the models, and builds the scene objects, or reports why it cannot. */
 export const loadMatchSceneObjects = async (
-  ktx: KTX2Loader,
+  textures: WorldTextures,
   lighting: SceneLighting,
   map: SceneObjectMap = WORLD_1_SCENE_OBJECTS
 ) => {
@@ -1074,7 +1070,6 @@ export const loadMatchSceneObjects = async (
 
   if (particleRule instanceof Error) return particleRule;
 
-  const loader = new GLTFLoader().setKTX2Loader(ktx);
   // The mission area's `Texture` field (`base/data/textures/wire.png`) as the pack serves it (`/__dev/data/textures/*.webp`).
   const wallPath = map.missionWall?.texture
     .replace(/^base\//i, '')
@@ -1089,7 +1084,7 @@ export const loadMatchSceneObjects = async (
   const actorShapes = await Promise.all(
     map.scenery.actors.map((actor) =>
       loadConvertedShape(
-        loader,
+        textures,
         modelUrl(shapeStem(actor.actor.shape)),
         lighting,
         'dynamic'
@@ -1101,7 +1096,7 @@ export const loadMatchSceneObjects = async (
       movie === undefined || sceneMovie === undefined
         ? undefined
         : loadConvertedShape(
-            loader,
+            textures,
             modelUrl(shapeStem(sceneMovie.actor.shape)),
             lighting,
             'dynamic'
@@ -1113,7 +1108,7 @@ export const loadMatchSceneObjects = async (
             [
               shape,
               await loadConvertedShape(
-                loader,
+                textures,
                 modelUrl(shapeStem(shape)),
                 lighting
               )
@@ -1122,23 +1117,27 @@ export const loadMatchSceneObjects = async (
       ),
       map.flare === undefined
         ? undefined
-        : loadPackTexture(
-            ktx,
+        : textures.loadTexture(
             gameFileUrl(
               `environment/${map.flare.bitmap.split('/').pop() ?? ''}.webp`
-            )
+            ),
+            { colorSpace: NoColorSpace }
           ),
       particleRule === undefined
         ? undefined
-        : loadPackTexture(
-            ktx,
+        : textures.loadTexture(
             gameFileUrl(
               `environment/${DIRIGIBLE_PARTICLE_TEXTURE.split('/').pop() ?? ''}.webp`
-            )
+            ),
+            { colorSpace: NoColorSpace }
           ),
       wallPath === undefined || wallPath === ''
         ? undefined
-        : loadWallTexture(gameFileUrl(wallPath))
+        : // The KTX2 keeps the colour under the transparent texels (straight alpha), as the original's `GBitmap` does
+          // (`vendor/tge14/$HWNDPARENT/engine/dgl/bitmapPng.cc:226`); a decoded `<img>` would premultiply them black.
+          textures.loadTexture(gameFileUrl(wallPath), {
+            colorSpace: NoColorSpace
+          })
     ]
   );
   const objects = createMatchSceneObjects(

@@ -4,9 +4,15 @@ import { expect, test } from 'bun:test';
 import { createSignal } from 'solid-js';
 
 import { setLocale } from '../../../__generated__/paraglide/runtime.js';
+import {
+  loadPlayerGraphics,
+  readTextureQuality,
+  setDebugTextureQuality
+} from '../../engine/player-graphics.ts';
 import { ClassicOptions } from './ClassicOptions.tsx';
 import { type MenuLayouts } from './layout.ts';
 import { type MenuBindings } from './MenuControls.tsx';
+import { optionLeverGroups, setOptionLever } from './option-levers.ts';
 
 const layouts = {
   'optionsMenuGui.gui': [
@@ -218,5 +224,96 @@ test('names the settings view in Brazilian Portuguese', async () => {
   } finally {
     view.unmount();
     void setLocale('en', { reload: false });
+  }
+});
+
+// spec: docs/modern-rendering/quality-tiers.md#texture-quality
+test('Video options expose localized Texture quality select in en and pt-BR and update readTextureQuality', async () => {
+  const originalStorage = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'localStorage'
+  );
+  const entries = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      /** Reads one stored key in this test's browser profile. */
+      getItem: (key: string) => entries.get(key) ?? null,
+      /** Writes one stored key in this test's browser profile. */
+      setItem: (key: string, value: string) => entries.set(key, value)
+    }
+  });
+  setDebugTextureQuality(undefined);
+  loadPlayerGraphics();
+  void setLocale('en', { reload: false });
+  const user = setupUser();
+  const view = render(() => (
+    <ClassicOptions
+      onResults={() => undefined}
+      artRoot="/menu"
+      bindings={bindings}
+      layouts={layouts}
+      tab={0}
+      readLevers={optionLeverGroups}
+      writeLever={setOptionLever}
+    />
+  ));
+  try {
+    await user.click(view.getByRole('button', { name: 'More settings' }));
+    const select = view.getByRole('combobox', { name: 'Texture quality' });
+    expect(select).toHaveTextContent('Classic');
+    await user.click(select);
+    expect(
+      view
+        .getAllByRole('option')
+        .map((option) => option.textContent.replace(/✓/gu, '').trim())
+    ).toEqual(['Classic', 'Low', 'Medium', 'High', 'Ultra']);
+    await user.click(view.getByRole('option', { name: /Ultra/u }));
+    await Promise.resolve();
+    await Promise.resolve();
+    flush();
+    expect(readTextureQuality()).toBe('ultra');
+    expect(select).toHaveTextContent('Ultra');
+  } finally {
+    view.unmount();
+  }
+
+  void setLocale('pt-BR', { reload: false });
+  const ptView = render(() => (
+    <ClassicOptions
+      onResults={() => undefined}
+      artRoot="/menu"
+      bindings={bindings}
+      layouts={layouts}
+      tab={0}
+      readLevers={optionLeverGroups}
+      writeLever={setOptionLever}
+    />
+  ));
+  try {
+    await user.click(
+      ptView.getByRole('button', { name: 'Mais configurações' })
+    );
+    const ptSelect = ptView.getByRole('combobox', {
+      name: 'Qualidade de texturas'
+    });
+    expect(ptSelect).toHaveTextContent('Ultra');
+    await user.click(ptSelect);
+    await user.click(ptView.getByRole('option', { name: /Alta/u }));
+    await Promise.resolve();
+    await Promise.resolve();
+    flush();
+    expect(readTextureQuality()).toBe('high');
+    expect(ptSelect).toHaveTextContent('Alta');
+  } finally {
+    ptView.unmount();
+    setDebugTextureQuality(undefined);
+    void setLocale('en', { reload: false });
+    if (originalStorage === undefined) {
+      Reflect.deleteProperty(globalThis, 'localStorage');
+    } else {
+      Object.defineProperty(globalThis, 'localStorage', originalStorage);
+    }
+    loadPlayerGraphics();
   }
 });

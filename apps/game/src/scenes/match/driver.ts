@@ -316,7 +316,6 @@ export const createMatchDriver = <Bot extends DriverBot>(
     debugLabels,
     dev,
     droneMounts,
-    effects,
     effectWeapon,
     groundDrop,
     labels,
@@ -450,7 +449,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
   const shapePool = makeProjectilePool(
     'shape projectile views',
     false,
-    effects === undefined && loaders.projectile === undefined
+    deps.effects === undefined && loaders.projectile === undefined
       ? 0
       : peaks.projectiles
   );
@@ -668,8 +667,8 @@ export const createMatchDriver = <Bot extends DriverBot>(
       let shape: ProjectileShape | undefined;
       let projectileInstance: ProjectileInstance | undefined;
 
-      if (effects !== undefined && entity.defId === effectWeapon) {
-        shape = effects.acquireProjectile();
+      if (deps.effects !== undefined && entity.defId === effectWeapon) {
+        shape = deps.effects.acquireProjectile();
       } else {
         const acquired = acquireProjectileModel(entity.defId);
 
@@ -914,7 +913,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
     );
 
     // Preload the weapon's projectile shape when it is not served by SingleCannon's effects, so the first shot has it.
-    if (mounted !== effectWeapon || effects === undefined) {
+    if (mounted !== effectWeapon || deps.effects === undefined) {
       const projectileShape = weaponImageOf(mounted)?.projectileShape;
 
       if (projectileShape !== undefined) {
@@ -1160,7 +1159,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
       if (
         entity.kind === 'projectile' &&
         !(
-          effects !== undefined &&
+          deps.effects !== undefined &&
           entity.defId === effectWeapon &&
           object.shape !== undefined
         ) &&

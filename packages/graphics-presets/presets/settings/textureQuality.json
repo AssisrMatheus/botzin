@@ -1,0 +1,32 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": ["classic", "low", "medium", "high", "ultra"],
+  "cite": {
+    "classic": "Original texture art packed by asset-pack: docs/adr/0016-ktx2-texture-pipeline.md; docs/modern-rendering/quality-tiers.md#texture-quality",
+    "high": "docs/modern-rendering/quality-tiers.md#texture-quality: reviewed KTX2 high tier with live updates and lower-tier fallback to classic",
+    "low": "docs/modern-rendering/quality-tiers.md#texture-quality: reviewed KTX2 low tier with live updates and fallback to classic",
+    "medium": "docs/modern-rendering/quality-tiers.md#texture-quality: reviewed KTX2 medium tier with live updates and lower-tier fallback to classic",
+    "ultra": "docs/modern-rendering/quality-tiers.md#texture-quality: reviewed KTX2 ultra tier with live updates and lower-tier fallback to classic"
+  },
+  "control": "dropdown",
+  "id": "textureQuality",
+  "label": "Texture quality",
+  "levels": {
+    "classic": {
+      "textures.quality": "classic"
+    },
+    "high": {
+      "textures.quality": "high"
+    },
+    "low": {
+      "textures.quality": "low"
+    },
+    "medium": {
+      "textures.quality": "medium"
+    },
+    "ultra": {
+      "textures.quality": "ultra"
+    }
+  },
+  "page": "docs/modern-rendering/quality-tiers.md"
+}

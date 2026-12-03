@@ -11,5 +11,5 @@ import type { AssetPlan } from '../../engine/scenes/scope.ts';
 // spec: docs/specs/game/scenes/match.md#assets
 export const planMatchAssets = (): AssetPlan => ({
   blocking: [],
-  deferred: []
+  prefetch: []
 });

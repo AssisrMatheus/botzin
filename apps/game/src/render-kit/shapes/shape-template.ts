@@ -1,5 +1,3 @@
-import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 // The converted bot model (`work/converted/.../player.glb`, dev only): loaded once as a template, then cloned per bot.
 // The detail levels the converter kept all in one file stay when the shape's header facts are known (`shape-detail.ts`,
 // T-108) and the engine's level choice shows one per frame; any other shape is reduced to the largest level per object. Torque's axes
@@ -18,6 +16,7 @@ import {
 } from 'three/webgpu';
 
 import type { GpuContentCache } from '../../engine/assets/gpu-cache.ts';
+import type { WorldTextures } from '../../engine/textures/world-textures.ts';
 import type { RigData } from '../animation/thread-pose.ts';
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 import type { GeometryDetail } from './static-detail.ts';
@@ -69,7 +68,7 @@ const Z_UP_TO_Y_UP = new Quaternion(0, Math.SQRT1_2, Math.SQRT1_2, 0);
 const leaseShape = async (
   cache: GpuContentCache,
   url: string,
-  ktx: KTX2Loader,
+  textures: WorldTextures,
   lighting: SceneLighting,
   load: ShapeLoad,
   hashOf?: (url: string) => Promise<string | undefined>
@@ -77,7 +76,7 @@ const leaseShape = async (
   const { release, source } = await acquireShapeSource(
     cache,
     url,
-    ktx,
+    textures,
     load,
     hashOf
   );
@@ -201,14 +200,14 @@ const prepareIflMaterials = (
 /** Loads the bot model: a template cloned per bot. */
 export const loadBotModel = async (
   url: string,
-  ktx: KTX2Loader,
+  textures: WorldTextures,
   lighting: SceneLighting,
   cache: GpuContentCache,
   load: ShapeLoad = loadShapeSource,
   geometryDetail?: GeometryDetail,
   hashOf?: (url: string) => Promise<string | undefined>
 ) => {
-  const shape = await leaseShape(cache, url, ktx, lighting, load, hashOf);
+  const shape = await leaseShape(cache, url, textures, lighting, load, hashOf);
 
   /** Makes one bot: a holder the shell moves and turns, around a turned copy of the model (its pose: `render-kit/animation/`). */
   const create = () => {
@@ -259,14 +258,14 @@ export const loadBotModel = async (
 /** Loads a weapon shape: a template cloned per mounted weapon; its image thread plays through the clip player. */
 export const loadWeaponModel = async (
   url: string,
-  ktx: KTX2Loader,
+  textures: WorldTextures,
   lighting: SceneLighting,
   cache: GpuContentCache,
   load: ShapeLoad = loadShapeSource,
   geometryDetail?: GeometryDetail,
   hashOf?: (url: string) => Promise<string | undefined>
 ) => {
-  const shape = await leaseShape(cache, url, ktx, lighting, load, hashOf);
+  const shape = await leaseShape(cache, url, textures, lighting, load, hashOf);
 
   /**
    * Makes one mounted weapon: the model its state sequences play on (through the clip player, `scenes/match/animation-driver.ts`).
@@ -338,13 +337,13 @@ export const drawAlways = (root: Object3D) => {
  */
 export const loadItemModel = async (
   url: string,
-  ktx: KTX2Loader,
+  textures: WorldTextures,
   lighting: SceneLighting,
   cache: GpuContentCache,
   load: ShapeLoad = loadShapeSource,
   threads: readonly string[] = ['ambient']
 ) => {
-  const shape = await leaseShape(cache, url, ktx, lighting, load);
+  const shape = await leaseShape(cache, url, textures, lighting, load);
 
   /** Makes one item: a holder the shell moves, around a turned copy of the model, with its looping mixer. */
   const create = () => {
@@ -401,11 +400,11 @@ export const loadItemModel = async (
  */
 export const loadDroneModel = (
   url: string,
-  ktx: KTX2Loader,
+  textures: WorldTextures,
   lighting: SceneLighting,
   cache: GpuContentCache,
   load: ShapeLoad = loadShapeSource
-) => loadItemModel(url, ktx, lighting, cache, load, ['ambient', 'active']);
+) => loadItemModel(url, textures, lighting, cache, load, ['ambient', 'active']);
 
 /** A bot made by {@link loadBotModel}. */
 export type BotInstance = ReturnType<
@@ -476,12 +475,12 @@ const filterClipToScene = (
  */
 export const loadProjectileModel = async (
   url: string,
-  ktx: KTX2Loader,
+  textures: WorldTextures,
   lighting: SceneLighting,
   cache: GpuContentCache,
   load: ShapeLoad = loadShapeSource
 ) => {
-  const shape = await leaseShape(cache, url, ktx, lighting, load);
+  const shape = await leaseShape(cache, url, textures, lighting, load);
   const present = new Set<string>();
 
   shape.scene.traverse((node) => {
@@ -596,12 +595,12 @@ export const prepareShapeMaterials = (
 /** Loads one converted shape from `url` with its clips and prepares its materials for the lighting. */
 // spec: docs/specs/game/engine/render-kit.md#shape-templates-and-views
 export const loadConvertedShape = async (
-  loader: GLTFLoader,
+  textures: WorldTextures,
   url: string,
   lighting: SceneLighting,
   kind: ShapeKind = 'static'
 ) => {
-  const gltf = await loader.loadAsync(url);
+  const gltf = await textures.loadGltf(url);
 
   prepareShapeMaterials(gltf.scene, lighting, kind);
 

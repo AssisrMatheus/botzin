@@ -25,6 +25,8 @@ export type RoomMissionBannerProps = PresetThemeProps & {
 export function RoomMissionBanner(props: RoomMissionBannerProps) {
   return (
     <img
+      decoding="async"
+      loading="lazy"
       alt={props.alt}
       class={roomMissionBannerRecipe({
         class: props.class,

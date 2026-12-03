@@ -47,7 +47,12 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-import { devFeatureManifest, listReleaseRoutes } from './dev-routes.mjs';
+import {
+  devFeatureManifest,
+  listReleaseRoutes,
+  textureVariantIndex,
+  worldKtx2Gaps
+} from './dev-routes.mjs';
 import {
   FRAME_LAYOUT,
   INPUT_LAYOUT,
@@ -320,6 +325,15 @@ const writeGameFiles = (target) => {
     fail(
       `the working tree lacks match inputs (${JSON.stringify(features)}): restore work/assets, work/converted and build the WASM packages`
     );
+  // The renderer loads world imagery only from KTX2 (`engine/textures/world-textures.ts`): a world route whose Classic
+  // load would be WebP, PNG or a glTF embedding them would fail in the released match, so the release refuses it.
+  const gaps = worldKtx2Gaps();
+  if (gaps.length > 0)
+    fail(
+      `${String(gaps.length)} world texture or shape routes have no acceptable KTX2 at Classic (work/texture-contract.md):\n${gaps
+        .map((gap) => `  ${gap.route}: ${gap.reason} (${gap.file})`)
+        .join('\n')}`
+    );
   /** @type {Map<string, string>} */
   const routes = new Map();
   for (const [route, file] of listReleaseRoutes()) {
@@ -359,6 +373,29 @@ const writeGameFiles = (target) => {
     kind: 'json',
     sha256: sha256(featureBytes)
   };
+  // The tier index the renderer reads (`engine/textures/world-textures.ts`), keyed by the lower-cased routes staged here.
+  const variantIndex = textureVariantIndex();
+  const variantBytes = Buffer.from(
+    `${JSON.stringify({
+      classic: variantIndex.classic.map((route) => route.toLowerCase()),
+      ktx2: variantIndex.ktx2.map((route) => route.toLowerCase()),
+      variants: Object.fromEntries(
+        Object.entries(variantIndex.variants).map(([route, tiers]) => [
+          route.toLowerCase(),
+          tiers
+        ])
+      ),
+      version: variantIndex.version
+    })}\n`
+  );
+  if (Object.hasOwn(files, 'files/texture-variants.json'))
+    fail('a dev route already names texture-variants.json');
+  writeFileSync(join(folder, 'files', 'texture-variants.json'), variantBytes);
+  files['files/texture-variants.json'] = {
+    bytes: variantBytes.length,
+    kind: 'json',
+    sha256: sha256(variantBytes)
+  };
   writeJson(join(target, GAME_FILES_MANIFEST), {
     bundle: GAME_FILES,
     dependencies: [],
@@ -366,7 +403,10 @@ const writeGameFiles = (target) => {
     // The feature document the match reads at boot (`engine/assets/dev-assets.ts` `devManifest`).
     roles: { features: ['files/manifest.json'] }
   });
-  return { bytes: total + featureBytes.length, files: routes.size + 1 };
+  return {
+    bytes: total + featureBytes.length + variantBytes.length,
+    files: routes.size + 2
+  };
 };
 
 /**

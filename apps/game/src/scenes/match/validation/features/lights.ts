@@ -17,15 +17,15 @@ import {
   AdditiveBlending,
   BoxGeometry,
   CylinderGeometry,
+  type DataTexture,
   DoubleSide,
+  LinearMipmapLinearFilter,
   Mesh,
   MeshBasicNodeMaterial,
   MeshLambertNodeMaterial,
   PlaneGeometry,
   SphereGeometry,
   SRGBColorSpace,
-  type Texture,
-  TextureLoader,
   Vector3
 } from 'three/webgpu';
 
@@ -127,24 +127,14 @@ const rgb = (value: unknown): [number, number, number] => {
   return [list[0] ?? 0, list[1] ?? 0, list[2] ?? 0];
 };
 
-/** The mean linear colour of the texels over the mask, read from the decoded image (derived, never painted). */
-const glowColourOf = (map: Texture): [number, number, number] => {
-  const image = map.image as CanvasImageSource & {
+/** The mean linear colour of the texels over the mask, read from the raw KTX2 pixels (derived, never painted). */
+const glowColourOf = (map: DataTexture): [number, number, number] => {
+  const image = map.image as {
+    data: Uint8Array;
     height: number;
     width: number;
   };
-  const canvas = new OffscreenCanvas(image.width, image.height);
-  // A CPU-backed canvas: the accelerated one read back zeros on the real-GPU flags (measured, T-463).
-  const context = canvas.getContext('2d', {
-    colorSpace: 'srgb',
-    willReadFrequently: true
-  });
-
-  if (context === null) return [1, 0.4, 0.1];
-
-  context.drawImage(image, 0, 0);
-
-  const data = context.getImageData(0, 0, image.width, image.height).data;
+  const data = image.data;
   const sum = [0, 0, 0];
   let count = 0;
   /** sRGB byte to linear. */
@@ -170,7 +160,7 @@ const glowColourOf = (map: Texture): [number, number, number] => {
   glowDiagnostics.size = [
     String(image.width),
     String(image.height),
-    image.constructor.name,
+    map.constructor.name,
     String(data[0]),
     String(data[1]),
     String(data.length)
@@ -203,7 +193,15 @@ const byteAt = (
 // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
 export const feature: FeatureDefinition = {
   /** Adds the ground, the shapes, the lava and the smoke, dims the map's light, and submits the lights each frame. */
-  build: async ({ camera, disposer, environment, levers, scene, stack }) => {
+  build: async ({
+    camera,
+    disposer,
+    environment,
+    levers,
+    scene,
+    stack,
+    textures
+  }) => {
     const sink = stack.lighting.localLights;
     const lights = stack.pipeline.localLights;
     // The map's light, put back when the scene goes.
@@ -226,11 +224,13 @@ export const feature: FeatureDefinition = {
       stack.lighting.setSunLight(mission);
     });
 
-    const lavaMap = await new TextureLoader().loadAsync(
+    // The Classic raw KTX2: its typed pixels give the glow colour (`glowColourOf`), and it is sampled as colour.
+    const lavaMap = await textures.loadData(
       gameFileUrl('data/textures/lavapool.webp')
     );
-
     lavaMap.colorSpace = SRGBColorSpace;
+    lavaMap.generateMipmaps = true;
+    lavaMap.minFilter = LinearMipmapLinearFilter;
 
     const grey = new MeshLambertNodeMaterial({ color: 0x8c8c8c });
     const stone = new MeshLambertNodeMaterial({ color: 0xb0a890 });

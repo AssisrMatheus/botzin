@@ -7,6 +7,7 @@ import type { GroupSpec, LeverSpec } from '@botzin/levers/schema';
 
 import {
   ACTIVE_SETTINGS,
+  isLevel,
   LEVELS,
   valueAtLevel
 } from '@botzin/graphics-presets/settings';
@@ -15,6 +16,7 @@ import { defineLevers } from '@botzin/levers/schema';
 import type { EngineLevers } from '../../engine/engine.ts';
 import type { GraphicsSettings } from './graphics-settings.ts';
 
+import { setDebugTextureQuality } from '../../engine/player-graphics.ts';
 import { foliageWindLevers, foliageWindTuning } from '../world/foliage-wind.ts';
 import {
   ambientLevers,
@@ -307,6 +309,8 @@ export const bindGraphicsLevers = (
             const result = settings.set(setting.id, value);
 
             if (result instanceof Error) throw result;
+            if (setting.id === 'textureQuality' && isLevel(value))
+              setDebugTextureQuality(value);
           }
         }
       ])

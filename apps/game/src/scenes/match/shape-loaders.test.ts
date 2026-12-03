@@ -7,9 +7,18 @@ import { describe, expect, test } from 'bun:test';
 import type { SceneLighting } from '../../render-kit/stack/scene-lighting.ts';
 
 import { createGpuContentCache } from '../../engine/assets/gpu-cache.ts';
+import {
+  createWorldTextures,
+  NO_TEXTURE_VARIANTS
+} from '../../engine/textures/world-textures.ts';
 import { createShapeLoaders, type ShapeLoaderParts } from './shape-loaders.ts';
 
-const KTX = {} as KTX2Loader;
+/** The renderer's texture loader over a stub KTX2 loader: no index, every URL loads as named. */
+const KTX = createWorldTextures({
+  /** No index. */
+  fetchVariants: () => Promise.resolve(NO_TEXTURE_VARIANTS),
+  ktx: {} as KTX2Loader
+});
 const LIGHTING = {
   /** The fixture's `model`. */
   model: () => 'baked',
@@ -50,7 +59,7 @@ describe('createShapeLoaders', () => {
       }
     } as unknown as ShapeLoaderParts;
     const loaders = createShapeLoaders(
-      { gpu, ktx: KTX, lighting: LIGHTING },
+      { gpu, lighting: LIGHTING, textures: KTX },
       parts
     );
 

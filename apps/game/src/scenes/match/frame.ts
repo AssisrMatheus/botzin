@@ -115,7 +115,6 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
     camera,
     cells,
     driver,
-    effects,
     hud,
     lightning,
     manualClock,
@@ -175,7 +174,7 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
    */
   const draw = (snapshot: RenderSnapshot, present = true) => {
     driver.place(snapshot);
-    effects?.render();
+    deps.effects?.render();
     hud.updateAid();
     rig.frame(snapshot);
     world.updateFrom(snapshot, sceneView, cells.viewport, rig.applied);

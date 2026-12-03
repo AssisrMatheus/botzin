@@ -34,6 +34,7 @@ describe('the settings resolver', () => {
       expect(result.id).toBe('classic');
       expect(result.preset).toEqual(classicData as never);
       expect(result.params['geometry.detailScale']).toBe(1.5);
+      expect(result.params['textures.quality']).toBe('classic');
       expect(result.report).toEqual([]);
     }
   });
@@ -90,6 +91,8 @@ describe('the settings resolver', () => {
       resolved({}, { fallback: 'ultra' }).settings
     );
     expect(ultra.settings.shadowQuality).toBe('ultra');
+    expect(ultra.settings.textureQuality).toBe('ultra');
+    expect(ultra.params['textures.quality']).toBe('ultra');
     expect(ultra.settings.bloomIntensity).toBe(1);
     expect(ultra.preset.render.msaaSamples).toBe(0);
     expect(ultra.preset.features.aa).toEqual({ kind: 'traa' });

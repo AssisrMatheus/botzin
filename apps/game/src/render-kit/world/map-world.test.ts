@@ -6,8 +6,19 @@ import { Object3D, type PerspectiveCamera } from 'three/webgpu';
 
 import type { Disposer } from '../../engine/disposer.ts';
 
+import {
+  createWorldTextures,
+  NO_TEXTURE_VARIANTS
+} from '../../engine/textures/world-textures.ts';
 import { DETAIL_VIEWPORT_WIDTH } from '../shapes/static-detail.ts';
 import { WORLD_CANVAS_HEIGHT } from './world-view-cells.ts';
+
+/** The renderer's texture loader over a stub KTX2 loader: no index, every URL loads as named. */
+const STUB_TEXTURES = createWorldTextures({
+  /** No index. */
+  fetchVariants: () => Promise.resolve(NO_TEXTURE_VARIANTS),
+  ktx: {} as never
+});
 
 const FACTORY = '@botzin/terrain-view/terrain-factory';
 const ENVIRONMENT = './environment.ts';
@@ -126,14 +137,18 @@ describe('the map world’s frame pass', () => {
       },
       fullTerrain: false,
       interiorHazeOnly: false,
-      ktx: {},
       lightmap: false,
       /** Fake: loadTexture. */
       loadTexture: () => Promise.reject(new Error('no textures')),
       map: 'world_1',
       previewLayers: 0,
       selections: {},
-      terrainData: { alphaMaps: [], heights: new Uint16Array(4), materials: [] }
+      terrainData: {
+        alphaMaps: [],
+        heights: new Uint16Array(4),
+        materials: []
+      },
+      textures: STUB_TEXTURES
     } as never);
 
     if (world instanceof Error) throw world;

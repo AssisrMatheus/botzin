@@ -17,7 +17,7 @@ import {
   vec4
 } from 'three/tsl';
 import {
-  DataTexture,
+  type CompressedTexture,
   LinearFilter,
   type Material,
   Mesh,
@@ -27,14 +27,16 @@ import {
   type Node,
   type NodeBuilder,
   type Object3D,
-  RGBAFormat,
-  Texture,
-  UnsignedByteType
+  type Texture
 } from 'three/webgpu';
 
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 import type { FogModel } from '../stack/world-fog.ts';
 
+import {
+  followTexture,
+  isTextureSwapping
+} from '../../engine/textures/live-textures.ts';
 import {
   materialReflectionKey,
   trackReflectiveMaterial,
@@ -55,12 +57,15 @@ import { createInteriorFog, interiorBox } from './interior-fog.ts';
  */
 const rawBaseTextures = new WeakMap<Texture, Texture>();
 
-/** Returns the byte-domain copy of an sRGB base texture (same image, no colour conversion, the original's filter). */
+/**
+ * Returns the byte-domain copy of an sRGB base texture (same pixels, no colour conversion, the original's filter). A raw
+ * KTX2 (the Classic sibling) gets a chain generated in bytes like the original's; a compressed KTX2 keeps its baked chain.
+ */
 export const rawBaseTexture = (map: Texture) => {
   let raw = rawBaseTextures.get(map);
 
   if (raw === undefined) {
-    raw = new Texture(map.image as HTMLImageElement);
+    raw = map.clone();
     raw.colorSpace = NoColorSpace;
     raw.flipY = map.flipY;
     raw.wrapS = map.wrapS;
@@ -68,16 +73,25 @@ export const rawBaseTexture = (map: Texture) => {
     raw.magFilter = map.magFilter;
     raw.minFilter = map.minFilter;
     raw.anisotropy = map.anisotropy;
-    raw.generateMipmaps = true;
+    if ((map as Partial<CompressedTexture>).isCompressedTexture !== true) {
+      raw.mipmaps = [];
+      raw.generateMipmaps = true;
+    }
     raw.needsUpdate = true;
     rawBaseTextures.set(map, raw);
 
     const freed = raw;
 
-    map.addEventListener('dispose', () => {
+    // A texture quality swap gives `map` new pixels in place; the copy takes them too (`live-textures.ts`).
+    followTexture(map, raw);
+    /** Frees the copy with its source, but not on a swap's release (the map stays in use). */
+    const free = () => {
+      if (isTextureSwapping(map)) return;
+      map.removeEventListener('dispose', free);
       rawBaseTextures.delete(map);
       freed.dispose();
-    });
+    };
+    map.addEventListener('dispose', free);
   }
 
   return raw;
@@ -192,49 +206,6 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
     return this.lighting?.model() === 'realtime';
   }
 }
-
-/**
- * Loads one instance's atlas as raw 8-bit RGBA texels: the image is decoded without colour conversion and its bytes
- * become a `DataTexture`, so no loader, orientation flag or colour management can change a lumel. Rejects when the file
- * is absent, so the caller leaves that instance on the scene lighting.
- */
-export const loadLightmapAtlas = async (url: string) => {
-  const response = await fetch(url);
-
-  if (!response.ok) {
-    throw new Error(
-      `lightmap atlas ${url} answered ${String(response.status)}`
-    );
-  }
-
-  const bitmap = await createImageBitmap(await response.blob(), {
-    colorSpaceConversion: 'none',
-    premultiplyAlpha: 'none'
-  });
-  const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext(
-    '2d',
-    { colorSpace: 'srgb', willReadFrequently: true }
-  );
-
-  if (context === null) {
-    throw new Error('no 2D canvas to read the lightmap atlas');
-  }
-
-  context.drawImage(bitmap, 0, 0);
-
-  const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
-  const map = new DataTexture(
-    new Uint8Array(data.buffer),
-    bitmap.width,
-    bitmap.height,
-    RGBAFormat,
-    UnsignedByteType
-  );
-
-  bitmap.close();
-
-  return prepareLightmapAtlas(map);
-};
 
 /**
  * Prepares a lightmap atlas as data, not colour: raw 8-bit values, bilinear (the original's lightmap handles are

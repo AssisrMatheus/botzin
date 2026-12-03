@@ -34,7 +34,11 @@ import {
   effectiveCeiling
 } from './hud/trajectory-aid.ts';
 import { createUiZoom } from './hud/ui-zoom.ts';
-import { createWindArrow, type WindArrow } from './hud/wind-arrow.ts';
+import {
+  createWindArrow,
+  type WindArrow,
+  type WindArrowShapes
+} from './hud/wind-arrow.ts';
 import { createWorldLabels } from './hud/world-labels.ts';
 import { createMatchHudFeed } from './match-hud-feed.ts';
 
@@ -68,6 +72,8 @@ export type HudDeps = Readonly<{
   viewport: () => Viewport;
   /** The map's `Sky.visibleDistance`. */
   visibleDistance: number;
+  /** The scene's world shape loader the wind arrow's glTF loads through (KTX2 only, `world-textures.ts`). */
+  worldShapes?: WindArrowShapes;
 }>;
 
 /** The parts that need a GPU, a file or the dev server: the real ones by default, fakes in a test. */
@@ -221,7 +227,7 @@ export const createHud = async (
 
   // The wind arrow (T-157): the original's 3D `windarrow.dts` drawn at the HUD's control rectangle. A missing converted
   // shape leaves the HUD without the arrow; it never stops the match.
-  const windArrowShape = await parts.createWindArrow();
+  const windArrowShape = await parts.createWindArrow(deps.worldShapes);
   const windArrow =
     windArrowShape instanceof Error ? undefined : windArrowShape;
 

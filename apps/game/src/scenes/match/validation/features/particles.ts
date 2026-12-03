@@ -18,8 +18,7 @@ import {
   PlaneGeometry,
   RepeatWrapping,
   RGBAFormat,
-  SRGBColorSpace,
-  TextureLoader
+  SRGBColorSpace
 } from 'three/webgpu';
 
 import type { Precipitation } from '../../world/precipitation.ts';
@@ -175,7 +174,15 @@ const columnRule = (
 // spec: docs/specs/game/scenes/validation.md#feature-scenes
 export const feature: FeatureDefinition = {
   /** Adds the ground, the wall, the two layers and the map's rain; released with the scene. */
-  build: async ({ camera, disposer, environment, renderer, scene, stack }) => {
+  build: async ({
+    camera,
+    disposer,
+    environment,
+    renderer,
+    scene,
+    stack,
+    textures
+  }) => {
     const checker = checkerTexture();
     // Unlit, so the checker reads the same at every lighting model (the filtering check compares its far rows).
     const groundMaterial = new MeshBasicNodeMaterial({ map: checker });
@@ -243,8 +250,8 @@ export const feature: FeatureDefinition = {
     const dropTexture =
       rainDesc === undefined
         ? undefined
-        : await new TextureLoader()
-            .loadAsync(
+        : await textures
+            .loadTexture(
               gameFileUrl(
                 `environment/${rainDesc.rule.dropTexture.split('/').pop() ?? ''}.webp`
               )

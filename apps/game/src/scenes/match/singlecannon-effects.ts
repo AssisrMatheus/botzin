@@ -1,4 +1,6 @@
 import type { RenderSnapshot, Vec3 } from '@botzin/snapshot/types';
+
+import { loadMovieWasm } from '@botzin/movie/movie-wasm';
 // Match projectile trails, explosions, debris, water splashes and camera shake, wired together (T-150). The rules are in
 // `explosion-director.ts`, `debris.ts`, `splash.ts` and `camera-shake.ts`; the particles are the Rust emitters of
 // `packages/movie` drawn by `particle-layer.ts` (T-126's storage-buffer approach); this file owns the pools, the shapes and
@@ -17,9 +19,6 @@ import type { RenderSnapshot, Vec3 } from '@botzin/snapshot/types';
 // Pools (port-only rules, each a fixed size so a frame allocates nothing): one particle layer per emitter datablock, each
 // a set of Rust emitter slots; 64 explosions, 16 debris, 2 splashes, 8 shakes, 4 projectile shapes, 4 shockwave shapes, one
 // light per kind. `reset` returns every pool to its baseline (a match restart); `dispose` frees every GPU resource.
-import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-
-import { loadMovieWasm } from '@botzin/movie/movie-wasm';
 import { attribute, texture, vec4 } from 'three/tsl';
 import {
   AdditiveBlending,
@@ -30,15 +29,16 @@ import {
   Group,
   Mesh,
   MeshBasicNodeMaterial,
+  NoColorSpace,
   NormalBlending,
   type Object3D,
   PointLight,
   RepeatWrapping,
   Texture,
-  TextureLoader,
   Vector3
 } from 'three/webgpu';
 
+import type { WorldTextures } from '../../engine/textures/world-textures.ts';
 import type {
   DebrisHooks,
   Visible as VisibleBody
@@ -58,6 +58,7 @@ import type {
 
 import { fetchDevBytes } from '../../engine/assets/dev-assets.ts';
 import { gameFileUrl } from '../../engine/assets/game-files.ts';
+import { createDisposer } from '../../engine/disposer.ts';
 import { type BlowUp, BOT_BLOW_UPS } from '../../render-kit/effects/blow-up.ts';
 import { createCameraShake } from '../../render-kit/effects/camera-shake.ts';
 import { createDebris } from '../../render-kit/effects/debris.ts';
@@ -208,14 +209,14 @@ const MAINTAIN = 'maintain';
 /** The movie module as the effects use it. */
 type MovieWasm = Exclude<Awaited<ReturnType<typeof loadMovieWasm>>, Error>;
 
-/** A texture loaded from the dev route of the converted particle textures. */
-const loadParticleTexture = (name: string) => {
-  const url =
-    name.startsWith('fx/') || name.startsWith('shapes/')
-      ? gameFileUrl(`weapon-fx/${name}.png`)
-      : gameFileUrl(`particles/${name}.webp`);
-  return new TextureLoader().loadAsync(url);
-};
+/**
+ * The game-file URL of a particle texture by datablock name; the renderer's texture loader picks the pack's KTX2 choice
+ * and the quality tier (`world-textures.ts`).
+ */
+const particleTextureUrl = (name: string) =>
+  name.startsWith('fx/') || name.startsWith('shapes/')
+    ? gameFileUrl(`weapon-fx/${name}.png`)
+    : gameFileUrl(`particles/${name}.webp`);
 
 type MatchWater = WaterPlacement & {
   readonly liquidType?: string;
@@ -229,9 +230,9 @@ export const loadSingleCannonEffects = async ({
   castRay,
   footTriggers,
   heights = {},
-  ktx,
   lighting,
   modernParticles = () => false,
+  textures,
   volleySize = 1,
   wasm,
   water: waterBlock = WORLD_1_WATER,
@@ -253,15 +254,32 @@ export const loadSingleCannonEffects = async ({
     typeof createPlayerWater
   >[0]['footTriggers'];
   readonly heights?: Readonly<Record<string, number>>;
-  readonly ktx: KTX2Loader;
   readonly lighting: SceneLighting;
   readonly modernParticles?: () => boolean;
+  readonly textures: WorldTextures;
   readonly volleySize?: number;
   readonly wasm: MovieWasm;
   /** The map's `WaterBlock` placements (`map-environment.ts`, none on some maps); world_1's `River` by default. */
   readonly water?: MatchWater | readonly MatchWater[];
   readonly weapons?: readonly string[];
 }) => {
+  const inputs = createDisposer();
+  /** Releases completed and late arrivals when any sibling request fails. */
+  const own = async <T extends { dispose(): void }>(pending: Promise<T>) => {
+    try {
+      const resource = await pending;
+      inputs.add(() => {
+        resource.dispose();
+      });
+      return resource;
+    } catch (error) {
+      inputs.dispose();
+      throw error;
+    }
+  };
+  /** Holds a shape template for the effect set's lifetime. */
+  const loadShape = (options: Parameters<typeof loadEffectShape>[0]) =>
+    own(loadEffectShape(options));
   const inventory = weaponEffectInventory(weapons);
   const names = (
     Object.keys(MATCH_EMITTERS) as (keyof typeof MATCH_EMITTERS)[]
@@ -285,54 +303,67 @@ export const loadSingleCannonEffects = async ({
     mixShape,
     extraDebrisShapes
   ] = await Promise.all([
-    Promise.all(textureNames.map(loadParticleTexture)),
-    loadEffectShape({
-      ktx,
+    Promise.all(
+      textureNames.map(
+        async (name) =>
+          [
+            name,
+            // The particles compose in the encoded domain (`particle-layer.ts`), as the webp they replaced did.
+            await own(
+              textures.loadTexture(particleTextureUrl(name), {
+                colorSpace: NoColorSpace
+              })
+            )
+          ] as const
+      )
+    ),
+    loadShape({
       lighting,
       lit: false,
+      textures,
       url: gameFileUrl(
         `weapons/singlecannon/${PROJECTILE.shape.replace('.dts', '.ktx2.glb')}`
       )
     }),
-    loadEffectShape({
-      ktx,
+    loadShape({
       lighting,
       lit: false,
+      textures,
       url: gameFileUrl(
         `particles/${EXPLOSIONS.SingleCannonExplosion.data.explosionShape.replace('.dts', '.ktx2.glb')}`
       )
     }),
-    loadEffectShape({
-      ktx,
+    loadShape({
       lighting,
       lit: true,
+      textures,
       url: gameFileUrl(
         `weapons/${DEBRIS_SHAPE_DIRS.WeaponExplosionDebris2}/${DEBRIS_BLOCK.shapeFile.replace('.dts', '.ktx2.glb')}`
       )
     }),
     // `sphere.dts`, the booby trap's explosion shape (`item.cs:122`): the converted pack has the WebP-textured GLB only.
-    loadEffectShape({
-      ktx,
+    loadShape({
       lighting,
       lit: false,
+      textures,
       url: gameFileUrl(
         `particles/${EXPLOSIONS.BoobyTrapExplosion.data.explosionShape.replace('.dts', '.glb')}`
       )
     }),
     // `WeaponExplosionDebris4`'s shape, the pieces of a destroyed bot or booby trap (`fxdata.cs:911`).
-    loadEffectShape({
-      ktx,
+    loadShape({
       lighting,
       lit: true,
+      textures,
       url: gameFileUrl(
         `weapons/${DEBRIS_SHAPE_DIRS.WeaponExplosionDebris4}/${BOT_DEBRIS_BLOCK.shapeFile.replace('.dts', '.ktx2.glb')}`
       )
     }),
     inventory.shapes.has('shockwave_mix.dts')
-      ? loadEffectShape({
-          ktx,
+      ? loadShape({
           lighting,
           lit: false,
+          textures,
           url: gameFileUrl('particles/shockwave_mix.glb')
         })
       : undefined,
@@ -342,10 +373,10 @@ export const loadSingleCannonEffects = async ({
         .map(async ([name, block]) => ({
           block: block.data,
           name,
-          shape: await loadEffectShape({
-            ktx,
+          shape: await loadShape({
             lighting,
             lit: true,
+            textures,
             url: gameFileUrl(
               `weapon-fx/${block.data.shapeFile.replace('.dts', '.glb')}`
             )
@@ -353,12 +384,10 @@ export const loadSingleCannonEffects = async ({
         }))
     )
   ]);
-  const textures = new Map<string, Texture>(
-    textureNames.map((name, index) => [name, textureList[index] as Texture])
-  );
+  const particleTextures = new Map<string, Texture>(textureList);
   /** A loaded particle texture by name. */
   const textureOf = (name: string) => {
-    const found = textures.get(name);
+    const found = particleTextures.get(name);
 
     if (found === undefined) {
       throw new Error(`particle texture ${name} was not loaded`);
@@ -366,7 +395,6 @@ export const loadSingleCannonEffects = async ({
 
     return found;
   };
-  const white = whiteTexture();
   const partTemplates = new Map<
     string,
     Awaited<ReturnType<typeof loadEffectShape>>
@@ -375,15 +403,16 @@ export const loadSingleCannonEffects = async ({
     if (entry.debrisUrl && !partTemplates.has(entry.debrisUrl)) {
       partTemplates.set(
         entry.debrisUrl,
-        await loadEffectShape({
-          ktx,
+        await loadShape({
           lighting,
           lit: true,
+          textures,
           url: entry.debrisUrl
         })
       );
     }
   }
+  const white = whiteTexture();
   const group = new Group();
   const layers = new Map<string, ParticleLayer>();
   /** The additive layers' meshes, which move to the exact accumulation's camera layer while it is on (ADR 0022). */
@@ -1568,18 +1597,8 @@ export const loadSingleCannonEffects = async ({
     for (const visual of projectileVisuals) {
       visual.dispose();
     }
-    projectileShape.dispose();
-    shockwaveShape.dispose();
-    sphereShape.dispose();
-    mixShape?.dispose();
-    for (const { shape } of extraDebrisShapes) shape.dispose();
     bodyParts.clear();
-    for (const shape of partTemplates.values()) shape.dispose();
-    botDebrisShape.dispose();
-    debrisShape.dispose();
-    for (const map of textures.values()) {
-      map.dispose();
-    }
+    inputs.dispose();
     white.dispose();
     group.removeFromParent();
   };

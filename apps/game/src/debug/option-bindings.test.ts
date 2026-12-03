@@ -4,6 +4,11 @@ import { expect, test } from 'bun:test';
 
 import { cell } from '../engine/lever-cell.ts';
 import {
+  readTextureQuality,
+  setDebugTextureQuality
+} from '../engine/player-graphics.ts';
+import { installLevers } from './levers.ts';
+import {
   attachDebugOptions,
   debugOptionRows,
   detachDebugOptions,
@@ -36,5 +41,31 @@ test('pre-match debug choices reach registered bindings and cannot create a bind
   } finally {
     detachDebugOptions(registry.commands);
     registry.dispose();
+  }
+});
+
+// spec: docs/modern-rendering/quality-tiers.md#texture-quality
+test('debug levers and URL params override Texture quality before scene load and clear on dispose', async () => {
+  try {
+    await loadOptionCatalog();
+    expect(debugOptionRows().map((row) => row.path)).toContain(
+      'graphics.textureQuality'
+    );
+    expect(await setDebugOption('graphics.textureQuality', 'high')).toBe(true);
+    expect(readTextureQuality()).toBe('high');
+
+    const installed = installLevers({
+      inspector: false,
+      search:
+        '?debug&levers=' +
+        encodeURIComponent(
+          JSON.stringify({ 'graphics.textureQuality': 'ultra' })
+        )
+    });
+    expect(readTextureQuality()).toBe('ultra');
+    installed.dispose();
+    expect(readTextureQuality()).toBe('classic');
+  } finally {
+    setDebugTextureQuality(undefined);
   }
 });

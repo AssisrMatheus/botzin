@@ -5,10 +5,14 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 import type { EngineContext } from '../../engine/engine.ts';
-import type { SceneContext } from '../../engine/scenes/scene-definition.ts';
+import type {
+  SceneContext,
+  SceneEvent
+} from '../../engine/scenes/scene-definition.ts';
 import type { MatchData } from './resolve.ts';
 
 import { createDisposer } from '../../engine/disposer.ts';
+import { createEventBus } from '../../engine/event-bus.ts';
 import { fluidRegion } from '../../render-kit/world/water-depth.ts';
 import { createGameBus } from '../../shell/game-bus.ts';
 import { inFlightPeaks } from './data/in-flight-data.ts';
@@ -253,7 +257,11 @@ const bed = (options: Options = {}) => {
     holderOf: () => undefined,
     presentation: { maxRenderDpr: 1.5 },
     /** The set dev pose handler of this fake or option. */
-    setDevPose: () => null
+    setDevPose: () => null,
+    /** Records roster models queued after readiness. */
+    weaponModelFor: (weapon: string) => {
+      note('prefetchWeapon', weapon);
+    }
   };
   const rig = {
     ...releasable('rig'),
@@ -307,6 +315,10 @@ const bed = (options: Options = {}) => {
   const decals = {
     /** The decal add hook. */
     add: () => undefined,
+    /** Records when background footprint textures can be drawn. */
+    attachTextures: () => {
+      note('decals.attachTextures');
+    },
     group: decalsGroup,
     /** The stats handler of this fake or option. */
     stats: () => ({})
@@ -329,6 +341,10 @@ const bed = (options: Options = {}) => {
   const matchEffects = {
     ...releasable('matchEffects'),
     /** Records the emitters handed over. */
+    attachCannon: (cannon: unknown) => {
+      note('matchEffects.attachCannon', cannon);
+    },
+    /** Records the world emitters attached during composition. */
     attachWorldEmitters: (emitters: unknown) => {
       note('matchEffects.attachWorldEmitters', emitters);
     }
@@ -514,14 +530,15 @@ const bed = (options: Options = {}) => {
     /** The subscribe handler of this fake or option. */
     subscribe: () => () => undefined
   };
+  const controller = new AbortController();
   const context = {
     audio: 'audio',
     bus,
     canvas: 'canvas',
     debug: undefined,
     disposer,
+    events: createEventBus<SceneEvent>(),
     gpu: 'gpu',
-    ktx: 'ktx',
     page: {
       /** The share room handler of this fake or option. */
       shareRoom: (room: unknown) => {
@@ -529,7 +546,11 @@ const bed = (options: Options = {}) => {
       }
     },
     renderer,
-    signal: new AbortController().signal,
+    signal: controller.signal,
+    textures: {
+      /** The scene owns its pending texture replacements. */
+      scene: () => releasable('sceneTextures')
+    },
     viewport
   } as unknown as SceneContext<EngineContext>;
   const params = {
@@ -578,6 +599,7 @@ const bed = (options: Options = {}) => {
     args,
     bus,
     context,
+    controller,
     data,
     debugInspector,
     debugSeamModule,
@@ -628,6 +650,10 @@ const compose = async (options: Options = {}) => {
     throw composed;
   }
 
+  expect(setup.args.loadSingleCannonEffects).toBeUndefined();
+  setup.context.events.emit({ type: 'scene:ready' });
+  await Promise.resolve();
+  await Promise.resolve();
   return { ...setup, composed };
 };
 
@@ -646,7 +672,9 @@ describe('the boot order', () => {
     const { args, order } = await compose();
 
     expect(first(args, 'createMatchWorld').gpu).toBe('gpu');
-    expect(first(args, 'createMatchWorld').ktx).toBe('ktx');
+    expect(first(args, 'createMatchWorld').textures).toBe(
+      first(args, 'createShapeLoaders').textures
+    );
     expect(order.indexOf('createMatchDriver')).toBeGreaterThan(
       order.indexOf('createMatchWorld')
     );
@@ -655,10 +683,13 @@ describe('the boot order', () => {
   test('the driver gets the shape loaders over the engine cache, the loader and the match lighting', async () => {
     const { args } = await compose();
 
-    expect(first(args, 'createShapeLoaders')).toEqual({
+    const { textures, ...options } = first(args, 'createShapeLoaders');
+    expect(typeof (textures as { loadTexture: unknown }).loadTexture).toBe(
+      'function'
+    );
+    expect(options).toEqual({
       geometryDetail: { scale: 1 },
       gpu: 'gpu',
-      ktx: 'ktx',
       lighting: { lighting: true }
     });
     expect(first(args, 'createMatchDriver').loaders).toBe('loaders');
@@ -739,7 +770,8 @@ describe('the effects', () => {
     expect(lightning.terrainCast).toBe('terrain-cast');
     expect(typeof lightning.session).toBe('function');
     expect(effects.lightning).toEqual({ lightning: true });
-    expect(effects.cannon).toBeDefined();
+    expect(effects.cannon).toBeUndefined();
+    expect(args['matchEffects.attachCannon']?.[0]).toBeDefined();
     expect(effects.decals).toBeDefined();
     expect(effects.footprints).toBeDefined();
     expect(order.indexOf('createMatchEffects')).toBeGreaterThan(
@@ -768,7 +800,9 @@ describe('the effects', () => {
     const cannon = first(args, 'loadSingleCannonEffects');
 
     expect(cannon.castRay).toBe('ray-cast');
-    expect(cannon.ktx).toBe('ktx');
+    expect(
+      typeof (cannon.textures as { loadTexture: unknown }).loadTexture
+    ).toBe('function');
     expect(cannon.wasm).toBe('wasm');
   });
 });
@@ -981,12 +1015,12 @@ describe('the scene the loop drives', () => {
 });
 
 describe('the scope disposer', () => {
-  test("holds the camera rig's release, so an aborted transition frees it", async () => {
+  test('an aborted transition releases the camera rig and pending texture replacements', async () => {
     const { disposer, order } = await compose();
 
-    expect(disposer.size()).toBe(1);
     disposer.dispose();
     expect(order).toContain('dispose rig');
+    expect(order).toContain('dispose sceneTextures');
   });
 });
 
@@ -1070,6 +1104,24 @@ describe('what the scene adds to the scene graph', () => {
 
     expect(added).toContain(decalsGroup);
     expect(added).toContain(effectsGroup);
+  });
+
+  test('leaving while the combat assets load releases their GPU resources on arrival', async () => {
+    const setup = bed();
+    const composed = await composeMatch(setup.context, setup.data, setup.fakes);
+    expect(composed).not.toBeInstanceOf(Error);
+    const received: string[] = [];
+    setup.context.events.on('asset:prefetch', ({ name }) =>
+      received.push(name)
+    );
+    setup.context.events.on('asset:ready', ({ name }) => received.push(name));
+    setup.context.events.emit({ type: 'scene:ready' });
+    setup.controller.abort();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(received).toEqual(['combat-effects']);
+    expect(setup.added).not.toContain(setup.effectsGroup);
+    expect(setup.order).toContain('dispose effects');
   });
 
   test('the loaded world emitters are in the scene, handed to the effects and to the warm-up', async () => {
@@ -1349,8 +1401,8 @@ describe('the warm-up stage wiring', () => {
 
     expect(deps.stage.roster).toEqual({
       botDefs: ['Bot01Shape'],
-      deployed: [],
-      weapons: ['SingleCannon']
+      requiredOnly: true,
+      weapons: []
     });
     expect(stage.driver).toBe(driver);
     expect(Object.keys(stage).toSorted()).toEqual([

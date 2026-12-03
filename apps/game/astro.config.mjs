@@ -13,7 +13,8 @@ import {
   devAssetsIndex,
   devFeatureManifest,
   devShapes,
-  resolveDevRoute
+  resolveDevRoute,
+  textureVariantIndex
 } from './dev-routes.mjs';
 import { paraglideOptions } from './i18n.mjs';
 import { offlineBuild } from './src/pwa/build/integration.ts';
@@ -24,8 +25,7 @@ const APP = fileURLToPath(new URL('./', import.meta.url));
 
 /**
  * Serves the demo scene's and the match's inputs from `work/` and the built packages, in the dev server only, through the
- * allow-list in `dev-routes.mjs` (shared with the static release stager, `stage-release.mjs`). Original and converted
- * game files are never committed (INV-ORIGINALS-005), so `apply: 'serve'` keeps this plugin out of `astro build`.
+ * allow-list in `dev-routes.mjs` (shared with the static release stager, `stage-release.mjs`). Release builds read the client’s pinned asset directory.
  * @returns {import('vite').Plugin} the plugin
  */
 const devAssets = () => ({
@@ -40,7 +40,9 @@ const devAssets = () => ({
       const documents = {
         '/assets/dev/index.json': devAssetsIndex,
         '/assets/dev/shapes.json': devShapes,
-        '/manifest.json': devFeatureManifest
+        '/manifest.json': devFeatureManifest,
+        // The reviewed-art tiers beside each texture and shape (`work/texture-contract.md`).
+        '/texture-variants.json': textureVariantIndex
       };
 
       if (Object.hasOwn(documents, pathname)) {

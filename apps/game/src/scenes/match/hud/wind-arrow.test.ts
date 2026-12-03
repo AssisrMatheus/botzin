@@ -1,28 +1,13 @@
 // T-400 (validator V14, WA7): the wind compass redraws its target exactly when its pose changes. `render` draws only on
 // `pose3d(...) || resized || !drawn`, so the pose branch is the one path from a new wind to a new drawing.
-import { afterAll, describe, expect, mock, test } from 'bun:test';
-import * as gltfModule from 'three/addons/loaders/GLTFLoader.js';
+import { describe, expect, test } from 'bun:test';
 import { Group, type Matrix4Tuple, type Vector2 } from 'three/webgpu';
 
-// Bun patches a mocked module in place: keep the real exports to put back (T-370 lesson, handoff 6).
-const realGltf = { ...gltfModule };
-
-/** A loader that resolves an empty shape, so no network or GPU is needed. */
-const FakeLoader = function FakeLoader() {
-  return {
-    /** The shape: an empty group (no meshes, so no materials to replace). */
-    loadAsync: () => Promise.resolve({ scene: new Group() })
-  };
+/** The scene's world shape loader, standing in: an empty shape (no meshes, so no materials to replace), no network or GPU. */
+const SHAPES = {
+  /** The shape. */
+  loadGltf: () => Promise.resolve({ scene: new Group() })
 };
-
-void mock.module('three/addons/loaders/GLTFLoader.js', () => ({
-  ...realGltf,
-  GLTFLoader: FakeLoader
-}));
-
-afterAll(() => {
-  void mock.module('three/addons/loaders/GLTFLoader.js', () => realGltf);
-});
 
 /** A renderer stand-in that counts the arrow's renders; nothing else it does is read here. */
 const fakeRenderer = () => {
@@ -65,7 +50,7 @@ const STAGE = { cssHeight: 600, cssWidth: 800 };
 describe('createWindArrow redraw rule', () => {
   test('draws on the first frame, not again for the same inputs, and once for a new wind', async () => {
     const { createWindArrow } = await import('./wind-arrow.ts');
-    const arrow = await createWindArrow();
+    const arrow = await createWindArrow(SHAPES);
 
     if (arrow instanceof Error) throw arrow;
 
@@ -94,7 +79,7 @@ describe('the wind compass at the canvas HUD zoom (T-420)', () => {
   /** The box the compass shows on its layer for one frame at `zoom` (unset: the default). */
   const shownBox = async (zoom: number | undefined) => {
     const { createWindArrow } = await import('./wind-arrow.ts');
-    const arrow = await createWindArrow();
+    const arrow = await createWindArrow(SHAPES);
 
     if (arrow instanceof Error) throw arrow;
 

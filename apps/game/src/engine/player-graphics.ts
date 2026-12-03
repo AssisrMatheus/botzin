@@ -1,6 +1,7 @@
 // spec: docs/specs/ui/classic-menu.md#options-access
 import {
   isBuilt,
+  isLevel,
   type Level,
   normaliseValue,
   SETTINGS,
@@ -14,6 +15,7 @@ import {
   readPlayerValue,
   writePlayerValue
 } from '../classic-network/profile-storage.ts';
+import { readSavedPlayerSettings } from './player-settings.ts';
 
 /** The graphics choices supported by the active renderer. */
 type PlayerGraphicsTarget = {
@@ -31,6 +33,7 @@ export const playerGraphicsSections = {
     'limitFps',
     'antiAliasing',
     'resampleSharpness',
+    'textureQuality',
     'textureFiltering'
   ],
   effects: [
@@ -117,6 +120,9 @@ function read(): Values {
 let saved: undefined | Values;
 let live: PlayerGraphicsTarget | undefined;
 let activeLoop: Pick<Loop, 'isRunning' | 'start' | 'stop'> | undefined;
+/** Dev/debug session override for Texture quality (`graphics.textureQuality`); never written in production. */
+let debugTextureQuality: Level | undefined;
+
 /** Validates and commits the selected graphics settings as one renderer and profile update. */
 // spec: docs/specs/ui/classic-menu.md#graphics-benchmark
 export function applyPlayerGraphicsSettings(values: Readonly<Values>) {
@@ -127,6 +133,7 @@ export function applyPlayerGraphicsSettings(values: Readonly<Values>) {
     patch[id] = value;
   }
   if (live?.setMany(patch) instanceof Error) return false;
+  if (Object.hasOwn(patch, 'textureQuality')) debugTextureQuality = undefined;
   saved = { ...(saved ?? read()), ...patch };
   writePlayerValue('graphics', JSON.stringify(saved), storageKey);
   return true;
@@ -147,6 +154,11 @@ export function attachPlayerGraphics(
       activeLoop = undefined;
     }
   };
+}
+
+/** True while a dev/debug session lever or command overrides Texture quality. */
+export function hasDebugTextureQuality() {
+  return debugTextureQuality !== undefined;
 }
 
 /**
@@ -170,6 +182,24 @@ export function playerGraphicsValue(
     (saved ??= read())[setting.id] ??
     valueAtLevel(setting, baseline)
   );
+}
+
+/**
+ * Reads the active Texture quality tier (`classic` | `low` | `medium` | `high` | `ultra`) for the next scene load.
+ * Pure synchronous read matching `ReadTextureQuality` (`work/texture-setting.md`).
+ */
+// spec: docs/modern-rendering/quality-tiers.md#texture-quality
+export function readTextureQuality(): Level {
+  if (debugTextureQuality !== undefined) return debugTextureQuality;
+  const active = live?.get('textureQuality');
+  if (isLevel(active)) return active;
+  const values = (saved ??= read());
+  if (isLevel(values.textureQuality)) return values.textureQuality;
+  if (Object.keys(values).length === 0) {
+    const legacy = readSavedPlayerSettings();
+    if (legacy !== undefined) return legacy.graphicsQuality;
+  }
+  return 'classic';
 }
 
 /** Restores the Video controls from the same Classic preset used by the renderer. */
@@ -212,11 +242,17 @@ export function applyModernVideoSettings() {
   return applyPlayerGraphicsSettings(modernExperienceSettings());
 }
 
+/** Sets or clears the dev/debug session override for Texture quality (never called in production). */
+export function setDebugTextureQuality(level: Level | undefined) {
+  debugTextureQuality = level;
+}
+
 /** Applies an approved edit before saving it. Refused changes leave the last good choice intact. */
 export function setPlayerGraphics(id: string, raw: unknown) {
   const value = checked(id, raw);
   if (value === undefined || live?.set(id, value) instanceof Error)
     return false;
+  if (id === 'textureQuality') debugTextureQuality = undefined;
   saved = { ...(saved ?? read()), [id]: value };
   writePlayerValue('graphics', JSON.stringify(saved), storageKey);
   return true;

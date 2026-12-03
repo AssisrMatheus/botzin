@@ -12,7 +12,7 @@ ready when its bundles do. All of it runs on the action path: nothing here is to
 ```text
 engine:  asset runtime ── fetch queue (high, low) ── decode pool ── bundle cache (reference counts, grace eviction)
                 │
-scene:   scene asset scope ── plan lanes (blocking, deferred) ── leases ── readiness outcomes
+scene:   scene asset scope ── plan lanes (blocking, prefetch) ── leases ── readiness outcomes
                 │
 engine:  GPU content caches ── shape templates, animation data, textures, audio buffers (shared, content-keyed)
 ```
@@ -52,9 +52,9 @@ signal. It is the scene's only way to reach assets, and it acts like a smart ref
 pattern): it holds the leases and gives them all back when the scene goes.
 
 ```ts
-type AssetPlan = { blocking: readonly string[]; deferred: readonly string[] };
+type AssetPlan = { blocking: readonly string[]; prefetch: readonly string[] };
 
-scope.load(plan); // start both lanes; resolve when the blocking lane is ready
+scope.load(plan); // register both lanes and wait for required assets
 scope.get(name); // sync: a loaded bundle; a returned error if it was not loaded
 scope.whenReady(name); // async: a readiness outcome, never a rejection
 scope.acquireOne(name, priority); // a lease decided while the scene runs, outside the plan
@@ -62,7 +62,7 @@ scope.releaseOne(name); // give one such lease back
 scope.dispose(); // release every lease this scope holds
 ```
 
-- `load` registers every planned name before awaiting any, so `whenReady` can be asked about a deferred bundle the
+- `load` registers every planned name before awaiting any, so `whenReady` can be asked about a prefetch bundle the
   moment `create` runs.
 - `whenReady` never acquires: the lane's request is the one every waiter shares, and acquiring again would leak a
   lease.
@@ -88,15 +88,14 @@ resolves for every ending cannot become an unhandled rejection when nobody was l
 
 ## Required and deferred
 
-`planAssets(data)` sorts every bundle a scene names into two lanes.
+The plan names required bundles in `blocking` and upcoming bundles in `prefetch`. The scope registers both before waiting for the first frame.
 
-| Lane         | Holds                                                                                | Gates                                          |
-| ------------ | ------------------------------------------------------------------------------------ | ---------------------------------------------- |
-| **blocking** | Everything visible in the first frame, everything the scene cannot run without       | `create`: it runs only when all are ready      |
-| **deferred** | Things that first appear later with enough lead time, or that can be dropped if late | nothing; they keep loading after `scene:ready` |
+| Loading policy | First request                               | Effect on scene readiness                         |
+| -------------- | ------------------------------------------- | ------------------------------------------------- |
+| Required       | During the transition                       | Every required load must succeed before creation. |
+| Prefetch       | On `scene:ready`, with low request priority | The scene is already active.                      |
+| Deferred       | When a consumer calls `acquireOne`          | The scene can run without it.                     |
 
-- **Both lanes start together.** The deferred lane uses the `low` priority, so it fills idle network capacity without
-  delaying the blocking lane.
 - **Only the blocking lane moves the loading bar.** Its byte total is known from the manifests before the files arrive;
   progress only moves forward. It counts each planned blocking bundle's own files, not its dependencies'. A bundle
   another scope was already loading reported its earlier chunks there: the scope tops its count up to the bundle's
@@ -107,17 +106,16 @@ resolves for every ending cannot become an unhandled rejection when nobody was l
   undrawn.
 - **The simulation never waits for an asset.** Sim data is not an asset ([versions](../../release/versions.md#what-belongs-to-which)),
   so nothing the sim reads can be deferred and nothing deferred can change an outcome.
-- For the match: the map, the bots present, their mounted weapons and the HUD are blocking; field items, weapons not yet
-  mounted and effect shapes for events that have not happened yet are deferred. Anything that can appear in the first
-  seconds of a match is blocking, because a late asset is a visible difference from the original.
+
+The match reads individual files from the pinned game-files route. Its first-frame world and roster are required. Footprints and combat effects start on `scene:ready` and emit `asset:prefetch` followed by `asset:ready` or `asset:failed` on the scene bus. Field items and deployed shapes load when requested by an entity. Texture and model requests emit `asset:request` with their logical URL and scheduling lane, followed by `asset:ready` or `asset:failed` when decoding settles. The background lane never contributes bytes to the initial loading bar.
 
 ## Sync and async access
 
-| The scene needs a bundle that is…             | It calls                             | Example                                   |
-| --------------------------------------------- | ------------------------------------ | ----------------------------------------- |
-| known before it starts, and required          | planned `blocking`, then `get`       | the map, the bots of the match            |
-| known before it starts, not required at first | planned `deferred`, then `whenReady` | field items, effect shapes                |
-| chosen while it runs                          | `acquireOne` / `releaseOne`          | the customisation scene's selected weapon |
+| The scene needs a bundle that is…             | It calls                             | Example                                  |
+| --------------------------------------------- | ------------------------------------ | ---------------------------------------- |
+| known before it starts, and required          | planned `blocking`, then `get`       | the map, the bots of the match           |
+| known before it starts, not required at first | planned `prefetch`, then `whenReady` | the roster’s weapon effects              |
+| chosen while it runs                          | `acquireOne` / `releaseOne`          | a deployed field item or selected weapon |
 
 `get` is synchronous because `create` runs only after the blocking lane is ready. Calling it for a deferred name is a
 returned error, never a silent wait.
@@ -185,7 +183,7 @@ load)` is the same for a builder that loads (callers of one id in flight share o
 
 - The runtime with a fake fetch: de-duplication, priority order, one retry, no retry after abort, reference counts
   with dependencies, grace eviction and its cancellation, failure leaving no entry.
-- The scope: blocking resolves before deferred, readiness outcomes for every ending, `acquireOne` released on dispose,
+- The scope: blocking resolves before prefetch, readiness outcomes for every ending, `acquireOne` released on dispose,
   double release ignored, no lease left after dispose.
 - Each scene's `planAssets` with plain data: the blocking set covers the first frame.
 - After a scene is disposed and the grace period passes, the bundle cache's entry count returns to its baseline. The GPU
@@ -197,6 +195,8 @@ load)` is the same for a builder that loads (callers of one id in flight share o
   the over-budget diagnostic is logged once with the figures.
 
 ## Covers
+
+- `apps/game/src/engine/textures/` loads the selected KTX2 files and reports required, prefetch and deferred world assets. A live quality change keeps current textures bound until each replacement arrives.
 
 - `apps/game/src/engine/assets/` the asset runtime (fetch queue, decode pool, bundle cache), the scene asset scope and
   its state, readiness, manifest validation, the GPU content cache, and the dev server's `/__dev/` fetch helpers

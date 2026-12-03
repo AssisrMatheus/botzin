@@ -29,32 +29,12 @@ import {
   NoColorSpace,
   type Node,
   RepeatWrapping,
-  Texture
+  type Texture
 } from 'three/webgpu';
 
 import { markEmittedColour } from '../stack/features/emissive/emissive-output.ts';
 import { SHADOWLESS } from '../stack/scene-lighting.ts';
 import { missionWallParams } from './mission-area-wall-params.ts';
-
-/**
- * Loads the wall texture with its colour kept under transparent texels. A decoded `<img>` is premultiplied, which turns
- * the file's white `alpha 0` texels (`work/assets/data/textures/wire.png`: RGBA, 8 bit, no palette) black, and the
- * filter then darkens every line; the original's `GBitmap` keeps them (`vendor/tge14/$HWNDPARENT/engine/dgl/bitmapPng.cc:226`,
- * `png_set_expand`, RGBA as stored) and the texture manager uploads them unchanged. The image is not flipped: row 0 is
- * `v = 0` as in GL.
- */
-export const loadWallTexture = async (url: string): Promise<Texture> => {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: HTTP ${String(response.status)}`);
-  const bitmap = await createImageBitmap(await response.blob(), {
-    colorSpaceConversion: 'none',
-    premultiplyAlpha: 'none'
-  });
-  const map = new Texture(bitmap);
-  map.flipY = false;
-  map.needsUpdate = true;
-  return map;
-};
 
 /** A side is drawn only when the camera is nearer than this along the side's axis (float at bin:0x725694, `fcom` at 0x497e13). */
 export const WALL_FADE_DISTANCE = 40;

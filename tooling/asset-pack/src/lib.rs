@@ -37,6 +37,7 @@ pub mod produce;
 pub mod push;
 pub mod refs;
 pub mod report;
+pub mod reviewed_ktx;
 pub mod script;
 
 use std::fs;
@@ -91,12 +92,12 @@ impl Layout {
     ///
     /// # Errors
     ///
-    /// [`PackError::Refused`] if the output is outside `work/` (INV-ORIGINALS-002).
+    /// [`PackError::Refused`] if the output is outside `work/`.
     pub fn new(root: &Path, out: Option<&Path>) -> Result<Self, PackError> {
         let out = out.map_or_else(|| root.join("work").join("converted"), Path::to_path_buf);
         if !out.starts_with(root.join("work")) {
             return Err(PackError::Refused(format!(
-                "the output {} is outside work/ (INV-ORIGINALS-002)",
+                "the output {} is outside work/",
                 out.display()
             )));
         }

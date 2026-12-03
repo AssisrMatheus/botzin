@@ -410,6 +410,7 @@
   "menu_video_target_fps": "Target fps",
   "menu_video_target_resolution": "Target resolution",
   "menu_video_texture_filtering": "Texture filtering",
+  "menu_video_texture_quality": "Texture quality",
   "menu_video_volumetrics_quality": "Volumetrics quality",
   "menu_weapon": "Weapon",
   "menu_wind": "Wind",

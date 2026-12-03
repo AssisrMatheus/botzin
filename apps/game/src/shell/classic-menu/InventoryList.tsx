@@ -7,6 +7,7 @@ import {
 import { createMemo } from 'solid-js';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import { inventoryArtUrl } from './menu-assets.ts';
 import { weaponManual } from './weapon-manual.ts';
 
 export type { InventoryMode };
@@ -121,7 +122,11 @@ export function InventoryList(props: {
         equipped: isEquipped,
         genMismatch,
         ht: item.ht,
-        iconSrc: `${props.artRoot}/inventory/${String(item.id)}${currentMode === 'shop' ? '_big' : ''}.png`,
+        iconSrc: inventoryArtUrl(
+          props.artRoot,
+          item.id,
+          currentMode === 'shop'
+        ),
         id: item.id,
         iq: item.iq,
         label: props.label(item),

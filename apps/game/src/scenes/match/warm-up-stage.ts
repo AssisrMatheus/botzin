@@ -34,6 +34,8 @@ export type StageRoster = Readonly<{
    * drawn as a `staticShape` with the weapon's id (T-505).
    */
   deployed?: readonly string[];
+  /** Warm only the visible roster while the scene is still loading. */
+  requiredOnly?: boolean;
   /** The distinct weapons, in first-seen order. */
   weapons: readonly string[];
 }>;
@@ -357,7 +359,7 @@ export const runStage = async (
   roster: StageRoster,
   signal: AbortSignal
 ) => {
-  const setup = buildStage(roster);
+  const setup = buildStage(roster, roster.requiredOnly ? [] : undefined);
   const { effects, hud } = deps;
   const random = effects?.randomState.save();
   let restoreCamera: (() => void) | undefined;

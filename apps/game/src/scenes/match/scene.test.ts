@@ -120,7 +120,7 @@ describe('the match scene definition', () => {
 
     const created = await definition.create(sceneContext, data);
 
-    expect(plan).toEqual({ blocking: [], deferred: [] });
+    expect(plan).toEqual({ blocking: [], prefetch: [] });
     expect(created).toBe(scene);
     expect(log).toEqual(['resolved', 'planned', 'create world_1 local']);
     // Nothing is activated, drawn or released by the definition: the manager drives the scene.

@@ -1,4 +1,3 @@
-import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 // The shared half of a shape template (T-390): what every scene's copy of a shape holds in common, built once per shape
 // and kept in the engine's GPU content cache. It is the loaded glTF with its detail levels, collision details dropped and
 // its materials still the loader's (no lighting in them), the sequence table and the rig data. A scene's template
@@ -6,16 +5,17 @@ import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 // lighting state and a cached source is never edited.
 import type { AnimationClip, Material, Object3D } from 'three/webgpu';
 
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Mesh, SkinnedMesh, Texture } from 'three/webgpu';
 
 import type {
   GpuBuild,
   GpuContentCache
 } from '../../engine/assets/gpu-cache.ts';
+import type { WorldTextures } from '../../engine/textures/world-textures.ts';
 import type { RigData } from '../animation/thread-pose.ts';
 
 import { createFileHashLookup } from '../../engine/assets/file-hashes.ts';
+import { onTexturePixelsReplaced } from '../../engine/textures/live-textures.ts';
 import { extractRig } from '../animation/rig-data.ts';
 import { type IflMaterials, loadIflMaterials } from './ifl.ts';
 
@@ -103,7 +103,8 @@ export const rigBytes = (rig: RigData) => {
 export const shapeBytes = (
   root: Object3D,
   rig: RigData,
-  ifl?: IflMaterials
+  ifl?: IflMaterials,
+  onTexture?: (texture: Texture, bytes: number) => void
 ) => {
   const geometries = new Set<unknown>();
   const textures = new Set<Texture>();
@@ -115,7 +116,9 @@ export const shapeBytes = (
         const texture = value as Texture;
         if (textures.has(texture)) continue;
         textures.add(texture);
-        total += textureBytes(texture);
+        const bytes = textureBytes(texture);
+        total += bytes;
+        onTexture?.(texture, bytes);
       }
     }
   };
@@ -229,9 +232,9 @@ export const selectNamedClips = (animations: readonly AnimationClip[]) => {
  */
 export const loadShapeSource = async (
   url: string,
-  ktx: KTX2Loader
+  textures: WorldTextures
 ): Promise<ShapeSource> => {
-  const gltf = await new GLTFLoader().setKTX2Loader(ktx).loadAsync(url);
+  const gltf = await textures.loadGltf(url);
 
   const dropped: Object3D[] = [];
 
@@ -286,7 +289,10 @@ export const loadShapeSource = async (
 };
 
 /** Loads the source of a shape; the real one reads the glTF at `url` (a test passes a stand-in). */
-export type ShapeLoad = (url: string, ktx: KTX2Loader) => Promise<ShapeSource>;
+export type ShapeLoad = (
+  url: string,
+  textures: WorldTextures
+) => Promise<ShapeSource>;
 
 /**
  * Leases the shape at `url` from the engine's GPU content cache, building its source the first time (the cache keeps it
@@ -296,26 +302,58 @@ export type ShapeLoad = (url: string, ktx: KTX2Loader) => Promise<ShapeSource>;
 export const acquireShapeSource = async (
   cache: GpuContentCache,
   url: string,
-  ktx: KTX2Loader,
+  textures: WorldTextures,
   load: ShapeLoad = loadShapeSource,
   hashOf: (url: string) => Promise<string | undefined> = shapeHash
 ): Promise<{ readonly release: () => void; readonly source: ShapeSource }> => {
+  // One entry per shape, keyed by its classic file (the hashes name classic files): the texture quality changes only its
+  // textures, which the scene view swaps in place (`world-textures.ts`), so geometry and rig are built once.
+  await textures.prepare();
   const hash = await hashOf(url);
   // A dev file absent from the manifest falls back to its URL.
   const id = cache.idOf(hash ?? url);
 
   return cache
     .acquireAsync(id, async (): Promise<GpuBuild<ShapeSource>> => {
-      const source = await load(url, ktx);
+      const source = await load(url, textures);
+
+      const unwatch: (() => void)[] = [];
+      let bytes = shapeBytes(
+        source.scene,
+        source.rig,
+        source.ifl,
+        (texture, initial) => {
+          let previous = initial;
+          unwatch.push(
+            onTexturePixelsReplaced(texture, () => {
+              const current = textureBytes(texture);
+              const delta = current - previous;
+              previous = current;
+              bytes += delta;
+              cache.adjustBytes(id, delta);
+            })
+          );
+        }
+      );
 
       return {
-        bytes: shapeBytes(source.scene, source.rig, source.ifl),
+        /** Includes any replacement that finished before the asynchronous cache insertion. */
+        get bytes() {
+          return bytes;
+        },
         /** Frees the geometry, the textures and the loader's materials. */
         dispose: () => {
+          for (const stop of unwatch) stop();
           disposeShapeResources(source.scene, source.ifl);
         },
         value: source
       };
+    })
+    .then(async (source) => {
+      // A source an earlier scene built may hold another quality's textures: this scene's view adopts it and brings it
+      // to its own quality in place (a failed swap keeps the previous file, which is valid KTX2).
+      await textures.adoptModel(source.scene);
+      return source;
     })
     .then((source) => ({
       /** Gives the lease back once; the entry stays cached. */

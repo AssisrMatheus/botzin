@@ -14,10 +14,13 @@ The workflow only builds and deploys: lint, tests, e2e and Classic run before th
 
 ## Release inputs
 
-`originals/game/base` supplies the working asset tree. The archive under `originals/release/` supplies converted render data, menu art, derived map documents and the assets index. Its LFS object pins the input bytes for CI. When the conversion output changes, refresh the archive from the prepared checkout before publishing. The extraction paths are relative to the repository root.
+`originals/game/base` supplies the working asset tree. The archive under `originals/release/` supplies converted render data, menu art, derived map documents and the assets index. Its LFS object pins the input bytes for CI. Keep reviewed and baked texture outputs in the private texture pack. When refreshing simulation data, restore the archived baseline into a temporary directory and archive its converted files alongside the new simulation and index. Run from the repository root.
 
 ```sh
-tar --zstd -cf originals/release/browser-inputs.tar.zst work/converted work/sim/dev apps/game/public/assets
+baseline=$(mktemp -d)
+tar --zstd -xf originals/release/browser-inputs.tar.zst -C "$baseline" work/converted
+tar --zstd -cf "$baseline/browser-inputs.tar.zst" -C "$baseline" work/converted -C "$PWD" work/sim/dev apps/game/public/assets
+mv "$baseline/browser-inputs.tar.zst" originals/release/browser-inputs.tar.zst
 ```
 
 Refresh it whenever the content fixture changes and `work/sim/dev` is re-derived. `stage-release` refuses a derived pack whose manifest names another content source than the committed fixture, and `apps/game/src/engine/versions/release-content.test.ts` checks the archive the same way wherever LFS is hydrated.
@@ -29,3 +32,9 @@ The archive is a build input. The static host receives the files selected by sta
 Run `pnpm --filter @botzin/game test:offline <site-root>` against the published HTTPS origin for a complete offline download and a solo match. Run `pnpm --filter @botzin/game test:classic-menu <dated-client-url> <capture-dir>` for the two-browser room, chat, reconnect and two-round cycle. Append `--relay` to exercise the encrypted WebSocket path or `--sandbox` for a sandbox room.
 
 Run `pnpm --filter @botzin/game test:classic-teams <dated-client-url> 8` for eight independent browser profiles in one Classic match. The harness checks seat assignment, confirmed ticks, chat, refresh and an explicit departure.
+
+## Reviewed texture pack
+
+`apps/game/texture-pack.json` pins the SHA-256 of an immutable private GitHub Release asset and of the [reviewed recipes](../upscaling/reviewed-textures.jsonl). The release is tagged `texture-pack-<sha256>` and contains `texture-pack.tar.zst`. The publish job verifies both digests and extracts the texture overlay after the original browser inputs. The normal release stager indexes the individual files under the client's pinned assets version and uploads them to Cloudflare. Players request files by scene, tier and use. The archive stays on the build side.
+
+For a fresh local checkout, download the asset with `gh release download "texture-pack-<sha256>" --pattern texture-pack.tar.zst --dir work`, verify its SHA-256 against the pin, and extract it at repository root after the browser inputs. Baking a replacement produces a new archive digest and tag. A rollback restores the earlier pin and its matching recipe list.

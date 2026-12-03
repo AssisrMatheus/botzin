@@ -18,10 +18,14 @@ import { DEFAULT_GPU_BUDGET_BYTES } from '../../engine/engine.ts';
 import { createFrameLimiter } from '../../engine/frame-limiter.ts';
 import {
   createKtxLoader,
-  loadPackTexture,
   loadTextureSelections,
   parseTextureSelections
 } from '../../engine/ktx-textures.ts';
+import { readTextureQuality } from '../../engine/player-graphics.ts';
+import {
+  createWorldTextures,
+  NO_TEXTURE_VARIANTS
+} from '../../engine/textures/world-textures.ts';
 import { createWebGpuRenderer } from '../../engine/webgpu.ts';
 import {
   createGraphicsSettings,
@@ -107,15 +111,23 @@ export const loadLobbyWorld = async (
     0.1,
     environment.sky.visibleDistance
   );
-  const ktx = createKtxLoader(
-    renderer,
-    pack === undefined
-      ? undefined
-      : `${import.meta.env.BASE_URL.replace(/\/$/u, '')}/basis/`
-  );
-  scope.add(() => {
-    ktx.dispose();
+  // This canvas's own renderer gets its own texture loader: one KTX2 transcoder bound to its device, freed with it.
+  const textures = createWorldTextures({
+    ...(pack === undefined
+      ? {}
+      : {
+          /** A released lobby reads its bundle through `pack.url`, which `textures.assetUrl` tiers; no game-file index. */
+          fetchVariants: () => Promise.resolve(NO_TEXTURE_VARIANTS)
+        }),
+    ktx: createKtxLoader(
+      renderer,
+      pack === undefined
+        ? undefined
+        : `${import.meta.env.BASE_URL.replace(/\/$/u, '')}/basis/`
+    ),
+    readQuality: readTextureQuality
   });
+  scope.add(textures.dispose);
   const gpu = createGpuContentCache({ budgetBytes: DEFAULT_GPU_BUDGET_BYTES });
   scope.add(gpu.dispose);
   // A soft front light keeps the paint and visor readable when an authored spawn faces away from the mission sun.
@@ -138,14 +150,14 @@ export const loadLobbyWorld = async (
     environment,
     fullTerrain: false,
     interiorHazeOnly: false,
-    ktx,
     lightmap,
     /** Decodes the pack-selected image with this renderer's texture loader. */
-    loadTexture: (url) => loadPackTexture(ktx, url),
+    loadTexture: (url) => textures.loadTexture(url),
     map,
     previewLayers: 0,
     selections,
-    terrainData: terrain
+    terrainData: terrain,
+    textures
   });
   if (world instanceof Error) throw world;
   signal.throwIfAborted();
@@ -293,6 +305,6 @@ export const loadLobbyWorld = async (
     graphics,
     /** Loads a member from the converted shapes. */
     load: (member: Parameters<typeof loadLobbyActor>[0], abort: AbortSignal) =>
-      loadLobbyActor(member, choices, ktx, lighting, gpu, abort, pack)
+      loadLobbyActor(member, choices, textures, lighting, gpu, abort, pack)
   };
 };

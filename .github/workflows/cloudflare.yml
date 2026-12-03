@@ -152,6 +152,16 @@ jobs:
           dated='^[1-9][0-9]{3}-([1-9]|1[0-2])-([1-9]|[12][0-9]|3[01])-([0-9]|1[0-9]|2[0-3])\.([0-9]|[1-5][0-9])\.([0-9]|[1-5][0-9])$'
           echo "known=true" >> "$GITHUB_OUTPUT"
           echo "clients=$(jq -r --arg dated "$dated" '[.clients[] | select(type == "string" and test($dated))] | unique | join(",")' <<< "$answer")" >> "$GITHUB_OUTPUT"
+      - name: Fetch pinned texture pack
+        if: steps.archives.outputs.reuse != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pin=$(jq -er '.sha256 | select(test("^[0-9a-f]{64}$"))' apps/game/texture-pack.json)
+          recipes=$(jq -er '.recipesSha256 | select(test("^[0-9a-f]{64}$"))' apps/game/texture-pack.json)
+          echo "$recipes  docs/upscaling/reviewed-textures.jsonl" | sha256sum --check --strict
+          gh release download "texture-pack-$pin" --repo "$GITHUB_REPOSITORY" --pattern texture-pack.tar.zst --dir "$RUNNER_TEMP"
+          echo "$pin  $RUNNER_TEMP/texture-pack.tar.zst" | sha256sum --check --strict
       - name: Build the stamped release and retain immutable versions
         if: steps.archives.outputs.reuse != 'true'
         env:
@@ -163,6 +173,7 @@ jobs:
           mkdir -p work
           cp -R originals/game/base work/assets
           tar --zstd -xf originals/release/browser-inputs.tar.zst
+          tar --zstd -xf "$RUNNER_TEMP/texture-pack.tar.zst"
           # Only the game and what it loads: its workspace dependencies and the sim module, built in parallel by
           # Turbo (the game's own Astro build runs inside stage:release with the release variables).
           pnpm exec turbo run generate --filter=@botzin/game
@@ -221,6 +232,8 @@ jobs:
             gh release create "$tag" --draft --target "$RELEASE_SHA" --title "Botzin $BOTZIN_VERSION" --notes "Static release used for CDN deployment and retained client versions."
           fi
           if [[ "$REUSE" != true ]]; then
+            # Keep aliases and retained copies of identical textures as hard links inside the recovery archive.
+            hardlink --content work/cloudflare-site
             tar --zstd -cf "$RUNNER_TEMP/site.tar.zst" -C work/cloudflare-site .
             gh release upload "$tag" "$RUNNER_TEMP/site.tar.zst" --clobber
           fi

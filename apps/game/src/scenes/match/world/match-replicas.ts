@@ -1,11 +1,10 @@
 // Dev-only loading of a map's `fxShapeReplicator` shapes (T-264) and the draw of their replicas (`replicated-shapes.ts`,
 // T-230). The replicas' positions come from the simulation (`botzin_sim_replicas_*`), which needs a session; the converted
 // models of the replicators' shapes need only the content, so they load with the scene.
-import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { type Object3D } from 'three/webgpu';
 
+import type { WorldTextures } from '../../../engine/textures/world-textures.ts';
 import type { SceneLighting } from '../../../render-kit/stack/scene-lighting.ts';
 
 import { gameFileUrl } from '../../../engine/assets/game-files.ts';
@@ -77,7 +76,7 @@ export const readReplicators = (content: unknown, mapId: string) => {
 export const loadMatchReplicas = async (
   content: unknown,
   mapId: string,
-  ktx: KTX2Loader,
+  textures: WorldTextures,
   lighting: SceneLighting
 ) => {
   const replicators = readReplicators(content, mapId);
@@ -86,12 +85,11 @@ export const loadMatchReplicas = async (
     return replicators;
   }
 
-  const loader = new GLTFLoader().setKTX2Loader(ktx);
   const models = new Map<string, Object3D>();
 
   for (const { shape } of replicators) {
     if (!models.has(shape)) {
-      const gltf = await loader.loadAsync(replicaModelUrl(shape));
+      const gltf = await textures.loadGltf(replicaModelUrl(shape));
 
       convertNodeMaterials(gltf.scene, lighting);
       models.set(shape, gltf.scene);

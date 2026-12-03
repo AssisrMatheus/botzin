@@ -31,6 +31,12 @@ import {
   type TransitionOutcome
 } from './scenes/scene-manager.ts';
 import {
+  createWorldTextures,
+  type ReadTextureQuality,
+  type TextureVariants,
+  type WorldTextures
+} from './textures/world-textures.ts';
+import {
   bootVersions,
   clientUrl,
   readPublishedClients
@@ -144,6 +150,11 @@ export type EngineContext = {
   readonly page: EnginePage;
   readonly renderer: WebGPURenderer;
   readonly spectators?: SpectatorRole;
+  /**
+   * The renderer's file-backed texture and shape loader: its one KTX2 loader (`ktx`), the texture quality tiers and
+   * one orientation for every texture (`engine/textures/world-textures.ts`).
+   */
+  readonly textures: WorldTextures;
   /** The touch layer's link to the attached controls (`shell/touch/touch-port.ts`), when the page has one. */
   readonly touch?: TouchPort;
   readonly versions: Pick<Versions, 'assets' | 'client'>;
@@ -191,6 +202,8 @@ export type EngineOptions = {
   ) => Promise<Error | WebGPURenderer>;
   /** The debug capability record (debug builds behind `?debug` only). */
   readonly debug?: EngineDebug;
+  /** Reads the tier index of the build's game files; `texture-variants.json` by default. */
+  readonly fetchTextureVariants?: () => Promise<TextureVariants>;
   /** The GPU content cache's total byte budget; `DEFAULT_GPU_BUDGET_BYTES` by default. */
   readonly gpuBudgetBytes?: number;
   /** Loads a scene definition by name: `scenes/registry.ts` `loadSceneDefinition`. */
@@ -201,6 +214,8 @@ export type EngineOptions = {
   readonly pad?: PadPort;
   /** The page's capabilities (`pages/_page.ts` `createPage` on a real page, a fake in a test). */
   readonly page: EnginePage;
+  /** Reads the player's texture quality (`work/texture-setting.md`); `classic` by default. */
+  readonly readTextureQuality?: ReadTextureQuality;
   readonly spectators?: SpectatorRole;
   /** The touch layer's link to the attached controls; the match sets it while its player bindings are attached. */
   readonly touch?: TouchPort;
@@ -243,6 +258,9 @@ export type GpuSeam = Pick<
   GpuContentCache,
   'builds' | 'bytes' | 'entries' | 'flush'
 >;
+
+/** The debug seam over the renderer's texture loader (`window.botzin.textures`): its quality and the refused world files. */
+export type TexturesSeam = Pick<WorldTextures, 'missingKtx2' | 'quality'>;
 
 /** Fetches text under a signal; a failed response rejects with its status. */
 const fetchText = async (url: string, signal: AbortSignal) => {
@@ -294,6 +312,15 @@ export const createEngine = async (
   }
 
   const ktx = (options.createKtx ?? createKtxLoader)(renderer);
+  const textures = createWorldTextures({
+    ...(options.fetchTextureVariants === undefined
+      ? {}
+      : { fetchVariants: options.fetchTextureVariants }),
+    ...(options.readTextureQuality === undefined
+      ? {}
+      : { readQuality: options.readTextureQuality }),
+    ktx
+  });
   // spec: docs/specs/game/engine/engine-and-scene.md#disposal
   const gpu = createGpuContentCache({
     budgetBytes: options.gpuBudgetBytes ?? DEFAULT_GPU_BUDGET_BYTES,
@@ -329,6 +356,7 @@ export const createEngine = async (
     loop,
     page,
     renderer,
+    textures,
     versions,
     viewport
   };
@@ -412,6 +440,11 @@ export const createEngine = async (
     entries: gpu.entries,
     flush: gpu.flush
   } satisfies GpuSeam);
+  // The renderer's texture loader: the quality it reads and the world files it refused for having no KTX2 form.
+  debug?.expose('textures', {
+    missingKtx2: textures.missingKtx2,
+    quality: textures.quality
+  } satisfies TexturesSeam);
 
   /**
    * Releases the scene, the manager, the GPU content cache, the audio context, the loop, the KTX2 loader and the GPU
@@ -430,7 +463,7 @@ export const createEngine = async (
     audio.dispose();
     loop.dispose();
     viewport.dispose();
-    ktx.dispose();
+    textures.dispose();
     void renderer.dispose();
   };
 

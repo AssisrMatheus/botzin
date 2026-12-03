@@ -10,7 +10,7 @@ import { createEventBus, type EventBus } from '../event-bus.ts';
 // spec: docs/specs/game/engine/asset-loading.md#the-scene-asset-scope
 export type AssetPlan = {
   readonly blocking: readonly string[];
-  readonly deferred: readonly string[];
+  readonly prefetch: readonly string[];
 };
 
 /**
@@ -20,8 +20,10 @@ export type AssetPlan = {
 export type SceneAssets = {
   /** Releases every lease this scope holds. */
   readonly dispose: () => void;
-  /** Starts both lanes; resolves when the blocking lane is ready, or to the error that stopped it. */
+  /** Plans both lanes; resolves when the blocking lane is ready, or to the error that stopped it. */
   readonly load: (plan: AssetPlan) => Promise<Error | undefined>;
+  /** Starts registered background requests after activation. */
+  readonly startPrefetch?: () => void;
 };
 
 /** One transition's scope. */
@@ -46,6 +48,7 @@ export const createTransitionScope = (
   const disposer = createDisposer();
   const events = createEventBus<SceneEvent>();
   const assets = createAssets(controller.signal);
+  if (assets.startPrefetch) events.on('scene:ready', assets.startPrefetch);
 
   disposer.add(() => {
     events.dispose();

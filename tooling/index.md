@@ -666,7 +666,11 @@ Example: `pnpm --filter @botzin/content-import start check`
 
 ### asset-pack
 
-`pnpm --filter @botzin/asset-pack start [build|list|encoders|lighting|interior-lighting|sounds|hud|menu-layout|atlas|bundle|check-bundles|push] [--root <repo>] [--out <dir>] [--version <id>] [--app <dir>]... [--lang <dir>] [--ktx <path>] [--mission <stem>]... [--weapon <name>]... [--mvp]`
+`pnpm --filter @botzin/asset-pack start [build|list|encoders|lighting|interior-lighting|sounds|hud|menu-layout|atlas|reviewed-ktx|bundle|check-bundles|push] [--root <repo>] [--out <dir>] [--version <id>] [--app <dir>]... [--lang <dir>] [--selections <jsonl>] [--tiers <list>] [--jobs <n>] [--force] [--dry-run] [--ktx <path>] [--mission <stem>]... [--weapon <name>]... [--mvp]`
+
+`pnpm --filter @botzin/asset-pack start reviewed-ktx --selections <jsonl> [--out <dir>] [--ktx <path>] [--tiers <low,medium,high,ultra>] [--jobs <n>] [--force] [--dry-run]` bakes the reviewed 4x world textures (`game/base/data/`, omitting UI chrome, mission banners and DIF lightmap pages) into versionable KTX2 tiers (`<stem>.<tier>.ktx2` and `<stem>.<tier>.ktx2.glb`) beside the classic files under `--out` (`work/converted` by default, `work/texture-contract.md`). Downscales in linear light with alpha-weighted box filtering (straight alpha, top-row-first `rd` orientation, full mipmaps via `ktx create` 4.4.2 with `--threads 1` per worker across parallel jobs), encodes `low`/`medium` with `BasisLZ` (UASTC for raw water and `<= 16 px`) and `high`/`ultra` with UASTC LDR 4x4 (PSNR `>= 38 dB` retry without RDO), deduplicates identical higher tiers via the runtime fallback ladder, validates every KTX2 (`ktx validate`) and GLB (`check_glb`), and caches fingerprints in `reviewed-ktx-fingerprints.json`. `bundle-lobby` stages any tier GLBs and KTX2 files found beside classic files in `work/converted/data/`.
+
+`cargo run --locked -p botzin-asset-pack --bin classic-ktx -- --root . --jobs 4` fills missing Classic KTX2 files in `work/converted/`. It verifies the level-zero pixels of raw standalone textures and CPU-readable lightmaps. It encodes glTF images at original resolution with UASTC for `KHR_texture_basisu`. An existing compressed texture keeps its encoded bytes. Use `--dry-run` to inspect coverage or `--verify-only` to audit the outputs.
 
 `bundle --out work/cdn/assets` groups the converted MVP assets and every registered bot into immutable logical bundles, writing their
 manifests and a release index; `check-bundles` validates schemas, dependencies, roles, sizes and hashes. Both default

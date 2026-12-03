@@ -260,6 +260,8 @@ session ([below](#the-net-session)) drives it:
 
 ## Assets
 
+The map and roster needed for the first frame finish loading before scene readiness. The `scene:ready` event starts roster weapon and combat-effect requests. Until those arrive, the driver can draw a plain projectile. Scope cancellation releases effects arriving after the match ends. Field items and deployed shapes request their models on first appearance.
+
 `scenes/match/plan-assets.ts` is the match's `planAssets`. Both lanes are empty while the match fetches each file from
 the dev server's `/__dev/` routes ([asset-bundles.md](../engine/asset-bundles.md)); the world boot (T-389) and the dev
 assets index (T-392) make the plan a function of the resolved map.

@@ -5,12 +5,12 @@
 // the graphics settings, the render-side levers and the measurement; the feature adds its objects and its named poses.
 // Debug builds only, like every validation scene.
 // spec: docs/specs/game/scenes/validation.md#feature-scenes
-import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import type { PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
 
 import type { GpuContentCache } from '../../../../engine/assets/gpu-cache.ts';
 import type { Disposer } from '../../../../engine/disposer.ts';
 import type { EngineLevers } from '../../../../engine/engine.ts';
+import type { WorldTextures } from '../../../../engine/textures/world-textures.ts';
 import type { createRenderStack } from '../../../../render-kit/stack/render-stack.ts';
 import type { MapEnvironment } from '../../../../render-kit/world/map-environment.ts';
 import type { FeaturePose } from '../poses.ts';
@@ -46,7 +46,6 @@ export type FeatureStage = Readonly<{
   environment: MapEnvironment;
   /** The engine's GPU content cache, for a feature that leases a shape (the bot of `shadows`, T-454). */
   gpu: GpuContentCache;
-  ktx: KTX2Loader;
   /** The lever binder of a debug session, for a feature's own group (T-456); absent without one. */
   levers?: EngineLevers;
   /** The map whose `Sun` and `Sky` light the stage (`?map=`, world_1 by default). */
@@ -54,6 +53,7 @@ export type FeatureStage = Readonly<{
   renderer: WebGPURenderer;
   scene: Scene;
   stack: Stack;
+  textures: WorldTextures;
 }>;
 
 /** A feature module: it exports one definition named `feature`. */

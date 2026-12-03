@@ -3,9 +3,13 @@ import type { ReportEntry } from '@botzin/graphics-presets/resolve-settings';
 import { classic } from '@botzin/graphics-presets/preset';
 import { SETTINGS } from '@botzin/graphics-presets/settings';
 import { createRegistry } from '@botzin/levers/registry';
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 
 import { createGraphicsCommands } from '../../debug/graphics-commands.ts';
+import {
+  readTextureQuality,
+  setDebugTextureQuality
+} from '../../engine/player-graphics.ts';
 import {
   applyPlayerGraphics,
   readPlayerSettings
@@ -16,6 +20,10 @@ import {
   createGraphicsSettings,
   readDeviceFacts
 } from './graphics-settings.ts';
+
+afterEach(() => {
+  setDebugTextureQuality(undefined);
+});
 
 /** A pipeline stand-in that records each feature switch. */
 const fakeTarget = () => {
@@ -74,6 +82,7 @@ describe('the graphics settings of a render stack', () => {
         })
       ).not.toBeInstanceOf(Error);
       expect(graphics.get('particleQuality')).toBe(graphicsQuality);
+      expect(graphics.get('textureQuality')).toBe(graphicsQuality);
     }
     expect(
       applyPlayerGraphics(graphics, {
@@ -85,6 +94,7 @@ describe('the graphics settings of a render stack', () => {
     expect(cascades).toEqual([1, 2, 3, 4, 0]);
     expect(bloomEnabled).toEqual([true, true, true, true, false]);
     expect(graphics.get('particleQuality')).toBe('high');
+    expect(graphics.get('textureQuality')).toBe('high');
   });
 
   test('bloom intensity is built: it reaches the pipeline, and back to classic removes it', () => {
@@ -196,7 +206,8 @@ describe('the graphics lever group and console commands', () => {
       bloomIntensity: 0,
       cameraFov: 90,
       dynamicResolution: false,
-      shadowQuality: 'classic'
+      shadowQuality: 'classic',
+      textureQuality: 'classic'
     });
   });
 
@@ -210,12 +221,51 @@ describe('the graphics lever group and console commands', () => {
     ).toMatchObject({ ok: true });
     expect(settings.get('aoQuality')).toBe('high');
     expect(
+      await registry.commands.set('graphics.textureQuality', 'ultra')
+    ).toMatchObject({ ok: true });
+    expect(settings.get('textureQuality')).toBe('ultra');
+    expect(readTextureQuality()).toBe('ultra');
+    expect(
       await registry.commands.set('graphics.bloomIntensity', 1.5)
     ).not.toMatchObject({ ok: true });
     expect(settings.get('bloomIntensity')).toBe(0);
 
     unbind();
     registry.dispose();
+  });
+
+  // spec: docs/modern-rendering/quality-tiers.md#texture-quality
+  test('textureQuality reaches setTextureQuality, rolls back on refusal, and syncs debug commands', () => {
+    const applied: string[] = [];
+    let refuse = false;
+    const settings = createGraphicsSettings({
+      target: {
+        ...fakeTarget(),
+        /** Records Texture quality updates and refuses on demand. */
+        setTextureQuality: (quality) => {
+          applied.push(quality);
+
+          return refuse ? new Error('texture quality refused') : undefined;
+        }
+      }
+    });
+    const commands = createGraphicsCommands(settings);
+
+    expect(commands.get('textureQuality')).toBe('classic');
+    expect(commands.set('textureQuality', 'high')).toEqual([]);
+    expect(applied).toEqual(['high']);
+    expect(readTextureQuality()).toBe('high');
+
+    refuse = true;
+    expect(commands.set('textureQuality', 'ultra')).toHaveProperty('error');
+    expect(settings.get('textureQuality')).toBe('high');
+    expect(readTextureQuality()).toBe('high');
+
+    refuse = false;
+    expect(commands.applyToAll('medium')).not.toHaveProperty('error');
+    expect(settings.get('textureQuality')).toBe('medium');
+    expect(readTextureQuality()).toBe('medium');
+    expect(commands.params()['textures.quality']).toBe('medium');
   });
 
   test('the commands get, set, apply to all, export and report as plain data', () => {
