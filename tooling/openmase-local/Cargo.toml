@@ -1,6 +1,6 @@
 [package]
 name = "botzin-openmase-local"
-version = "2026.11.25-0.16.1"
+version = "2026.12.3-20.33.25"
 description = "Stages, builds, initializes and launches the optional local OpenMASE server and original v1.17 client under work/ without modifying vendor/."
 edition.workspace = true
 publish.workspace = true

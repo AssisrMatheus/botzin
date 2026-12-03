@@ -1,6 +1,6 @@
 [package]
 name = "botzin-dts-collision"
-version = "2026.11.25-0.16.1"
+version = "2026.12.3-20.33.25"
 description = "Reader of the collision details of Torque DTS shapes and the TSStatic ray cast over them (T-064)."
 edition.workspace = true
 publish.workspace = true

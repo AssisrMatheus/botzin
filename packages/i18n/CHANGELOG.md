@@ -1,5 +1,15 @@
 # @botzin/i18n
 
+## 2026.12.3-20.33.25
+
+### Minor Changes
+
+- Show lifetime matches, verified wins and losses, and win percentage on the Rank screen.
+
+### Patch Changes
+
+- Publish main commit `a6ae398bd39e3df30e0df5d7aea27bde7732bf9d`.
+
 ## 2026.12.3-17.38.1
 
 ### Patch Changes

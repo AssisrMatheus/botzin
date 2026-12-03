@@ -1,6 +1,6 @@
 [package]
 name = "botzin-texture-upscale"
-version = "2026.11.25-0.16.1"
+version = "2026.12.3-20.33.25"
 description = "Batch export of the Botzin texture and billboard upscaling comparison"
 edition.workspace = true
 publish.workspace = true

@@ -1,5 +1,21 @@
 # @botzin/game
 
+## 2026.12.3-20.33.25
+
+### Minor Changes
+
+- Show lifetime matches, verified wins and losses, and win percentage on the Rank screen.
+
+### Patch Changes
+
+- Publish main commit `a6ae398bd39e3df30e0df5d7aea27bde7732bf9d`.
+- Updated dependencies
+  - @botzin/i18n@2026.12.3-20.33.25
+  - @botzin/terrain-view@2026.12.3-20.33.25
+  - @botzin/terrain@2026.12.3-20.33.25
+  - @botzin/ui@2026.12.3-20.33.25
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+
 ## 2026.12.3-19.58.17
 
 ### Patch Changes
