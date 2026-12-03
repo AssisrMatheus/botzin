@@ -1,5 +1,12 @@
 # @botzin/release
 
+## 2026.12.3-18.56.36
+
+### Patch Changes
+
+- Publish main commit `600a070585c3105086582c558d826756f1cd87cd`.
+- Publish and verify local asset exports through the workstation's Wrangler login.
+
 ## 2026.12.3-18.47.55
 
 ### Patch Changes
