@@ -415,7 +415,7 @@
   "menu_weapon": "Weapon",
   "menu_wind": "Wind",
   "menu_yes": "Yes",
-  "offline_download": "Download ({size} MB)",
+  "offline_download": "Download for offline play ({size} MB)",
   "offline_downloading": "Downloading for offline play…",
   "offline_failed": "Download failed: {reason}",
   "offline_install": "Install app",

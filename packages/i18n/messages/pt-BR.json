@@ -415,7 +415,7 @@
   "menu_weapon": "Arma",
   "menu_wind": "Vento",
   "menu_yes": "Sim",
-  "offline_download": "Baixar ({size} MB)",
+  "offline_download": "Baixar para jogar offline ({size} MB)",
   "offline_downloading": "Baixando para jogar offline…",
   "offline_failed": "Falha no download: {reason}",
   "offline_install": "Instalar aplicativo",
