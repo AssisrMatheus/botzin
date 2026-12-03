@@ -536,7 +536,6 @@ dependencies = [
 name = "botzin-release"
 version = "2026.12.3-18.47.55"
 dependencies = [
- "base64",
  "botzin-asset-pack",
  "botzin-sim",
  "botzin-sim-derive",

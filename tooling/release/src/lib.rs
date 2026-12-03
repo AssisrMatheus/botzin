@@ -1005,7 +1005,7 @@ fn run_in(cwd: &Path, args: &[String]) -> Result<String, String> {
             if options.len() != 1 || !options.contains_key("root") {
                 return Err("upload-r2 requires --root <local export directory>".into());
             }
-            return upload_r2::run(&root);
+            return upload_r2::run(cwd, &root);
         }
         "serve" => serve(
             &root,

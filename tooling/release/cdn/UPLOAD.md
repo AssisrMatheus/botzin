@@ -4,7 +4,7 @@ Run this on the asset workstation after `export-cdn` has produced the complete l
 
 ## Publish
 
-Install the AWS CLI with support for conditional `s3api put-object` writes. Set `CLOUDFLARE_ACCOUNT_ID` and configure an AWS CLI profile or the standard `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` environment variables using a local R2 Object Read & Write credential for this bucket. [R2 S3 credentials](https://developers.cloudflare.com/r2/api/tokens/)
+Use the workstation's existing Wrangler login. On a new workstation, install workspace dependencies with `pnpm install`, then run `pnpm --filter @botzin/release exec wrangler login` with an account that can write to the private content bucket. The publisher opens Wrangler’s remote R2 binding for the duration of the command. [Wrangler remote bindings](https://developers.cloudflare.com/workers/development-testing/bindings-per-env/)
 
 From the repository root, run:
 
@@ -12,7 +12,7 @@ From the repository root, run:
 pnpm --filter @botzin/release start upload-r2 --root work/cdn-upload/botzin
 ```
 
-The command hashes the local files and checks their sizes and single-part ETags against R2. It uploads missing immutable objects with the matching MIME type, cache policy, Content-MD5 and SHA-256 metadata. An existing dated key with different bytes stops publication. A second bucket listing checks all immutable objects before the simulation channel pointers advance. Channel writes use the ETag observed at the start of the run. A retry rechecks the bucket and skips completed files. Retained versions already in the bucket stay available. [Conditional writes](https://developers.cloudflare.com/r2/api/s3/conditional-operations/)
+The command hashes the local files and checks their sizes and single-part ETags against R2. It uploads missing immutable objects with the matching MIME type, cache policy, R2-verified SHA-256 and matching object metadata. An existing dated key with different bytes stops publication. A second bucket listing checks all immutable objects before the simulation channel pointers advance. Channel writes use the ETag observed at the start of the run. A retry rechecks the bucket and skips completed files. Retained versions already in the bucket stay available. [Conditional writes](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/#conditional-operations)
 
 ## One file with Wrangler
 

@@ -109,15 +109,15 @@ on the bytes the worker serves.
 
 The worker answers same-origin `GET`s and exact CORS-readable asset or sim URLs listed under the manifest’s HTTPS `contentBase` (`worker-routes.ts`):
 
-| Request                                                 | Answer                                                                                                                  |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| A navigation to a release page                          | The cached page (the query, such as `?match&…`, is the page's own), else the network                                    |
-| An immutable file of the release                        | The cached copy; else the network's, checked and cached; a mismatch answers 503 and tells the pages the release changed |
-| A mutable file                                          | The network's (cached on success); the cached copy when the network fails                                               |
-| `<site root>offline.json`                               | The worker's own release manifest                                                                                       |
-| A byte range of an immutable release file | The requested range from the cached full file, else the network |
-| The generated material index or one generated map requested by the renderer | The cached copy, else bytes verified against the pinned game bundle and cached for offline reuse |
-| Anything else, other methods, a query on a file | The network, as without a worker                                                                                        |
+| Request                                                                     | Answer                                                                                                                  |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| A navigation to a release page                                              | The cached page (the query, such as `?match&…`, is the page's own), else the network                                    |
+| An immutable file of the release                                            | The cached copy; else the network's, checked and cached; a mismatch answers 503 and tells the pages the release changed |
+| A mutable file                                                              | The network's (cached on success); the cached copy when the network fails                                               |
+| `<site root>offline.json`                                                   | The worker's own release manifest                                                                                       |
+| A byte range of an immutable release file                                   | The requested range from the cached full file, else the network                                                         |
+| The generated material index or one generated map requested by the renderer | The cached copy, else bytes verified against the pinned game bundle and cached for offline reuse                        |
+| Anything else, other methods, a query on a file                             | The network, as without a worker                                                                                        |
 
 The site root and dated game landing pages check the network for the latest release and fall back to their installed page offline. Public locale URLs can use the cached page when their version matches the installed client.
 

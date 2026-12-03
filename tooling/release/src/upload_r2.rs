@@ -1,15 +1,12 @@
-//! Publishes the asset workstation's export to R2 using conditional single-object S3 writes.
+//! Publishes the asset workstation's export to R2 using conditional writes through the local Wrangler login.
 
 use super::{check, content_type, dated, file_set, hash, read, relative};
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use md5::{Digest as _, Md5};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::Command;
-
-/// The production R2 bucket. Keys live below the same folder as the public CDN route.
-const BUCKET: &str = "botzin-game-content";
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 /// A one-part S3 object's quoted content `ETag` and byte length from `ListObjectsV2`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,9 +21,7 @@ struct Object {
 struct Upload {
     /// Relative to the export root; the object key adds the `botzin/` prefix.
     file: String,
-    /// Binary MD5 in base64, checked by R2 before a PUT commits.
-    content_md5: String,
-    /// SHA-256 of the original file, recorded as object metadata.
+    /// SHA-256 verified by R2 during upload and recorded as object metadata.
     sha256: String,
     /// Expected values in the R2 inventory after the upload.
     object: Object,
@@ -59,7 +54,6 @@ fn fingerprint(file: String, bytes: &[u8]) -> Upload {
     let md5 = Md5::digest(bytes);
     Upload {
         file,
-        content_md5: STANDARD.encode(md5),
         sha256: hash(bytes),
         object: Object {
             etag: format!("\"{md5:x}\""),
@@ -68,7 +62,7 @@ fn fingerprint(file: String, bytes: &[u8]) -> Upload {
     }
 }
 
-/// Parses all R2 entries below the prefix from the AWS CLI's paginated JSON response.
+/// Parses all R2 entries below the prefix from one remote binding list response.
 fn inventory(document: &Value) -> Result<BTreeMap<String, Object>, String> {
     let mut objects = BTreeMap::new();
     let Some(contents) = document.get("Contents") else {
@@ -98,42 +92,95 @@ fn inventory(document: &Value) -> Result<BTreeMap<String, Object>, String> {
     Ok(objects)
 }
 
-/// A bucket-specific S3 request. The AWS CLI supplies its local profile or environment credentials.
-fn command(endpoint: &str, operation: &str) -> Command {
-    let mut cmd = Command::new("aws");
-    let _ = cmd
-        .env("AWS_PAGER", "")
-        .env("AWS_CLI_AUTO_PROMPT", "off")
-        .env("AWS_REQUEST_CHECKSUM_CALCULATION", "when_required")
-        .args([
-            "--region",
-            "auto",
-            "--endpoint-url",
-            endpoint,
-            "--output",
-            "json",
-            "s3api",
-            operation,
-            "--bucket",
-            BUCKET,
-        ]);
-    cmd
+/// A single local Wrangler process keeps its authenticated remote binding open across requests.
+struct Binding {
+    /// The process owns the remote session until stdin closes.
+    child: Child,
+    /// Taking the writer closes stdin so Wrangler can dispose its remote session.
+    input: Option<ChildStdin>,
+    /// Framed JSON replies, interleaved with optional Wrangler diagnostics.
+    output: BufReader<ChildStdout>,
 }
 
-/// Executes a read or write, requiring a successful JSON response.
-fn request(command: &mut Command) -> Result<Value, String> {
-    let output = command.output().map_err(|e| format!("AWS CLI: {e}"))?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+impl Binding {
+    /// Start the Node-only Wrangler SDK adapter installed with this workspace.
+    fn open(repository: &Path) -> Result<Self, String> {
+        let script = repository.join("tooling/release/cdn/r2-binding.mjs");
+        let mut child = Command::new("node")
+            .arg(script)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("starting Wrangler binding: {e}"))?;
+        let input = child.stdin.take().ok_or("missing Wrangler input")?;
+        let output = BufReader::new(child.stdout.take().ok_or("missing Wrangler output")?);
+        Ok(Self {
+            child,
+            input: Some(input),
+            output,
+        })
     }
-    serde_json::from_slice(&output.stdout).map_err(|e| format!("invalid S3 response: {e}"))
+
+    /// Submit a page or a batch and read its result before proceeding.
+    fn request(&mut self, message: &Value) -> Result<Value, String> {
+        let input = self.input.as_mut().ok_or("closed Wrangler binding")?;
+        writeln!(input, "{message}").map_err(|e| e.to_string())?;
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if self
+                .output
+                .read_line(&mut line)
+                .map_err(|e| e.to_string())?
+                == 0
+            {
+                return Err(
+                    "Wrangler binding exited without a response; check wrangler login".into(),
+                );
+            }
+            if let Some(json) = line.strip_prefix("r2:") {
+                let response: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+                if let Some(error) = response.get("error").and_then(Value::as_str) {
+                    return Err(format!("Wrangler R2: {error}"));
+                }
+                return response
+                    .get("result")
+                    .cloned()
+                    .ok_or_else(|| "missing Wrangler response".into());
+            }
+            std::io::stderr()
+                .write_all(line.as_bytes())
+                .map_err(|e| e.to_string())?;
+        }
+    }
+
+    /// Collect the entire private bucket prefix before comparing any local files.
+    fn list(&mut self) -> Result<BTreeMap<String, Object>, String> {
+        let mut all = BTreeMap::new();
+        let mut cursor = None;
+        loop {
+            let page = self.request(&json!({"operation":"list","cursor":cursor}))?;
+            for (key, value) in inventory(&page)? {
+                if all.insert(key, value).is_some() {
+                    return Err("duplicate R2 object across pages".into());
+                }
+            }
+            cursor = page
+                .get("cursor")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            if cursor.is_none() {
+                return Ok(all);
+            }
+        }
+    }
 }
 
-/// Reads the whole remote inventory in one paginated CLI invocation.
-fn list(endpoint: &str) -> Result<BTreeMap<String, Object>, String> {
-    inventory(&request(
-        command(endpoint, "list-objects-v2").args(["--prefix", "botzin/"]),
-    )?)
+impl Drop for Binding {
+    fn drop(&mut self) {
+        drop(self.input.take());
+        let _ = self.child.wait();
+    }
 }
 
 /// Chooses the public headers for versioned payloads and mutable channel pointers.
@@ -161,36 +208,33 @@ fn needs_put(upload: &Upload, existing: Option<&Object>, pointer: bool) -> Resul
     }
 }
 
-/// Conditionally creates a key, or advances a channel from its observed `ETag`.
+/// Conditionally writes one batch. R2 checks the SHA-256 at upload; Rust checks each returned `ETag`.
 fn put(
+    binding: &mut Binding,
     root: &Path,
-    endpoint: &str,
-    upload: &Upload,
-    existing: Option<&Object>,
+    uploads: &[Upload],
+    previous: &BTreeMap<String, Object>,
 ) -> Result<(), String> {
-    let (mime, cache) = headers(&upload.file, is_pointer(&upload.file)?);
-    let mut cmd = command(endpoint, "put-object");
-    let _ = cmd
-        .args(["--key", &format!("botzin/{}", upload.file), "--body"])
-        .arg(root.join(&upload.file))
-        .args([
-            "--content-type",
-            mime,
-            "--cache-control",
-            cache,
-            "--content-md5",
-            &upload.content_md5,
-            "--metadata",
-            &format!("sha256={}", upload.sha256),
-        ]);
-    if let Some(previous) = existing {
-        let _ = cmd.args(["--if-match", &previous.etag]);
-    } else {
-        let _ = cmd.args(["--if-none-match", "*"]);
-    }
-    let result = request(&mut cmd).map_err(|e| format!("{}: {e}", upload.file))?;
-    if result.get("ETag").and_then(Value::as_str) != Some(upload.object.etag.as_str()) {
-        return Err(format!("R2 returned a different ETag for {}", upload.file));
+    for group in uploads.chunks(8) {
+        let mut objects = Vec::with_capacity(group.len());
+        for upload in group {
+            let (mime, cache) = headers(&upload.file, is_pointer(&upload.file)?);
+            let precondition = previous.get(&upload.file).map(|o| o.etag.trim_matches('"'));
+            objects.push(json!({
+                "key": format!("botzin/{}", upload.file), "path": root.join(&upload.file),
+                "previous": precondition, "mime": mime, "cache": cache, "sha256": upload.sha256,
+            }));
+        }
+        let reply = binding.request(&json!({"operation":"put","objects":objects}))?;
+        let etags = reply.as_array().ok_or("missing R2 upload results")?;
+        if etags.len() != group.len() {
+            return Err("incomplete R2 upload results".into());
+        }
+        for (upload, etag) in group.iter().zip(etags) {
+            if etag.as_str() != Some(&upload.object.etag) {
+                return Err(format!("R2 returned a different ETag for {}", upload.file));
+            }
+        }
     }
     Ok(())
 }
@@ -237,41 +281,18 @@ fn plan(
 }
 
 /// Uploads from this machine, checks all payloads against R2, then advances the observed channels.
-pub(super) fn run(root: &Path) -> Result<String, String> {
-    let account =
-        std::env::var("CLOUDFLARE_ACCOUNT_ID").map_err(|_| "set CLOUDFLARE_ACCOUNT_ID")?;
-    if account.len() != 32 || !account.bytes().all(|c| c.is_ascii_hexdigit()) {
-        return Err("invalid CLOUDFLARE_ACCOUNT_ID".into());
-    }
-    let endpoint = format!("https://{account}.r2.cloudflarestorage.com");
+pub(super) fn run(repository: &Path, root: &Path) -> Result<String, String> {
     let keys = file_set(root)?;
     check(root)?;
-    let previous = list(&endpoint)?;
+    let mut binding = Binding::open(repository)?;
+    let previous = binding.list()?;
     let Plan {
         files,
         pointers,
         expected,
     } = plan(root, keys, &previous)?;
-    let batch = files.len().div_ceil(8).max(1);
-    std::thread::scope(|scope| {
-        let endpoint_ref = endpoint.as_str();
-        let jobs = files
-            .chunks(batch)
-            .map(|group| {
-                scope.spawn(move || {
-                    for upload in group {
-                        put(root, endpoint_ref, upload, None)?;
-                    }
-                    Ok::<(), String>(())
-                })
-            })
-            .collect::<Vec<_>>();
-        for job in jobs {
-            job.join().map_err(|_| "upload thread failed")??;
-        }
-        Ok::<(), String>(())
-    })?;
-    let actual = list(&endpoint)?;
+    put(&mut binding, root, &files, &previous)?;
+    let actual = binding.list()?;
     for (key, object) in &expected {
         if actual.get(key) != Some(object) {
             return Err(format!(
@@ -279,9 +300,7 @@ pub(super) fn run(root: &Path) -> Result<String, String> {
             ));
         }
     }
-    for pointer in &pointers {
-        put(root, &endpoint, pointer, previous.get(&pointer.file))?;
-    }
+    put(&mut binding, root, &pointers, &previous)?;
     Ok(format!(
         "PASS release upload-r2: {} immutable files verified, {} uploaded, {} channels advanced",
         expected.len(),
@@ -300,7 +319,6 @@ mod tests {
     fn checksum_and_immutable_conflict() {
         let file = fingerprint("assets/2026-12-3-16.45.0/wall.ktx2".into(), b"abc");
         assert_eq!(file.object.etag, "\"900150983cd24fb0d6963f7d28e17f72\"");
-        assert_eq!(file.content_md5, "kAFQmDzST7DWlj99KOF/cg==");
         assert_eq!(
             file.sha256,
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

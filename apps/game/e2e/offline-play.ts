@@ -2,7 +2,7 @@
 import { createBrowser } from './browser.ts';
 import { enterHarness } from './harness-lifecycle.ts';
 
-await enterHarness('offline-play', 600);
+await enterHarness('offline-play', 1800);
 const url = process.argv[2];
 if (!url) throw new Error('Pass the URL of a staged release.');
 // The released login and onboarding screens are part of this flow (T-549).
@@ -73,7 +73,8 @@ const verifyOfflineFiles = async (materialUrl: string) => {
     if (!navigator.serviceWorker.controller) throw new Error('Expected a controlling offline worker');
     const manifest = await (await fetch('/offline.json')).json();
     const files = manifest.files;
-    const chosen = ['.ktx2', '.ktx2.glb', '.wasm'].map(suffix => files.find(f => f.url.endsWith(suffix)));
+    const chosen = ['.ktx2', '.ktx2.glb'].map(suffix => files.find(f => f.url.endsWith(suffix)));
+    chosen.push(files.find(f => f.url.includes('/sim/') && f.url.endsWith('.wasm')));
     for (const file of chosen) {
       const response = await fetch(file.url);
       const data = await response.arrayBuffer();
@@ -122,12 +123,24 @@ try {
   await page.run(['wait', ready + ', ' + download]);
   if (await page.evaluate<boolean>(`!!document.querySelector('${download}')`))
     await page.run(['click', download]);
-  await page.run([
-    'wait',
-    ready + ', [data-offline-action=retry]',
-    '--timeout',
-    '380000'
-  ]);
+  const finished = ready + ', [data-offline-action=retry]';
+  while (
+    !(await page.evaluate<boolean>(`!!document.querySelector('${finished}')`))
+  ) {
+    // Keep each browser command shorter than its socket timeout during a large release download.
+    const count = await page.evaluate<number>(`(async () => {
+      await new Promise(resolve => {
+        const done = () => { observer.disconnect(); clearTimeout(timer); resolve(); };
+        const observer = new MutationObserver(() => { if (document.querySelector('${finished}')) done(); });
+        const timer = setTimeout(done, 12000);
+        observer.observe(document.body,{childList:true,subtree:true,attributes:true});
+      });
+      const names = await caches.keys();
+      const name = names.find(name=>name.startsWith('botzin-offline-'));
+      return name ? (await (await caches.open(name)).keys()).length : 0;
+    })()`);
+    console.log('DOWNLOAD cached release files', count);
+  }
   if (!(await page.evaluate<boolean>(`!!document.querySelector('${ready}')`)))
     throw new Error('The download did not finish.');
   if (

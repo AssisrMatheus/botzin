@@ -565,7 +565,7 @@ Full local staging runs `snapshot-assets` on the completed bundle tree. It check
 
 1. Stage the local game release. For its assets and simulation pins, run `pnpm --filter @botzin/pwa-stage start --root work/cloudflare-site --export-content work/cloudflare-site/offline/<assets-pin>/<sim-pin>.json`.
 2. Run `pnpm --filter @botzin/release start export-cdn --root work/cloudflare-site --derived work/sim/dev --out work/cdn-upload/botzin`. Always reuse this workstation’s complete export tree. The R2 upload retains dated files for older clients and replays. Restore the retained export before publishing from a fresh machine.
-3. Upload the export from the workstation to the `botzin-game-content` R2 bucket under the `botzin/` prefix. See the [R2 upload and verification procedure](release/cdn/UPLOAD.md). Keep public object keys identical to the export's relative paths under that prefix. The public base `https://assets.assisr.com/botzin/assets` serves each asset release at `<base>/<assets-version>/`. The GitHub and Cloudflare build jobs publish no game objects.
+3. Run `pnpm --filter @botzin/release start upload-r2 --root work/cdn-upload/botzin` on the workstation. Its Wrangler login uploads the export to the private `botzin-game-content` R2 bucket under the `botzin/` prefix. See the [R2 upload and verification procedure](release/cdn/UPLOAD.md). Keep public object keys identical to the export's relative paths under that prefix. The public base `https://assets.assisr.com/botzin/assets` serves each asset release at `<base>/<assets-version>/`. The GitHub and Cloudflare build jobs publish no game objects.
 4. When changing the CDN route itself, publish its small read-only Worker separately with the pinned Wrangler CLI.
 
 ```sh

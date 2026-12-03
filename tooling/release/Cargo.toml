@@ -28,7 +28,6 @@ botzin-sim = { path = "../../packages/sim" }
 asset_pack = { package = "botzin-asset-pack", path = "../asset-pack" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-base64 = "0.22.1"
 md-5 = "0.10.6"
 
 [lints]

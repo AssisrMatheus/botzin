@@ -1,0 +1,11 @@
+{
+  "name": "botzin-local-r2-upload",
+  "compatibility_date": "2026-12-03",
+  "r2_buckets": [
+    {
+      "binding": "CONTENT",
+      "bucket_name": "botzin-game-content",
+      "remote": true
+    }
+  ]
+}
