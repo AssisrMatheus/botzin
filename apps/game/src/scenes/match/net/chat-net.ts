@@ -8,6 +8,7 @@ import { decode, encode } from '@botzin/codec/msgpack';
 
 import type { ChatSend } from '../../../shell/hud/chat-store.ts';
 
+import { m } from '../../../../__generated__/paraglide/messages.js';
 import { CHAT_MAX_LENGTH, chatMessage } from '../../../shell/hud/chat-rules.ts';
 
 /** `$SPAM_PROTECTION_PERIOD` (`message.cs:1`): how long one message counts towards the threshold. */
@@ -17,15 +18,14 @@ export const SPAM_MESSAGE_THRESHOLD = 4;
 /** `$SPAM_PENALTY_PERIOD` (`message.cs:3`). */
 export const SPAM_PENALTY_PERIOD_MS = 10_000;
 
-/** `\c3` is the code 4 (`chat-rules.ts` `colourCode`), `\cr` the reset 0x0f. */
-const FLOOD_PREFIX = `${String.fromCodePoint(4)}FLOOD PROTECTION:${String.fromCodePoint(0x0f)}`;
-
-/**
- * `Server_FloodProtection` (`work/t-005/game/lang/en-us.lng:343`, `\c3FLOOD PROTECTION:\cr You need to wait another %1
- * seconds.`), the `serverMessageClient` the server sends the flooding client (`message.cs:36-37`).
- */
+/** The original flood warning uses colour 3 for its label and resets before the wait time (message.cs:36-37). */
+// spec: docs/specs/game/i18n.md#messages
 export const floodMessage = (waitSeconds: number) =>
-  `${FLOOD_PREFIX} You need to wait another ${String(waitSeconds)} seconds.`;
+  String.fromCodePoint(4) +
+  m.Server_FloodProtection({
+    name: waitSeconds,
+    reset: String.fromCodePoint(0x0f)
+  });
 
 /**
  * `spamAlert` for one client (`message.cs:28-47`), with `$Pref::Server::FloodProtectionEnabled = 1` (`server/defaults.cs:9`).

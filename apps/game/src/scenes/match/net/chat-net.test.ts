@@ -1,6 +1,10 @@
 import { createMemoryHub } from '@botzin/transport/memory';
 import { expect, test } from 'bun:test';
 
+import {
+  getLocale,
+  setLocale
+} from '../../../../__generated__/paraglide/runtime.js';
 import { createChatStore } from '../../../shell/hud/chat-store.ts';
 import { createChatNet, createFloodGuard, floodMessage } from './chat-net.ts';
 import { createNetLink } from './net-link.ts';
@@ -173,4 +177,17 @@ test('in a five-versus-five room, team chat goes only to the four teammates and 
   chat.send('gg', 'P2');
   expect(sentTo).toEqual([undefined]);
   net.dispose();
+});
+
+// spec: docs/specs/game/i18n.md#messages
+test('a Portuguese client gets the original flood warning with its wait time', async () => {
+  const previous = getLocale();
+  try {
+    await setLocale('pt-BR', { reload: false });
+    expect(floodMessage(7)).toBe(
+      '\x04PROTEÇÃO DE FLOOD:\x0f Você precisa esperar mais 7 segundos.'
+    );
+  } finally {
+    await setLocale(previous, { reload: false });
+  }
 });

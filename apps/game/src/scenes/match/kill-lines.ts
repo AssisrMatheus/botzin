@@ -5,34 +5,39 @@
 // log's default colour.
 import type { EventView } from '@botzin/snapshot/types';
 
-/** `MsgGame*` strings: `%1` is the first name, `%2` the second. */
-const LINES = {
-  deadAcid: "%1 is color blind and didn't notice that the water was green!",
-  deadEscape: '%1 bravely runs away!',
-  deadLava: '%1 jumped on lava!',
-  deadSpace: '%1 dived into space!',
-  deadTrap: '%1 received a greek gift!',
-  deadWater: '%1 forgot that the pressure increases with depth!',
-  killAcid: '%2 drank acid juice thanks to %1 !',
-  killBullsEye: '%1 bulls eye on %2',
-  killCommon: '%1 killed %2 with a blow.',
-  killDual: '%1 overpowered but won against %2',
-  killLava: '%1 throwed %2 into the fire!',
-  killRadius: '%2 was shot down by %1',
-  killSpace: '%1 sent %2 to space!',
-  killWater: '%1 sent %2 to take a bath!',
-  selfKill1: '%1 played with the wrong toys!',
-  selfKill2: '%1 have no notion of power!',
-  suicide: '%1 becomes bored with life!'
-} as const;
+import type { m } from '../../../__generated__/paraglide/messages.js';
+
+/** Language-neutral announcement selected by onDeath, formatted by each client's HUD. */
+// spec: docs/specs/game/i18n.md#messages
+type KillMessage = {
+  readonly key: Extract<
+    keyof typeof m,
+    `MsgGame${'Dead' | 'Kill' | 'SelfKill' | 'Suicide'}${string}`
+  >;
+  readonly name: string;
+  readonly target: string;
+};
+
+/** Keeps player names separate from the language template until the line enters the HUD. */
+const message = (
+  key: KillMessage['key'],
+  name: string,
+  target = ''
+): KillMessage => ({
+  key,
+  name,
+  target
+});
 
 /** The hazard damage types of `onDeath` and the line pair each picks (`game.cs:888-912`). */
-const HAZARDS = {
-  AcidWater: ['killAcid', 'deadAcid'],
-  DeepSpace: ['killSpace', 'deadSpace'],
-  DeepWater: ['killWater', 'deadWater'],
-  Lava: ['killLava', 'deadLava']
-} as const;
+const HAZARDS: Readonly<
+  Record<string, readonly [KillMessage['key'], KillMessage['key']]>
+> = {
+  AcidWater: ['MsgGameKillAcidMsg', 'MsgGameDeadAcidMsg'],
+  DeepSpace: ['MsgGameKillSpaceMsg', 'MsgGameDeadSpaceMsg'],
+  DeepWater: ['MsgGameKillWaterMsg', 'MsgGameDeadWaterMsg'],
+  Lava: ['MsgGameKillLavaMsg', 'MsgGameDeadLavaMsg']
+};
 
 /** What `onDeath` reads of the death. */
 export type Death = {
@@ -48,28 +53,25 @@ export type Death = {
   readonly victim: string;
 };
 
-/** `%1`/`%2` substitution of a language string. */
-const format = (text: string, first: string, second: string) =>
-  text.replace('%1', first).replace('%2', second);
-
 /** The line `onDeath` sends for one death (`game.cs:888-936`), or null for the self-kill and suicide lines. */
 export const killLine = (death: Death) => {
   const { damageType, killer, victim } = death;
-  const hazard = HAZARDS[damageType as keyof typeof HAZARDS] as
-    readonly [keyof typeof LINES, keyof typeof LINES] | undefined;
+  const hazard = Object.hasOwn(HAZARDS, damageType)
+    ? HAZARDS[damageType]
+    : undefined;
 
   if (hazard !== undefined) {
     return killer === null
-      ? format(LINES[hazard[1]], victim, '')
-      : format(LINES[hazard[0]], killer, victim);
+      ? message(hazard[1], victim)
+      : message(hazard[0], killer, victim);
   }
 
   if (damageType === 'MissionArea') {
-    return format(LINES.deadEscape, victim, '');
+    return message('MsgGameDeadEscapeMsg', victim);
   }
 
   if (damageType === 'BoobyTrap') {
-    return format(LINES.deadTrap, victim, '');
+    return message('MsgGameDeadTrapMsg', victim);
   }
 
   if (killer === null) {
@@ -78,15 +80,15 @@ export const killLine = (death: Death) => {
   }
 
   if (death.amount < 20 && death.radius) {
-    return format(LINES.killCommon, killer, victim);
+    return message('MsgGameKillCommonMsg', killer, victim);
   }
 
   if (damageType === 'DualCannonProjectile') {
-    return format(LINES.killDual, killer, victim);
+    return message('MsgGameKillDualMsg', killer, victim);
   }
 
-  return format(
-    death.radius ? LINES.killRadius : LINES.killBullsEye,
+  return message(
+    death.radius ? 'MsgGameKillRadiusMsg' : 'MsgGameKillBullsEyeMsg',
     killer,
     victim
   );
@@ -94,14 +96,13 @@ export const killLine = (death: Death) => {
 
 /** The self-kill and suicide lines (`game.cs:937-946`): `selfKilled` is `isObject(%dmgClient)` (the victim itself). */
 export const selfLine = (victim: string, selfKilled: boolean, roll: number) =>
-  format(
+  message(
     selfKilled
       ? roll > 50
-        ? LINES.selfKill1
-        : LINES.selfKill2
-      : LINES.suicide,
-    victim,
-    ''
+        ? 'MsgGameSelfKillMsg1'
+        : 'MsgGameSelfKillMsg2'
+      : 'MsgGameSuicideMsg',
+    victim
   );
 
 /** What the feed needs of the room: a client's `nameBase`, or undefined when it is not in the room. */
@@ -119,7 +120,7 @@ export const killLines = (
   room: KillFeedRoom,
   roll: () => number
 ) => {
-  const lines: string[] = [];
+  const lines: KillMessage[] = [];
 
   for (const [index, { event }] of events.entries()) {
     if (event.kind !== 'killed' || event.victimClient === null) {
@@ -151,7 +152,7 @@ export const killLines = (
     // (`%obj.lastDmg[client]`, `game.cs:880-881`, `:914`). An environment hit (a kill trigger, a liquid, the mission
     // area) has no source client, so outside the hazard types it is the suicide line even when someone pushed the bot:
     // the Islands kill trigger has no damage type (`Islands.mis:836-842`).
-    const hazard = hit.damageType in HAZARDS;
+    const hazard = Object.hasOwn(HAZARDS, hit.damageType);
     const line = killLine({
       amount: hit.amount,
       damageType: hit.damageType,

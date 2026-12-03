@@ -7,6 +7,8 @@ one before starting work.
 
 [Loading power gauge](2026-12-02-loading-power-gauge.md) covers the loading dialog’s activity and measured progress.
 
+[Localized match chat](2026-12-02-match-chat.md) covers death announcements and flood warnings.
+
 [Onboarding screen](2026-12-02-onboarding.md) covers the Classic or Modern starting experience and its gate.
 
 [Rank screen layout](2026-12-02-rank-layout.md) records the inset and standing changes.

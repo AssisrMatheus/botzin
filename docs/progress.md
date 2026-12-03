@@ -6,6 +6,8 @@ Update this file whenever a task changes state. Figures come from `tasks/`, neve
 
 _Last updated: 2026-12-02_
 
+[Localized match chat](handoff/2026-12-02-match-chat.md) covers death announcements and flood warnings.
+
 Modern rendering batches static materials, caches static sun pages and blends foot targets. The optional relay supports HTTP/3 and local hosts can advertise lobbies on a disconnected LAN. [Rendering and networking checks](handoff/2026-12-02-skate-techniques.md).
 
 T-549 adds an onboarding screen after the login screen: the player picks a Classic or Modern starting experience once. [Onboarding](handoff/2026-12-02-onboarding.md).

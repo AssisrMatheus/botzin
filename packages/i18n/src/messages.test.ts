@@ -111,6 +111,8 @@ const portOfLngValue = (value: string) =>
   value
     .replaceAll(/\\c\d/gu, '')
     .replaceAll('%1', '{name}')
+    .replaceAll('%2', '{target}')
+    .replaceAll('\\cr', '{reset}')
     .replaceAll('\\n', '\n');
 
 // spec: docs/specs/game/i18n.md#messages

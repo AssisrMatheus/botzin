@@ -5,6 +5,7 @@ import type { MatchHud } from '../../shell/game-bus.ts';
 import type { ChatClient } from './net/chat-net.ts';
 import type { TickReport } from './sim/tick-driver.ts';
 
+import { m } from '../../../__generated__/paraglide/messages.js';
 import { crosshairFeed, laggingFeed } from './hud-feeds.ts';
 import { killLines } from './kill-lines.ts';
 import { createChatNet } from './net/chat-net.ts';
@@ -100,7 +101,7 @@ export const createHudWiring = (options: HudWiringOptions) => {
         },
         options.random
       )) {
-        options.chat.push(line);
+        options.chat.push(m[line.key](line));
       }
     }
 
