@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.12.3-1.25.3
+
+### Patch Changes
+
+- 82c2873: Fit the menu feedback label beside the mascot on two lines in English and Portuguese.
+- Publish main commit `82c2873b53faac72d5cddc4e6319b146de51dd1a`.
+
 ## 2026.12.3-0.51.39
 
 ### Patch Changes
