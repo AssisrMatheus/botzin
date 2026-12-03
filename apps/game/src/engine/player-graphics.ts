@@ -89,13 +89,19 @@ function checked(id: string, raw: unknown) {
   return value instanceof Error || !isBuilt(setting, value) ? undefined : value;
 }
 
+/** What a profile with no saved graphics gets: the renderer's Classic start, or the Modern starting experience. */
+let fallback: 'classic' | 'modern' = 'classic';
+
 /** Invalid or unavailable storage leaves that preference at the renderer's default. */
 function read(): Values {
   const result: Values = {};
   try {
-    const data: unknown = JSON.parse(
-      readPlayerValue('graphics', storageKey) ?? '{}'
-    );
+    const stored = readPlayerValue('graphics', storageKey);
+    // spec: docs/specs/ui/classic-menu.md#onboarding
+    // A profile that never chose (a spectator, a room-link guest) plays with the Modern experience; nothing is saved.
+    if (stored === null && fallback === 'modern')
+      return modernExperienceSettings();
+    const data: unknown = JSON.parse(stored ?? '{}');
     if (data && typeof data === 'object') {
       for (const setting of playerGraphicsSettings) {
         const value = checked(setting.id, Reflect.get(data, setting.id));
@@ -143,8 +149,14 @@ export function attachPlayerGraphics(
   };
 }
 
-/** Loads the selected player's renderer preferences before the shell attaches a scene. */
-export function loadPlayerGraphics() {
+/**
+ * Loads the selected player's renderer preferences before the shell attaches a scene.
+ * @param whenUnset what a profile with no saved graphics uses; a debug page keeps `classic`, the renderer's own start
+ */
+export function loadPlayerGraphics(
+  whenUnset: 'classic' | 'modern' = 'classic'
+) {
+  fallback = whenUnset;
   saved = read();
 }
 

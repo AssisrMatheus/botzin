@@ -6,6 +6,7 @@ import {
   applyModernVideoSettings,
   applyPlayerGraphicsSettings,
   attachPlayerGraphics,
+  loadPlayerGraphics,
   modernExperienceSettings,
   playerGraphicsSettings,
   playerVideoSettings,
@@ -141,5 +142,30 @@ test('the Modern starting experience is medium with every effect switch on and t
     expect(applied).toEqual(modernExperienceSettings());
   } finally {
     detach();
+  }
+});
+
+// spec: docs/specs/ui/classic-menu.md#onboarding
+test('a profile with no saved graphics uses the Modern experience only when the page asks for it', () => {
+  const batches: Record<string, unknown>[] = [];
+  const renderer = {
+    /** Uses profile values for reads. */
+    get: () => undefined,
+    /** Individual edits are outside this fixture. */
+    set: () => undefined,
+    /** Records what a scene receives on attach. */
+    setMany: (values: Record<string, unknown>) => batches.push({ ...values })
+  };
+  try {
+    // This runner has no storage, so the profile has no saved graphics.
+    loadPlayerGraphics('modern');
+    attachPlayerGraphics(renderer)();
+    expect(batches).toEqual([modernExperienceSettings()]);
+    batches.length = 0;
+    loadPlayerGraphics();
+    attachPlayerGraphics(renderer)();
+    expect(batches).toEqual([]);
+  } finally {
+    loadPlayerGraphics();
   }
 });

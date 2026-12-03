@@ -8,6 +8,8 @@ choice writes the Video settings in one transaction and the profile field `onboa
 - **Classic** is the Options screen's "Classic settings" write. **Modern** is every Video setting at `medium`, both
   lens switches on, geometry detail 2, sharpness 0.2, bloom 0.15, dynamic resolution off, motion blur 0, frame limiter
   off. Foot IK stays on in both.
+- A profile with no saved graphics (a spectator, a room-link guest) plays with the Modern values without saving
+  them; a `?debug` page keeps the Classic start, which the harnesses use.
 - The page is the Credits page's frame with the top bar inert, the baked title covered and no Back button
   (`OnboardingScreen` in `packages/ui`, story `Blocks/OnboardingScreen`).
 - The two thumbnails are frames of the port on the real GPU; the recipe is `work/onboarding/RECIPE.md`.
@@ -16,8 +18,10 @@ choice writes the Video settings in one transaction and the profile field `onboa
 
 - The thumbnails miss parts of the owner's brief, which the owner accepted for now: the bot stands on the platform at
   the bridge head, not mid-span; only the repair drone shows; the Green Land screen is blank in the Modern frame.
-- A player with a restored account session never passes the login screen, so never sees the screen and keeps the
-  renderer's defaults.
+- A player with a restored account session never passes the login screen, so never sees the screen and plays with
+  the Modern default.
+- The menu harnesses that open without `?debug` (`classic-menu`, `classic-teams`, `offline-play`) now run their
+  matches with the Modern values on a fresh profile; they were not rerun in this session.
 - `PadMenuContainer.dom.test.tsx` fails under the host's global Bun (`spyOn` on accessor properties); it is unrelated
   to this task.
 

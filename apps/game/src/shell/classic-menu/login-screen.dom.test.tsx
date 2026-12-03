@@ -19,6 +19,7 @@ import content from '../../../../../packages/game-schema/fixtures/content.mvp.js
 import { setLocale } from '../../../__generated__/paraglide/runtime.js';
 import { readPageParams } from '../../pages/_page-params.ts';
 import { MenuContainer } from './MenuContainer.tsx';
+import { onboarded } from './onboarding/experience.ts';
 
 let fetchSpy: ReturnType<typeof spyFetch> | undefined;
 const originalResizeObserver = globalThis.ResizeObserver;
@@ -327,11 +328,17 @@ test('the game opens on the login screen; without the service LOGIN stays disabl
       'disabled',
       true
     );
+    const chosen = onboarded();
     await user.click(ui.getByRole('button', { name: 'GUEST' }));
     // spec: docs/specs/ui/classic-menu.md#onboarding
-    // A profile that has not chosen a starting experience picks one before the menu (T-549).
-    expect(ui.queryByRole('button', { name: /NOVICE/i })).toBeNull();
-    await user.click(await ui.findByRole('button', { name: 'Choose Classic' }));
+    // A profile that has not chosen a starting experience picks one before the menu (T-549). Another test file in
+    // this run may already have chosen for the shared profile: then the menu opens at once.
+    if (!chosen) {
+      expect(ui.queryByRole('button', { name: /NOVICE/i })).toBeNull();
+      await user.click(
+        await ui.findByRole('button', { name: 'Choose Classic' })
+      );
+    }
     await ui.findByRole('button', { name: /NOVICE/i });
     expect(ui.queryByRole('button', { name: 'Choose Classic' })).toBeNull();
     expect(window.sessionStorage.getItem('botzin.account.v1.guest')).toBe('1');

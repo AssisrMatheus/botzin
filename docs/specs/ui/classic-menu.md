@@ -163,6 +163,10 @@ thumbnail, a description, a list of starting settings and its own button; only t
 | Classic | Every setting at its `classic` level: the same write as the Options screen's "Classic settings" button                                                                                                        |
 | Modern  | Every setting at its `medium` level and every effect switch on, except geometry detail 2, resample sharpness 0.2, bloom intensity 0.15, dynamic resolution off and motion blur 0. The frame limiter stays off |
 
+A profile with no saved graphics settings, such as a spectator or a room-link guest who never saw the screen, plays
+with the Modern values (owner, 2026-12-02). Nothing is saved for it, so a later choice or any Options edit takes over.
+A debug page (`?debug`) keeps the renderer's Classic start.
+
 Both choices leave Foot IK on. A choice is one settings transaction (`applyPlayerGraphicsSettings`), then the profile
 field `onboarding` records it, and the screen never opens again for that profile. When the browser refuses storage,
 the choice holds for the page. Camera settings are not changed.

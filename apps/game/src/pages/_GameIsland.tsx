@@ -143,7 +143,8 @@ function MatchEntry(props: {
     const link = props.watch;
     if (link) {
       loadDevicePreferences();
-      loadPlayerGraphics();
+      // spec: docs/specs/ui/classic-menu.md#onboarding
+      loadPlayerGraphics('modern');
       setWatch(link);
       return;
     }
@@ -237,7 +238,9 @@ function MatchEntry(props: {
           } else if (pin.kind === 'unavailable') pinNotice = pin.reason;
         }
         loadDevicePreferences();
-        loadPlayerGraphics();
+        // spec: docs/specs/ui/classic-menu.md#onboarding
+        // A debug page keeps the renderer's Classic start, which the harnesses and their goldens are built on.
+        loadPlayerGraphics(params.debug ? 'classic' : 'modern');
         shortcutStore.setOptions({ customHotkeys: loadCustomHotkeys() });
         if (
           !admission &&
