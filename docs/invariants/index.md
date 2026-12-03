@@ -27,7 +27,6 @@ and only the owner changes them.
 | [`data.md`](data.md)             | Data-oriented game data and the swappable SQL adapter                                                                             |
 | [`levers.md`](levers.md)         | Dev and debug levers: grouped, tweakable, agent-drivable parameters                                                               |
 | [`networking.md`](networking.md) | MessagePack, rollback on any transport, encryption, rooms, ranked integrity                                                       |
-| [`originals.md`](originals.md)   | The original game files, permission and distribution                                                                              |
 | [`platform.md`](platform.md)     | Renderer, runtime, hosting; Windows/Linux/macOS; agent-browser; frame-rate motion                                                 |
 | [`release.md`](release.md)       | Sim, client and assets versions: one sim per match, a client pins its assets, a match its client, published versions never change |
 | [`structure.md`](structure.md)   | Modularity, languages (TS shell, Rust/WASM core), where code lives                                                                |

@@ -20,8 +20,6 @@ agent finds it in [`tooling/index.md`](../../tooling/index.md) instead of reinve
   tool before creating a near-duplicate.
 - **Register it:** add or update its row and usage block in [`tooling/index.md`](../../tooling/index.md) in the same
   commit that adds or changes the tool. A tool missing from the index does not exist for the next agent.
-- **Invariants still apply.** A tool never runs an original or dumped binary outside Wine, never writes under
-  `vendor/`, and reads copies under `work/` (`invariants/originals.md`).
 
 ## Output contract
 

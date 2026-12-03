@@ -1,7 +1,3 @@
-# AGENTS.md
-
-`CLAUDE.md` is a symlink to this file. This is the only agent file in the repository; no workspace has its own.
-
 ## Read first
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) for changesets, package versioning and game releases.
@@ -16,25 +12,21 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) for changesets, package versioning and
 
 ## The repo
 
-A browser port of **Botzin!!!**, a Brazilian online artillery/combat game (Green Land Studios, v1.17, 2007), built on
-GarageGames' Torque Game Engine, pre-1.4 (1.3 `HYPOTHESIS`) with Synapse Gaming's Lighting Pack
-([`docs/research/engine-version.md`](docs/research/engine-version.md)). The owners granted permission to reverse-engineer it; they have no source code. Goals, in
-order: a three.js WebGPU renderer, recovered game modules, a WASM build with a JS bridge, browser P2P networking, and
-CDN/serverless hosting. Full detail: [`docs/requirements.md`](docs/requirements.md).
+**Botzin!!!**, an online artillery/combat game: a three.js WebGPU renderer, a WASM build with a JS bridge, browser P2P networking, and CDN/serverless hosting. Full detail: [`docs/requirements.md`](docs/requirements.md).
 
 | Path | Owns | Kind |
 | --- | --- | --- |
 | `apps/*` | Deployable apps: the Astro host that serves the game, the Storybook of the UI components (`apps/storybook`); later any serverless service (signaling, accounts) | `@botzin/<dir>` |
-| `packages/*` | Reusable code, including ported game modules (`sim`, `dif`, `terrain`, `codec`, `eslint-config`, …) and the DOM UI (`ui`, `ui-behaviours`, `design-system`, `i18n`, `ui-testing`) | `@botzin/<name>` |
+| `packages/*` | Reusable code, including game modules (`sim`, `dif`, `terrain`, `codec`, `eslint-config`, …) and the DOM UI (`ui`, `ui-behaviours`, `design-system`, `i18n`, `ui-testing`) | `@botzin/<name>` |
 | `tooling/*` | Scripts, CLIs, mini apps and automation for the process (re-exporters, extractors, Ghidra helpers). Never deployed | `@botzin/<name>` |
-| `vendor/` | External sources, git-ignored: `Botzin!!!` (Wine prefix with the original game), `Botzin.OpenMASE` (server emulator, GPL-3.0), `Torque-Marble-Blast-Gold` (closest TGE source, 1.2 base) and `tge14` (stock TGE 1.4 SDK), both unlicensed and read-only references; `Torque Engine DTS Unwrap parser` (closed-source Ultimate Unwrap3D DTS/DSQ plugin, a format reference that may be reverse-engineered) | Not a workspace |
+| `vendor/` | External sources, git-ignored: `Botzin!!!` (Wine prefix with), `Botzin.OpenMASE` (server emulator, GPL-3.0), `Torque-Marble-Blast-Gold` (closest TGE source, 1.2 base) and `tge14` (stock TGE 1.4 SDK), both unlicensed and read-only references; `Torque Engine DTS Unwrap parser` (closed-source Ultimate Unwrap3D DTS/DSQ plugin, a format reference that may be referenced) | Not a workspace |
 | `work/` | Scratch: dumps, extracted scripts, converted assets. Git-ignored | Not a workspace |
 | `binaries/` | Binaries we build or fetch that fit neither `vendor/` nor `tooling/`. Git-ignored; never original or dumped game binaries | Not a workspace |
-| `originals/` | The original game's assets and scripts (shapes, interiors, terrains, missions, textures, sounds, `.dso` and decompiled scripts), stored through Git LFS in the private repository only; never its executables (INV-ORIGINALS-006) | Not a workspace |
+| `originals/` | Game's assets and scripts (shapes, interiors, terrains, missions, textures, sounds, `.dso` and decompiled scripts), stored through Git LFS | Not a workspace |
 | `docs/` | Project memory | — |
 
 Code is modular, like Lego pieces: any workspace may import, call or bind any other, except **an app never imports
-another app**. Ported code goes in `packages/` or `apps/`, in the language that best serves it
+another app**. Code goes in `packages/` or `apps/`, in the language that best serves it
 ([`docs/invariants/structure.md`](docs/invariants/structure.md)). In the running app, TypeScript is only the shell
 (renderer, DOM UI, I/O); everything else comes from WebAssembly, and new or rewritten app code is Rust
 (INV-STRUCTURE-005).
@@ -88,10 +80,10 @@ Full page: [`docs/architecture/tooling.md`](docs/architecture/tooling.md).
   **Every agent-browser session opens muted (owner, 2026-11-08):** the e2e harness passes `--mute-audio`
   (`apps/game/e2e/browser.ts`); an ad-hoc session sets `AGENT_BROWSER_ARGS=--mute-audio` (keep it in any other args
   you pass). Audio checks read the Web Audio graph, never the speakers.
-  **Reuse frames (owner, 2026-11-08):** before opening the port or the original only to take a screenshot, look for
-  frames other tasks already saved under `work/*/` (captures of the original, Classic frames, task frames) and reuse
+  **Reuse frames (owner, 2026-11-08):** before opening a game through proton or through browser only to take a screenshot, look for
+  frames other tasks already saved under `work/*/` (captures, frames) and reuse
   one that shows the needed state; capture fresh only when none does, and name the frame you reused.
-- Only one Proton/Wine launch of the original at a time: wrap every launch in `flock work/.proton.lock <command>`
+- Only one Proton/Wine launch at a time: wrap every launch in `flock work/.proton.lock <command>`
   (it waits for the other launch to finish), and never kill Wine processes you did not start.
 - New tools under `tooling/` are Rust (INV-STRUCTURE-006); existing TypeScript tools stay until a scheduled rewrite.
 - **Prefer a reusable tool under `tooling/` over a direct `python`/`bash` call** whenever a task will run more than
@@ -253,7 +245,7 @@ Prefer GPU solutions when rendering: instancing, batching, TSL vertex work and c
 and per-frame CPU loops. A CPU path needs a measured reason ([`docs/best-practices/threejs.md`](docs/best-practices/threejs.md),
 "Draw calls, instancing and animation").
 
-- Choose libraries only when original code and a native port are not better; record an ADR comparing at least one
+- Choose libraries only when reference code and a native implementation are not better; record an ADR comparing at least one
   alternative. anime.js is for presentation only, never skeletal animation or simulation state
   ([three.js practices](docs/best-practices/threejs.md#draw-calls-instancing-and-animation)).
 - **Prefer [pmndrs](https://github.com/pmndrs) libraries (owner rule, 2026-11-07)** whenever one fits the job and
@@ -323,61 +315,7 @@ multi-dimensional compute, resource swap and management, timings) are the refere
 
 ## Reverse-engineering rules
 
-Full page: [`docs/architecture/reverse-engineering.md`](docs/architecture/reverse-engineering.md).
-
-- Use the install under `vendor/Botzin!!!/` as the shared source. Reuse the analysis files under `work/` and copy
-  only the individual files a task needs to analyse or change. Keep task-specific captures and patches in the task directory.
-- **Debugging the original:** writing its memory and code at run time, or patching working copies under `work/`, is
-  allowed for identifying, troubleshooting and reproducible captures; pick the best method. List every change in an
-  evidence run's provenance (`architecture/reverse-engineering.md`).
-- **Evidence order (owner):** decompiled code and data first; memory reads from the running original to validate;
-  screenshot comparison only when nothing else can answer (for example, whether a texture looks right).
-- **Visual parity is 95%, not pixel-perfect (owner, 2026-11-07).** A look comparison with the original passes at 95%
-  agreement (`docs/architecture/validation.md`); what is drawn and every simulation value stay exact.
-- **Rewrite freely, keep the logic (owner, 2026-11-07).** Ported code may be restructured for performance,
-  parallelism, modularity and reusability. What may not change is the original's logic and its results: the same rule,
-  the same values, the same order of effects, and determinism (equal inputs give equal outputs on every platform). A
-  rewrite keeps its source citations and passes the parity tests of the code it replaces.
-- **Validate from the code, not by playing (owner, 2026-11-07).** We reverse-engineer the game: a rule is checked by
-  porting it from the original's decompiled code and data and testing the port against the values that code gives
-  (unit and parity tests, headless sim runs that cite their source). Reverse-engineer more of the code when a check needs it, and only as much as a faithful port needs: the goal is a port that behaves like the original, not a 100% match of its binary (ADR 0001). Playing a match, the original's or the port's, is a second resort: only when code and data cannot answer,
-  or as an occasional end-to-end check at a milestone, never as a task's routine oracle.
-- **Implementation comes only from the original's code and data** (scripts, binary, assets), cited. Owner descriptions
-  (`docs/research/gameplay-owner.md`) and screenshots say where to look and what to validate; they are never the
-  source of a rule, value or behaviour. Once a rule is ported and its parity oracle passes, the ported code and its
-  parity tests are the source of truth for later work (still traceable to the original's evidence), never the
-  description.
-- Every claim about the original game cites evidence (address, offset, string, script path, observation).
-  Unverified claims are labelled `HYPOTHESIS`.
-- Check whether code is stock Torque before analysing it: compare with `vendor/Torque-Marble-Blast-Gold/engine/`
-  (layout and API closest to Botzin) and `vendor/tge14/$HWNDPARENT/engine/` (stock 1.4). Copy no code from either.
-- One task per function or format. After 3 failed attempts, move the task to `docs/tasks/blocked/` and escalate.
-- Original and dumped binaries run directly on a Windows host and only inside Wine on Linux or macOS
-  (INV-ORIGINALS-004). On Linux prefer Proton through Lutris (`umu-run`, GE-Proton/UMU-Proton) over plain Wine.
-  Analyse copies under `work/`.
-- Every task names its **oracle** (a PASS/FAIL check); done means it passes, not that a reviewer agreed. A worker
-  never edits the oracle it is being checked by. Full page: [`docs/architecture/validation.md`](docs/architecture/validation.md).
-- Agents talk through files: each attempt appends to the task's `Attempt log`, and the next worker reads it first.
-  Full page: [`docs/architecture/agent-loop.md`](docs/architecture/agent-loop.md).
-- End every session with a note in `docs/handoff/`.
-
-## Binary analysis with REA
-
-REA (`rea-agents`) is the static-analysis front end for Ghidra and Hopper. Setup and the human-facing guide:
-[`README.md`](README.md#reverse-engineering-with-rea).
-
-- Use the `rea` MCP tools when registered (`binary_session` to check the server, `open_binary` to start), and load
-  the `reverse-engineer-anything` skill first. Otherwise call the CLI: `npx rea-agents <command> --help`.
-- Analyse copies under `work/`, never paths under `vendor/` (INV-ORIGINALS-001).
-- **Static and dynamic analysis are both allowed** while working on the port. Static: `inspect-artifact`, `analyze`,
-  `decompile`, `function`, `address-to-file-offset` and other read-only inspection. Dynamic (`capture-process`,
-  `debug-with-*`, `capture-*-scenario`, Frida, gdb): on Linux or macOS the original or dumped binary must run inside
-  the Wine prefix (launched with `wine`, or attached to its Wine process); on Windows it runs directly
-  (INV-ORIGINALS-004). The finished app never depends on Wine.
-- Prefer `--provider ghidra`. Use Hopper as a second opinion; it is the demo build.
-- REA's addresses, offsets and decompiled output are the evidence to cite. Pseudocode that REA marks as uncertain,
-  or a name you inferred, is a `HYPOTHESIS` until a task verifies it.
-- If `rea doctor` fails, stop and tell the user; do not install or reconfigure analysis engines yourself.
+- ONLY If it is required to execute the game through proton, you may refer to its reverse-engineering reference: [`docs/architecture/reverse-engineering.md`](docs/architecture/reverse-engineering.md).
 
 ## Subagents
 
@@ -475,7 +413,7 @@ Use the project agent files and briefs for the role, evidence, graph and oracle 
 | **Starting any task** | `docs/invariants/index.md`, `docs/progress.md`, latest `docs/handoff/` note |
 | Naming anything | `docs/glossary.md` |
 | Picking up or creating work | `docs/tasks/index.md` |
-| Analysing the original binary, scripts or assets | `docs/architecture/reverse-engineering.md`, `docs/research/index.md` |
+| Analysing the proton binary, scripts or assets | `docs/architecture/reverse-engineering.md`, `docs/research/index.md` |
 | Reading or adding something under `vendor/` | `docs/architecture/vendor.md` |
 | Adding an app, package or tooling workspace | `docs/architecture/workspaces.md` |
 | Changing Turbo tasks, lint, format, hooks or tests | `docs/architecture/tooling.md` |
@@ -497,4 +435,4 @@ Use the project agent files and briefs for the role, evidence, graph and oracle 
 
 - Conventional Commits; the scope is the workspace directory: `feat(eslint-config): …`. commitlint enforces it.
 - Real environment values go in each app's `.env.local`, never committed. `.env.example` lists every variable.
-- The playable browser game and its runtime assets may be built, deployed to a CDN, downloaded for offline play and served to real players. Store source assets and scripts under `originals/` through Git LFS in the private repository. Keep original executables and packed binaries outside git and deployment (INV-ORIGINALS-006).
+- The playable browser game and its runtime assets may be built, deployed to a CDN, downloaded for offline play and served to real players. Keep reference/proton executables and packed binaries outside git and deployment (INV-ORIGINALS-006).
