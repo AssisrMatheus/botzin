@@ -153,8 +153,6 @@ const progressValue = (text: string) => {
 export function MenuControls(props: {
   readonly artRoot: string;
   readonly bindings: MenuBindings;
-  /** Selected avatar portrait shown beside the player name. */
-  readonly botPortrait?: string | undefined;
   readonly file: string;
   readonly layouts: MenuLayouts;
 }) {
@@ -347,17 +345,6 @@ export function MenuControls(props: {
             props.bindings.activate(c);
           }}
         >
-          <Show when={props.botPortrait}>
-            {(portrait) => (
-              <img
-                alt=""
-                class="h-full w-auto max-w-28 object-contain"
-                decoding="async"
-                loading="lazy"
-                src={portrait()}
-              />
-            )}
-          </Show>
           <span class="h-full min-w-0 flex-1" data-menu-value={c.name}>
             <FitLabel align="left" text={props.bindings.text(c)} />
           </span>

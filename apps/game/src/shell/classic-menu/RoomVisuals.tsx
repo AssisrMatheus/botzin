@@ -49,7 +49,7 @@ export type RoomVisualsProps = {
 };
 
 /** Extracts the bot bundle key from the selected catalog entry's model directory. */
-export const previewBot = (shapeDir: string) =>
+const previewBot = (shapeDir: string) =>
   /^player\/(bot(?:\d{2}|g2_\d{2}))\/$/u.exec(shapeDir)?.[1];
 
 /** Derives the private mission banner URL from the loaded menu art root. */
