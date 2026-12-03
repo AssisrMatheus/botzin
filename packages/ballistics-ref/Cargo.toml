@@ -1,6 +1,6 @@
 [package]
 name = "botzin-ballistics-ref"
-version = "2026.12.3-0.23.25"
+version = "2026.12.3-0.51.39"
 description = "Evidence-based reference calculations for Botzin projectile launches."
 edition.workspace = true
 publish.workspace = true

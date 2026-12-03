@@ -1,5 +1,13 @@
 # @botzin/game
 
+## 2026.12.3-0.51.39
+
+### Patch Changes
+
+- 3988bda: Keep the match HUD in place on narrow screens by placing feedback in the chat strip. Use the Classic login checkbox for screenshot attachments.
+- ddcc4a7: Keep localized game descriptions in search metadata and restore the full-screen game without page scrolling. Show the players and team scores in the match tab title.
+- Publish main commit `ddcc4a7e9afcdba9db56a7948ef6f490944e7c11`.
+
 ## 2026.12.3-0.23.25
 
 ### Patch Changes
