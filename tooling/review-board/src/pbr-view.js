@@ -72,6 +72,44 @@ function release(asset) {
   for (const image of images) image.close();
 }
 
+/** Pin one authored visual detail for inspection. A texture used only at a lower detail selects that level. */
+function selectReviewDetail(gltf, materials) {
+  let highest = -Infinity;
+  let matching = -Infinity;
+  const nodes = [];
+  gltf.scene.traverse((node) => {
+    const { role, dtsDetailSize } = node.userData;
+    if (typeof role !== 'string' || typeof node.userData.dtsMesh !== 'number')
+      return;
+    if (role !== 'visual') {
+      node.visible = false;
+      return;
+    }
+    if (!Number.isFinite(dtsDetailSize)) return;
+    nodes.push(node);
+    highest = Math.max(highest, dtsDetailSize);
+    if (materials) {
+      node.traverse((part) => {
+        if (
+          part.isMesh &&
+          [part.material]
+            .flat()
+            .some((material) =>
+              materials.includes(
+                gltf.parser.associations.get(material)?.materials
+              )
+            )
+        ) {
+          matching = Math.max(matching, dtsDetailSize);
+        }
+      });
+    }
+  });
+  const selected = Number.isFinite(matching) ? matching : highest;
+  for (const node of nodes)
+    node.visible = node.userData.dtsDetailSize === selected;
+}
+
 /** Keep the exported root transform below its mission instance matrix. */
 function place(parent, root, matrix) {
   const instance = new Group();
@@ -430,6 +468,10 @@ export async function createViewer(container) {
       if (!model.flat) urls.add(model.url);
       const jobs = Array.from(urls, (url) =>
         gltfLoader.loadAsync(url).then(async (gltf) => {
+          selectReviewDetail(
+            gltf,
+            url === model.url ? model.materials : undefined
+          );
           glbs.set(url, gltf);
           for (const root of gltf.scenes) pending.roots.add(root);
           if (url === model.url && model.ifl) {
@@ -483,7 +525,7 @@ export async function createViewer(container) {
       const parser = glbs.get(model.url)?.parser;
       const indices = new Set(model.materials);
       pending.group.updateMatrixWorld(true);
-      target.traverse((mesh) => {
+      target.traverseVisible((mesh) => {
         if (!mesh.isMesh) return;
         const matches = (source) =>
           model.flat || indices.has(parser.associations.get(source)?.materials);
