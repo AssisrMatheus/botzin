@@ -562,15 +562,15 @@ Gates: `pnpm --filter @botzin/release lint|typecheck|test`.
 Run the converters and stage the release on the workstation with the local game inputs. The Rust exporter keeps the dated asset bundles, simulation files, channel pointers and offline content manifest at the same paths as the staged release. It stages replay validation records from the derived inputs for the selected simulation. Each retained version passes its manifest and hash checks. Repeating an export checks previously exported immutable files.
 
 1. Stage the local game release. For its assets and simulation pins, run `pnpm --filter @botzin/pwa-stage start --root work/cloudflare-site --export-content work/cloudflare-site/offline/<assets-pin>/<sim-pin>.json`.
-2. Run `pnpm --filter @botzin/release start export-cdn --root work/cloudflare-site --derived work/sim/dev --out work/cdn-export`. A successful run prints the version pins and the number of validation maps. The output directory is a static web root.
-3. Upload this directory directly to the asset server. For an SSH deployment these commands publish the immutable payload first and the mutable simulation channel pointers last. Set `BOTZIN_CDN_TARGET` to the destination, for production `server:dev/botzin-assets/`. The receiver retains earlier versions. The checksum dry run must print nothing before the channel advances.
+2. Run `pnpm --filter @botzin/release start export-cdn --root work/cloudflare-site --derived work/sim/dev --out work/cdn-upload/botzin`. Always reuse this workstation’s complete export tree. Wrangler publishes a full snapshot, and older clients and replays still reference their dated files. Restore the retained export before publishing from a fresh machine.
+3. From the repository root, copy the response headers into the upload directory and deploy the dedicated Workers Static Assets project using the repository’s pinned Wrangler. The source directory contains the exported game files, including previously published pins and the bootstrap inventory.
 
 ```sh
-rsync -rc --ignore-existing --delay-updates --exclude=/sim/channels/ work/cdn-export/ "$BOTZIN_CDN_TARGET"
-changes=$(rsync -rcni --exclude=/sim/channels/ work/cdn-export/ "$BOTZIN_CDN_TARGET") || exit 1
-if [ -n "$changes" ]; then printf '%s\n' "$changes"; exit 1; fi
-rsync -rc --delay-updates work/cdn-export/sim/channels/ "${BOTZIN_CDN_TARGET%/}/sim/channels/"
+bun -e "await Bun.write('work/cdn-upload/_headers', Bun.file('tooling/release/cdn/_headers'))"
+pnpm --filter @botzin/classic-directory-worker exec wrangler deploy --no-bundle --config ../../tooling/release/cdn/wrangler.jsonc
 ```
+
+Check the live manifest under `PUBLIC_ASSETS_BASE_URL` against the local SHA-256. The response header `X-Botzin-Content-Host: cloudflare-static-assets` identifies the deployment. GitHub Actions and Cloudflare Builds do not run the content upload.
 
 Publish the client pinned to these assets after the upload completes. The browser reads the files by relative path below the deployment’s HTTPS content origin.
 

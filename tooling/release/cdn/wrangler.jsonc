@@ -1,0 +1,15 @@
+{
+  "$schema": "../../../apps/classic-directory/node_modules/wrangler/config-schema.json",
+  "name": "botzin-game-content",
+  "compatibility_date": "2026-12-03",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "assets.assisr.com/botzin/*", "zone_name": "assisr.com" }
+  ],
+  "assets": {
+    "directory": "../../../work/cdn-upload",
+    "html_handling": "none",
+    "not_found_handling": "none"
+  }
+}

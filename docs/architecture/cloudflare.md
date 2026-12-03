@@ -12,7 +12,7 @@ Set the repository’s production `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN
 
 The asset workstation owns the original game data, derived simulation maps and local bakes. Stage a dated release locally, then export its immutable `assets/` and `sim/` trees, validator documents and offline content inventory. Upload the resulting directory to the asset origin as-is. [Local exporter and upload procedure](../../tooling/index.md#export-the-game-content-cdn). Confirm the public manifests and hashes before pushing a shell that references the new pin.
 
-Production serves the exported files from `server:~/dev/botzin-assets/` under `https://assets.assisr.com/botzin/`. A dedicated read-only file server sits behind the existing Caddy ingress. Its public tree has no originals archive, review database or upscale masters. It allows cross-origin browser reads, range requests and caching of versioned content. The room directory and relay stay on the shell’s own origin.
+Production serves the exported files from Cloudflare Workers Static Assets at `https://assets.assisr.com/botzin/`. Wrangler uploads a full snapshot directly from the asset workstation to the dedicated `botzin-game-content` deployment. The `/botzin/*` route preserves existing client URLs. Public files allow cross-origin reads and use immutable caching for dated content. Private recovery archives and upscale masters live outside the upload tree. The room directory and relay stay on the shell’s own origin.
 
 ## Reviewed texture pack
 

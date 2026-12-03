@@ -2,6 +2,8 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   // spec: docs/specs/networking/match-validator.md#deployment
   "compatibility_date": "2026-11-01",
+  // Fetch replay documents through the public CDN route when it shares the shell zone.
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "durable_objects": {
     "bindings": [{ "class_name": "MatchValidator", "name": "MATCH_VALIDATOR" }]
   },
