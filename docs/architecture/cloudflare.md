@@ -43,4 +43,6 @@ For a fresh local checkout, download the asset with `gh release download "textur
 
 The deployment verifies the recipe digest in `apps/game/material-pack.json`, restores the private release tagged `material-pack-<sha256>` and verifies the joined archive before extracting it. The pack contains the generated channel index and independently addressable KTX2 files for the pinned game version. The client reads the index only when a channel is enabled. Each map is served separately, so enabling roughness never downloads the normal or height data. [Generated map recipes](../upscaling/index.md#generated-material-maps).
 
+The hosted Linux publish job reclaims unused SDK space before restoring the previous site and hard-links the read-only original asset tree during staging.
+
 When the recovery archive reaches GitHub’s 2 GiB release-asset limit, the workflow uploads ordered 1 GiB parts and publishes the checksums after every part succeeds. Restoring a release verifies each part before extracting the archive. Older single-file archives remain readable.

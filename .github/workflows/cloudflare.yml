@@ -34,6 +34,12 @@ jobs:
       PUBLIC_BOTZIN_TURNSTILE_SITE_KEY: 0x4AAAAAAGXgNguWxgcMc5hr
       PUBLIC_BOTZIN_TURNSTILE_SCRIPT: https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
     steps:
+      # The hosted Ubuntu image includes mobile and managed SDKs. The site job needs
+      # their disk space for the previous site, new texture packs and recovery archive.
+      - name: Make room for the versioned texture assets
+        run: |
+          sudo rm -rf /usr/local/lib/android/sdk /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h "$RUNNER_TEMP"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
@@ -200,7 +206,8 @@ jobs:
         run: |
           cargo metadata --locked --no-deps --format-version 1 > /dev/null
           mkdir -p work
-          cp -R originals/game/base work/assets
+          # Both trees are immutable inputs on this runner.
+          cp -al originals/game/base work/assets
           tar --zstd -xf originals/release/browser-inputs.tar.zst
           tar --zstd -xf "$RUNNER_TEMP/texture-pack.tar.zst"
           rm "$RUNNER_TEMP/texture-pack.tar.zst"
