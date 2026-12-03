@@ -1,3 +1,5 @@
+import { bannerFile } from './room-preview.ts';
+
 const RELEASE = /^\d+-\d+-\d+-\d+\.\d+\.\d+$/u;
 
 /**
@@ -141,5 +143,74 @@ export const gamePage = async (
       headers.delete('content-length');
     }
   }
-  return new Response(body, { headers, status: page.status });
+  const response = new Response(body, { headers, status: page.status });
+  const player = url.searchParams.get('inviter')?.trim();
+  const map = url.searchParams.get('inviteMap')?.trim();
+  const count = url.searchParams.get('occupancy') ?? '';
+  if (
+    !page.ok ||
+    !player ||
+    player.length > 128 ||
+    !map ||
+    map.length > 128 ||
+    !/^(?:[1-9]|10)$/u.test(count) ||
+    !/^[a-f0-9]{32}$/u.test(url.searchParams.get('lobby') ?? '')
+  )
+    return response;
+  response.headers.delete('content-length');
+  if (request.method === 'HEAD') return response;
+  // spec: docs/specs/ui/classic-menu.md#lobby-invites
+  // Only the release supplies the localized sentence. Insert share-time values as text.
+  const fields: Record<string, string> = { count, map, player };
+  const previewUrl = new URL(url.pathname, url.origin);
+  for (const key of [
+    'version',
+    'sim',
+    'channel',
+    'lobby',
+    'inviter',
+    'inviteMap',
+    'occupancy',
+    'banner'
+  ]) {
+    const value = url.searchParams.get(key);
+    if (value !== null) previewUrl.searchParams.set(key, value);
+  }
+  return new HTMLRewriter()
+    .on('head [data-invite]', {
+      /** Fills a localized release template with the invitation details. */
+      element(element) {
+        const template = element.getAttribute('data-invite') ?? '';
+        const text = template.replace(
+          /\{(player|map|count)\}/gu,
+          (_, key: string) => fields[key] ?? ''
+        );
+        element.removeAttribute('data-invite');
+        if (element.tagName === 'title') element.setInnerContent(text);
+        else element.setAttribute('content', text.replaceAll('&', '&amp;'));
+      }
+    })
+    .on('meta[data-invite-assets]', {
+      /** Points image crawlers at the lobby banner from the release's own asset version. */
+      element(element) {
+        const assetsVersion = element.getAttribute('data-invite-assets') ?? '';
+        const file = url.searchParams.get('banner') ?? '';
+        if (RELEASE.test(assetsVersion) && bannerFile.test(file))
+          element.setAttribute(
+            'content',
+            new URL(`/room-preview/${assetsVersion}/${file}`, url.origin).href
+          );
+        element.removeAttribute('data-invite-assets');
+      }
+    })
+    .on('meta[property="og:url"]', {
+      /** Gives this shared invitation its own social preview URL. */
+      element(element) {
+        element.setAttribute(
+          'content',
+          previewUrl.href.replaceAll('&', '&amp;')
+        );
+      }
+    })
+    .transform(response);
 };

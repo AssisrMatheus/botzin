@@ -21,6 +21,7 @@ import {
 import progressionWasm from '@botzin/progression-wasm/botzin_progression_wasm.wasm';
 
 import { gamePage, legacyContent } from './game-page.ts';
+import { type BannerBucket, roomPreview } from './room-preview.ts';
 import { type FinishEnv, finishServices } from './services.ts';
 
 /** Optional static assets fetcher attached by Wrangler when serving the client bundle. */
@@ -422,10 +423,13 @@ export default {
       /** The owner's admin token (`wrangler secret put DIRECTORY_ADMIN_TOKEN`); unset disables admin routes. */
       DIRECTORY_ADMIN_TOKEN?: string;
       RELAY: Namespace;
+      ROOM_BANNERS?: BannerBucket;
       SIGNALING: Namespace;
     }
   ) {
     const pathname = new URL(request.url).pathname;
+    if (pathname.startsWith('/room-preview/'))
+      return roomPreview(request, env.ROOM_BANNERS);
     if (pathname.startsWith(ACCOUNT_PREFIX)) {
       return env.ACCOUNTS
         ? env.ACCOUNTS.fetch(request)

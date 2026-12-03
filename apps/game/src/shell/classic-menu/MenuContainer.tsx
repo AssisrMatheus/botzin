@@ -90,6 +90,7 @@ import { menuArtRoot } from './menu-assets.ts';
 import { mountMenuAudio } from './menu-audio.ts';
 import {
   menuValue,
+  missionName,
   overlays,
   screens,
   settingsOf,
@@ -103,6 +104,7 @@ import { optionLeverGroups, setOptionLever } from './option-levers.ts';
 import { RankContainer } from './RankContainer.tsx';
 import {
   CreateRoomSandboxToggle,
+  missionBannerFile,
   renderRoomVisual,
   RoomModeFlag,
   RoomShareButton
@@ -733,7 +735,16 @@ export function MenuContainer(props: {
   // spec: docs/specs/ui/classic-menu.md#lobby-invites
   /** Copies the public invite during the button's clipboard activation. */
   const shareLobby = async (room: RoomSnapshot) => {
-    const url = navigation.shareLobby(room.id, room.settings.channel);
+    const inviter = room.players[room.slot];
+    if (!inviter) return;
+    const url = navigation.shareLobby(
+      room.id,
+      room.settings.channel,
+      inviter.nickname,
+      missionName(data, room.settings.map),
+      room.players.length,
+      missionBannerFile(room.settings.map)
+    );
     try {
       await navigator.clipboard.writeText(url);
       if (alive) setMessage(m.menu_share_copied());
@@ -1256,7 +1267,8 @@ export function MenuContainer(props: {
           <RoomShareButton
             disabled={busy()}
             onClick={() => {
-              void request(() => shareLobby(room()));
+              const snapshot = room();
+              void request(() => shareLobby(snapshot));
             }}
           />
         )}

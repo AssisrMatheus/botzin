@@ -6,6 +6,7 @@
     "not_found_handling": "none",
     "run_worker_first": [
       "/assets/*",
+      "/room-preview/*",
       "/sim/*",
       "/en",
       "/br",
@@ -46,6 +47,9 @@
   // spec: docs/specs/networking/classic-directory.md#match-report-and-awards
   // The match report reaches the account worker's internal routes and the match validator (apps/match-validator);
   // both need `wrangler secret put ACCOUNTS_SERVICE_SECRET` here too. Without them a report awards nothing.
+  "r2_buckets": [
+    { "binding": "ROOM_BANNERS", "bucket_name": "botzin-game-content" }
+  ],
   "services": [
     { "binding": "ACCOUNTS", "service": "botzin-accounts" },
     { "binding": "VALIDATOR", "service": "botzin-match-validator" }

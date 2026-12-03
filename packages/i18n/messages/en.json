@@ -384,6 +384,8 @@
   "menu_setting": "Settings",
   "menu_share": "Share",
   "menu_share_copied": "This room's link is in your clipboard.",
+  "menu_share_invite_count": "({count} in room)",
+  "menu_share_invite_title": "{player} invites you to join them on {map}.",
   "menu_share_manual": "Copy this room's link: {url}",
   "menu_start": "Start",
   "menu_team": "Team",

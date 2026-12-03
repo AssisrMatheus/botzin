@@ -52,6 +52,12 @@ export type RoomVisualsProps = {
 const previewBot = (shapeDir: string) =>
   /^player\/(bot(?:\d{2}|g2_\d{2}))\/$/u.exec(shapeDir)?.[1];
 
+/** File selected for both the in-room banner and its shared preview. */
+export const missionBannerFile = (
+  stem: string,
+  quality = readTextureQuality()
+) => `${stem.toLowerCase()}${quality === 'classic' ? '' : '_reviewed'}.png`;
+
 /** Derives the private mission banner URL from the loaded menu art root. */
 export const missionBannerUrl = (
   artRoot: string,
@@ -59,7 +65,7 @@ export const missionBannerUrl = (
   quality = readTextureQuality()
 ) => {
   const base = artRoot.replace(/\/menu-art\/(?:en|br)$/u, '');
-  return `${base}/menu-missions/${stem.toLowerCase()}${quality === 'classic' ? '' : '_reviewed'}.png`;
+  return `${base}/menu-missions/${missionBannerFile(stem, quality)}`;
 };
 
 /** Resolves a player's displayed HT/ST/IQ/DX stats from live local state or catalog bot base values. */

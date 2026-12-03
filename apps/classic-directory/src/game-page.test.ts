@@ -185,3 +185,43 @@ test('legacy data routes redirect directly while the versioned shell can answer 
     await legacyContent(new Request(origin + '/en/game'), root)
   ).toBeUndefined();
 });
+
+// spec: docs/specs/ui/classic-menu.md#lobby-invites
+test('an invite personalizes the served head without interpreting player text as markup', async () => {
+  const url = new URL('/en/game', origin);
+  const room = 'a'.repeat(32);
+  url.search = new URLSearchParams({
+    banner: 'world_1_reviewed.png',
+    channel: '1',
+    inviteMap: 'Brave River',
+    inviter: 'A&B "<tag>"',
+    lobby: room,
+    occupancy: '2',
+    version: latest
+  }).toString();
+  const html =
+    '<head><title data-invite="{player} invites you to join them on {map}.">Game</title>' +
+    '<meta property="og:title" data-invite="{player} invites you to join them on {map}." content="Game">' +
+    '<meta name="description" data-invite="({count} in room)" content="Game description">' +
+    `<meta property="og:image" data-invite-assets="${latest}" content="icon.png">` +
+    '<meta property="og:url" content="https://botzin.test/en/game"></head>';
+  const fixture = {
+    /** Serves a release with localized invitation templates. */
+    fetch: (request: Request) =>
+      new URL(request.url).pathname.endsWith('stable.json')
+        ? assets.fetch(request)
+        : Promise.resolve(new Response(html))
+  };
+  const response = await gamePage(new Request(url), fixture);
+  const result = await response.text();
+  expect(result).toContain('invites you to join them on Brave River.');
+  expect(result).toContain('content="(2 in room)"');
+  expect(result).toContain('lobby=' + room);
+  expect(result).toContain(
+    `${origin}/room-preview/${latest}/world_1_reviewed.png`
+  );
+  expect(result).toContain('A&amp;B "&lt;tag&gt;" invites you');
+  expect(result).not.toContain('content="A&B "');
+  url.searchParams.delete('occupancy');
+  expect(await (await gamePage(new Request(url), fixture)).text()).toBe(html);
+});

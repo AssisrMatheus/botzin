@@ -38,7 +38,14 @@ export const menuNavigation = (page: Window) => {
   );
   if (id !== null) {
     landing.searchParams.delete('lobby');
-    landing.searchParams.delete('channel');
+    for (const key of [
+      'channel',
+      'inviter',
+      'inviteMap',
+      'occupancy',
+      'banner'
+    ])
+      landing.searchParams.delete(key);
   }
   return {
     /** Restores the channel page, dropping the just-finished match credentials. */
@@ -82,12 +89,23 @@ export const menuNavigation = (page: Window) => {
     },
     // spec: docs/specs/ui/classic-menu.md#lobby-invites
     /** Builds an invite on this locale and release, omitting private match and browser settings. */
-    shareLobby(roomId: string, roomChannel: number) {
+    shareLobby(
+      roomId: string,
+      roomChannel: number,
+      inviter: string,
+      map: string,
+      count: number,
+      banner: string
+    ) {
       const url = gameLink(landing.href);
       const sim = landing.searchParams.get('sim');
       if (sim) url.searchParams.set('sim', sim);
       url.searchParams.set('lobby', roomId);
       url.searchParams.set('channel', String(roomChannel));
+      url.searchParams.set('inviter', inviter);
+      url.searchParams.set('inviteMap', map);
+      url.searchParams.set('occupancy', String(count));
+      url.searchParams.set('banner', banner);
       return url.href;
     }
   };

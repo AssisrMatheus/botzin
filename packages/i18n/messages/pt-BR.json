@@ -384,6 +384,8 @@
   "menu_setting": "Configurações",
   "menu_share": "Compartilhar",
   "menu_share_copied": "O link desta sala está na sua área de transferência.",
+  "menu_share_invite_count": "({count} na sala)",
+  "menu_share_invite_title": "{player} convida você para jogar em {map}.",
   "menu_share_manual": "Copie o link desta sala: {url}",
   "menu_start": "Iniciar",
   "menu_team": "Time",

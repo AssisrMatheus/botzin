@@ -13,6 +13,7 @@ import {
   publicGameUrl,
   localeOfSegment
 } from '../../_locale.ts';
+import { BUILD_RELEASE } from '../../../engine/versions/build-versions.ts';
 import { OFFLINE_BUILD } from '../../../pwa/browser.ts';
 import { BACKDROP_CSS } from '../../../pwa/build/icon.ts';
 // spec: docs/specs/ui/components.md#the-apps-global-stylesheet
@@ -38,6 +39,14 @@ if (locale === undefined) {
 void setLocale(locale, { reload: false });
 const canonical = publicGameUrl(locale, Astro.site);
 const description = m.port_page_description({}, { locale });
+const inviteTitle = m.menu_share_invite_title(
+  { player: '{player}', map: '{map}' },
+  { locale }
+);
+const inviteDescription = m.menu_share_invite_count(
+  { count: '{count}' },
+  { locale }
+);
 const heading = m.port_page_heading({}, { locale });
 ---
 
@@ -69,8 +78,12 @@ const heading = m.port_page_heading({}, { locale });
         </>
       )
     }
-    <title>{heading}</title>
-    <meta name="description" content={description} />
+    <title data-invite={inviteTitle}>{heading}</title>
+    <meta
+      name="description"
+      data-invite={inviteDescription}
+      content={description}
+    />
     <link rel="canonical" href={canonical} />
     {
       LOCALE_ROUTES.map((route) => (
@@ -87,8 +100,12 @@ const heading = m.port_page_heading({}, { locale });
       href={publicGameUrl('en', Astro.site)}
     />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content={heading} />
-    <meta property="og:description" content={description} />
+    <meta property="og:title" data-invite={inviteTitle} content={heading} />
+    <meta
+      property="og:description"
+      data-invite={inviteDescription}
+      content={description}
+    />
     <meta property="og:url" content={canonical} />
     <meta property="og:locale" content={locale === 'en' ? 'en_US' : 'pt_BR'} />
     {
@@ -96,10 +113,12 @@ const heading = m.port_page_heading({}, { locale });
         <>
           <meta
             property="og:image"
+            data-invite-assets={BUILD_RELEASE.assets}
             content={new URL(socialIconUrl, Astro.site).href}
           />
           <meta
             name="twitter:image"
+            data-invite-assets={BUILD_RELEASE.assets}
             content={new URL(socialIconUrl, Astro.site).href}
           />
         </>
