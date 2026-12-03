@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.12.3-20.45.33
+
+### Patch Changes
+
+- Publish main commit `3cd0e3baebbd721ff58a08459b2f3a883665b526`.
+- Show the original Botzin Windows icon when sharing a game link.
+
 ## 2026.12.3-20.33.25
 
 ### Minor Changes
