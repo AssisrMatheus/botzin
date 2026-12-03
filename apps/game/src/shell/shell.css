@@ -369,36 +369,29 @@ body {
   color: inherit;
 }
 
-/* A narrow stage has no metal wing beside the slots. Extend the bar downward
-   and keep all inventory and chat controls above that extra row. */
-.match-hud [data-anchor-layer]:has(.match-feedback-trigger)::before {
-  content: '';
-  position: absolute;
-  inset-inline: calc(0px - var(--classic-side-extension));
-  bottom: 0;
-  height: var(--feedback-footer-height);
-  background: var(--game-inventory-bg);
-}
-
-.match-hud
-  :is(
-    [data-hud-element='AimDirection'],
-    [data-hud-element='PowerBar'],
-    [data-hud-element='Inventory'],
-    [data-hud-element='ChatInput'],
-    [data-hud-element='ChatWindow'],
-    [data-side-fill^='Inventory'],
-    [data-side-fill^='AimDirection'],
-    [data-side-fill^='ChatInput']
-  ) {
-  margin-bottom: var(--feedback-footer-height);
-}
-
 .match-feedback-trigger {
   right: calc(0px - var(--classic-side-extension, 0px));
-  width: max(124px, var(--classic-side-extension, 0px));
+  bottom: 16px;
+  width: var(--classic-side-extension);
   text-align: center;
-  bottom: max(0px, 16px - var(--feedback-footer-height));
+}
+
+/* The closed and editable chat lines share the same 18-unit metal strip. */
+[data-feedback-in-chat] .match-feedback-trigger {
+  bottom: var(--feedback-chat-bottom);
+  display: flex;
+  height: 18px;
+  width: max-content;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+[data-feedback-in-chat] .match-feedback-trigger > button {
+  padding-block: 0;
+}
+
+[data-feedback-in-chat] [data-hud-element='ChatInput'] input {
+  margin-inline-end: max(0px, 124px - var(--classic-side-extension));
 }
 
 .feedback-field {
@@ -447,7 +440,7 @@ body {
 }
 
 .feedback-trigger:hover {
-  background: rgb(255 255 255 / 10%);
+  color: var(--game-color-fg-interactive-hover);
 }
 
 .feedback-trigger:focus-visible {

@@ -1,4 +1,5 @@
 // spec: docs/specs/ui/hud.md#anonymous-feedback
+import { Checkbox } from '@botzin/ui/checkbox';
 import { MenuNotice } from '@botzin/ui/menu';
 import { createSignal, onSettled, Show } from 'solid-js';
 
@@ -185,16 +186,13 @@ function FeedbackDialog(props: { readonly close: () => void }) {
                 }}
               />
             </label>
-            <label class="flex w-fit cursor-pointer items-center gap-4">
-              <input
-                type="checkbox"
-                checked={includeScreenshot()}
-                onChange={(event) =>
-                  setIncludeScreenshot(event.currentTarget.checked)
-                }
-              />
+            <Checkbox
+              checked={includeScreenshot()}
+              onCheckedChange={(value) => setIncludeScreenshot(value === true)}
+              tone="login"
+            >
               {m.feedback_screenshot()}
-            </label>
+            </Checkbox>
             <Show when={status()}>
               <p role="alert">{status()}</p>
             </Show>

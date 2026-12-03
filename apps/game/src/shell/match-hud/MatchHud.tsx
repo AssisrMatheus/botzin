@@ -35,6 +35,7 @@ import { AimDirectionContainer } from './AimDirectionContainer.tsx';
 import { Anchored } from './Anchored.tsx';
 import { createHudAtlases } from './atlases.ts';
 import { ChatContainer } from './ChatContainer.tsx';
+import { BAR_DROP } from './hud-layout.ts';
 import { InventoryContainer } from './InventoryContainer.tsx';
 import { LeaderboardContainer } from './LeaderboardContainer.tsx';
 import { MotdContainer } from './MotdContainer.tsx';
@@ -148,9 +149,7 @@ export const MatchHud = (props: {
       '--classic-side-extension': px(
         fitted && effective ? fitted.left / effective : 0
       ),
-      '--feedback-footer-height': px(
-        fitted && effective && fitted.left / effective < 124 ? 24 : 0
-      ),
+      '--feedback-chat-bottom': px(barHidden() ? 0 : BAR_DROP),
       ...(units === undefined
         ? {}
         : { height: px(units.height), width: px(units.width) })
@@ -168,6 +167,11 @@ export const MatchHud = (props: {
     >
       <div
         class="match-hud-layer"
+        data-feedback-in-chat={
+          barHidden() || (box()?.left ?? 0) / (scale.scale() ?? 1) < 124
+            ? ''
+            : undefined
+        }
         data-ui-scale-layer={scale.attrs()['data-ui-scale-layer']}
         data-ui-scaled={scale.attrs()['data-ui-scaled']}
         style={layerStyle()}
