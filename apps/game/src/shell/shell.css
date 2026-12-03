@@ -439,6 +439,17 @@ body {
   cursor: pointer;
 }
 
+/* The 61-unit strip between the mascot and the right edge of the header plate. */
+.menu-feedback > .feedback-trigger {
+  display: block;
+  width: 61px;
+  padding: 0 2px;
+  font-size: 11px;
+  line-height: 12px;
+  text-align: right;
+  white-space: normal;
+}
+
 .feedback-trigger:hover {
   color: var(--game-color-fg-interactive-hover);
 }

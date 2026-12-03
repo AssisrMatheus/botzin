@@ -1471,8 +1471,8 @@ export function MenuContainer(props: {
                 <div
                   class={
                     state().topBar.visible
-                      ? 'absolute top-14 right-522'
-                      : 'absolute top-8 right-8'
+                      ? 'menu-feedback absolute top-24 left-351'
+                      : 'menu-feedback absolute top-8 right-8'
                   }
                 >
                   <FeedbackButton />
