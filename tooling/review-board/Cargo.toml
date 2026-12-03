@@ -1,6 +1,6 @@
 [package]
 name = "botzin-review-board"
-version = "2026.11.25-0.16.1"
+version = "2026.12.3-15.51.56"
 description = "Serves a manifest of visual decisions as a local web page and reports each answer on stdout until the owner submits."
 edition.workspace = true
 publish.workspace = true

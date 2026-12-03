@@ -1,6 +1,6 @@
 [package]
 name = "botzin-sim-derive"
-version = "2026.12.3-14.58.5"
+version = "2026.12.3-15.51.56"
 description = "Derives the simulation-only data the validator holds (terrain heights, collision hulls) from the original files, and checks it against them (T-135, INV-NET-010)."
 edition.workspace = true
 publish.workspace = true
