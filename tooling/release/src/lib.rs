@@ -1,5 +1,7 @@
 //! Build, check and serve the local CDN release layout.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod export_cdn;
 mod workspaces;
 
 use serde_json::{Value, json};
@@ -455,7 +457,20 @@ fn client(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
     dated("client", version)?;
     let assets = option(opt, "assets")?;
     dated("assets", assets)?;
-    let _ = asset_pack::bundles::check(&root.join("assets"), Some(assets))?;
+    if let Some(path) = opt.get("assets-index") {
+        let index: Value = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        if index.get("assets").and_then(Value::as_str) != Some(assets)
+            || index
+                .get("bundles")
+                .and_then(Value::as_object)
+                .is_none_or(serde_json::Map::is_empty)
+        {
+            return Err("external assets index does not match the client pin".into());
+        }
+    } else {
+        let _ = asset_pack::bundles::check(&root.join("assets"), Some(assets))?;
+    }
     let source = Path::new(option(opt, "build")?);
     let expected = json!({"client":version,"assets":assets,"abi":{"frame":numbers(opt,"frame")?,"input":numbers(opt,"input")?}});
     let built = document(&source.join("client.json"), CLIENT_SCHEMA)?;
@@ -883,7 +898,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
 fn run_in(cwd: &Path, args: &[String]) -> Result<String, String> {
     let (command, rest) = args
         .split_first()
-        .ok_or("expected sim, client, channel, check or serve")?;
+        .ok_or("expected sim, client, channel, check, export-cdn or serve")?;
     if command == "preview-workspaces" {
         return match rest {
             [] => workspaces::preview(cwd, None),
@@ -895,7 +910,7 @@ fn run_in(cwd: &Path, args: &[String]) -> Result<String, String> {
         return workspaces::version(cwd);
     }
     if matches!(command.as_str(), "--help" | "-h" | "help") {
-        return Ok("# release\n\nsim --version <dated> --clients <dated,dated,...> --frame <n> --input <n> --map <id> --derived <directory> --wasm <file>\nclient --version <dated> --assets <dated> --frame <n> --input <n> --build <directory>\nchannel --kind <sim|client> --name <name> --version <version>\ncheck\nserve [--address 127.0.0.1:8765]\npreview-workspaces [--since <git ref>]\nversion-workspaces\n\nCDN commands accept --root <directory under work/>.\nPASS release help".into());
+        return Ok("# release\n\nsim --version <dated> --clients <dated,dated,...> --frame <n> --input <n> --map <id> --derived <directory> --wasm <file>\nclient --version <dated> --assets <dated> --frame <n> --input <n> --build <directory>\nchannel --kind <sim|client> --name <name> --version <version>\ncheck\nexport-cdn --out <directory> [--derived work/sim/dev]\nserve [--address 127.0.0.1:8765]\npreview-workspaces [--since <git ref>]\nversion-workspaces\n\nCDN commands accept --root <directory under work/>.\nPASS release help".into());
     }
     let mut options = BTreeMap::new();
     for pair in rest.chunks(2) {
@@ -916,13 +931,31 @@ fn run_in(cwd: &Path, args: &[String]) -> Result<String, String> {
         "client" => client(&root, &options)?,
         "channel" => channel(&root, &options)?,
         "check" => check(&root)?,
+        #[cfg(not(target_arch = "wasm32"))]
+        "export-cdn" => {
+            if let Some(key) = options
+                .keys()
+                .find(|key| !matches!(key.as_str(), "root" | "out" | "derived"))
+            {
+                return Err(format!("unknown export-cdn option --{key}"));
+            }
+            return export_cdn::export(
+                &root,
+                &cwd.join(option(&options, "out")?),
+                &cwd.join(
+                    options
+                        .get("derived")
+                        .map_or("work/sim/dev", String::as_str),
+                ),
+            );
+        }
         "serve" => serve(
             &root,
             options
                 .get("address")
                 .map_or("127.0.0.1:8765", String::as_str),
         )?,
-        _ => return Err("expected sim, client, channel, check or serve".into()),
+        _ => return Err("expected sim, client, channel, check, export-cdn or serve".into()),
     }
     Ok(format!("PASS release {command}"))
 }

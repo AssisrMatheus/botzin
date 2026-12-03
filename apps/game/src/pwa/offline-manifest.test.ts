@@ -87,3 +87,32 @@ test('the form the worker serves and a cache keeps reads back as the same manife
     parseOfflineManifest(JSON.parse(serializeOfflineManifest(manifest)))
   ).toEqual(manifest);
 });
+
+test('accepts only listed HTTPS content below its configured base and discovers externally pinned maps', () => {
+  const contentBase = 'https://cdn.test/botzin';
+  const file = {
+    ...VALID.files[2],
+    url: contentBase + '/sim/old-payload/maps/desert/terrain.ter'
+  };
+  const manifest = parseOfflineManifest({
+    ...VALID,
+    contentBase,
+    files: [...VALID.files, file]
+  });
+  if (manifest instanceof Error) throw manifest;
+  expect(releaseMaps(manifest)).toContain('desert');
+  for (const url of [
+    'https://bad.test/botzin/sim/asset',
+    'https://cdn.test/private/file',
+    contentBase + '/sim/../../private',
+    contentBase + '/client/boot.js'
+  ]) {
+    expect(
+      parseOfflineManifest({
+        ...VALID,
+        contentBase,
+        files: [...VALID.files, { ...file, url }]
+      })
+    ).toBeInstanceOf(OfflineManifestError);
+  }
+});

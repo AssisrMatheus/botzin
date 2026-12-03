@@ -36,6 +36,8 @@ export type SimRelease = {
   readonly files: Readonly<
     Record<string, { readonly bytes: number; readonly sha256: string }>
   >;
+  /** External immutable sim snapshot providing the hashed files when only release metadata is published locally. */
+  readonly payloadVersion?: string;
   readonly sim: string;
 };
 
@@ -142,12 +144,14 @@ export const parseSimRelease = (value: unknown) =>
     check(isRecord(value), 'release.json');
     checkKeys(
       value,
-      ['abi', 'clients', 'contentVersion', 'files', 'sim'],
+      ['abi', 'clients', 'contentVersion', 'files', 'payloadVersion', 'sim'],
       ['abi', 'clients', 'contentVersion', 'files', 'sim'],
       'release.json'
     );
     check(isVersionText(value.sim), 'release.json.sim');
 
+    if (value.payloadVersion !== undefined)
+      check(isReleased(value.payloadVersion), 'release.json.payloadVersion');
     const { clients } = value;
 
     check(

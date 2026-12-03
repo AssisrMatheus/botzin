@@ -18,7 +18,8 @@ import {
 } from '../../../engine/assets/dev-assets.ts';
 import {
   BUILD_RELEASE,
-  SIM_BASE
+  SIM_BASE,
+  SIM_PAYLOAD_BASE
 } from '../../../engine/versions/build-versions.ts';
 import { DEV, simFits } from '../../../engine/versions/compatibility.ts';
 import {
@@ -50,6 +51,8 @@ export type SimFileIo = {
   ) => Promise<Error | TerrainModule>;
   /** The sim base released versions are served under (`<sim base>/<version>/release.json`). */
   readonly simBase: string;
+  /** Optional origin for payloads named by the release. */
+  readonly simPayloadBase?: string;
 };
 
 /** The files of a match, each named in a {@link SimFileError}. */
@@ -124,7 +127,8 @@ const DEV_IO: SimFileIo = {
   fetchSim: fetchSimBytes,
   fetchText: fetchDevText,
   loadTerrainWasm,
-  simBase: SIM_BASE
+  simBase: SIM_BASE,
+  simPayloadBase: SIM_PAYLOAD_BASE
 };
 
 /** The terrain module's route. */
@@ -196,9 +200,11 @@ const loadReleased = async (
 
   if (fit !== undefined) return fit;
 
+  const payload = `${(io.simPayloadBase ?? io.simBase).replace(/\/+$/u, '')}/${encodeURIComponent(release.payloadVersion ?? sim)}`;
+
   /** Fetches one listed file and hashes it against the release; the bytes, or the error that stops the match. */
   const checked = async (name: string) => {
-    const bytes = await io.fetchSim(`${base}/${name}`);
+    const bytes = await io.fetchSim(`${payload}/${name}`);
 
     if (!isBytes(bytes))
       return new IntegrityError(

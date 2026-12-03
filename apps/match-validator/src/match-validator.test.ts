@@ -308,9 +308,7 @@ const createAssets = () => {
       async fetch(request: Request) {
         if (state.reject) throw new TypeError('asset fetch interrupted');
         if (state.down) return new Response(null, { status: 503 });
-        const file = Bun.file(
-          join(FIXTURES, 'validation', new URL(request.url).pathname)
-        );
+        const file = Bun.file(join(FIXTURES, new URL(request.url).pathname));
         return (await file.exists())
           ? new Response(await file.bytes())
           : new Response(null, { status: 404 });
@@ -335,10 +333,15 @@ const createValidator = (
     {
       ACCOUNTS: accounts.binding,
       ACCOUNTS_SERVICE_SECRET: SECRET,
-      ASSETS: assets.binding,
+      VALIDATION_ROOT: 'https://content.example/validation/',
       ...vars
     } satisfies ValidatorEnv,
-    { ...MODULES, ...(simulate ? { resimulator: simulate } : {}) }
+    {
+      ...MODULES,
+      /** Serves the fixture from the requested content-origin path. */
+      fetchDocument: (request) => assets.binding.fetch(request),
+      ...(simulate ? { resimulator: simulate } : {})
+    }
   );
 
 /** POSTs a MessagePack body to the validator. */

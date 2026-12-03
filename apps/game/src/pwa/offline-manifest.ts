@@ -20,6 +20,8 @@ export type OfflineFile = {
 export type OfflineManifest = {
   readonly assets: string;
   readonly client: string;
+  /** HTTPS base for externally hosted sim and asset payloads. */
+  readonly contentBase?: string;
   readonly files: readonly OfflineFile[];
   /** The release id: names the cache (`botzin-offline-<id>`). */
   readonly id: string;
@@ -48,7 +50,24 @@ const isPath = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.startsWith('/') &&
   !value.startsWith('//') &&
-  !value.split('/').includes('..');
+  !value.includes('\\') &&
+  !value.includes('#') &&
+  !value.includes('?') &&
+  !value.split('/').some((part) => part === '..' || part === '.');
+
+/** Accepts canonical HTTPS URLs with an optional path prefix and no embedded credentials. */
+const isContentBase = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !URL.canParse(value)) return false;
+  const parsed = new URL(value);
+  return (
+    parsed.protocol === 'https:' &&
+    !parsed.username &&
+    !parsed.password &&
+    !parsed.hash &&
+    !parsed.search &&
+    parsed.href.replace(/\/$/u, '') === value
+  );
+};
 
 /** Throws an `OfflineManifestError` naming `where` unless `condition` holds. */
 const check: (condition: boolean, where: string) => asserts condition = (
@@ -60,11 +79,28 @@ const check: (condition: boolean, where: string) => asserts condition = (
 };
 
 /** Validates one file entry. */
-const parseFile = (value: unknown, index: number): OfflineFile => {
+const parseFile = (
+  value: unknown,
+  index: number,
+  contentBase?: string
+): OfflineFile => {
   const where = `files[${String(index)}]`;
   check(isRecord(value), where);
   const { bytes, mutable, sha256, shell, url } = value;
-  check(isPath(url), `${where}.url`);
+  const external =
+    contentBase !== undefined &&
+    typeof url === 'string' &&
+    url.startsWith(contentBase + '/')
+      ? url.slice(contentBase.length)
+      : '';
+  check(
+    isPath(url) ||
+      (typeof url === 'string' &&
+        isPath(external) &&
+        /^\/(?:assets|sim)\//u.test(external) &&
+        new URL(url).href === url),
+    `${where}.url`
+  );
   check(
     typeof bytes === 'number' && Number.isSafeInteger(bytes) && bytes >= 0,
     `${where}.bytes`
@@ -104,7 +140,12 @@ export const parseOfflineManifest = (
     }
     check(isPath(worker), 'worker');
     check(Array.isArray(files) && files.length > 0, 'files');
-    const parsed = files.map(parseFile);
+    const contentBase = value.contentBase;
+    check(
+      contentBase === undefined || isContentBase(contentBase),
+      'contentBase'
+    );
+    const parsed = files.map((file, i) => parseFile(file, i, contentBase));
     const urls = new Set(parsed.map((file) => file.url));
     check(urls.size === parsed.length, 'files: a URL is listed twice');
     check(isRecord(navigation), 'navigation');
@@ -117,6 +158,7 @@ export const parseOfflineManifest = (
     return {
       assets: assets as string,
       client: client as string,
+      ...(contentBase === undefined ? {} : { contentBase }),
       files: parsed,
       id,
       navigation: navigation as Readonly<Record<string, string>>,
@@ -136,12 +178,9 @@ export const totalBytes = (files: readonly OfflineFile[]) =>
 /** The maps a release can play: those whose sim files (`<sim base>/<sim>/maps/<map>/…`) it lists. */
 // spec: docs/specs/release/offline.md#solo-offline
 export const releaseMaps = (manifest: OfflineManifest): readonly string[] => {
-  const marker = `/${manifest.sim}/maps/`;
   const maps = new Set<string>();
   for (const { url } of manifest.files) {
-    const at = url.indexOf(marker);
-    if (at === -1) continue;
-    const map = url.slice(at + marker.length).split('/')[0];
+    const map = /\/sim\/[^/]+\/maps\/(\w+)\//u.exec(url)?.[1];
     if (map !== undefined && /^\w+$/u.test(map)) maps.add(map);
   }
   return [...maps].sort();

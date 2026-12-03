@@ -4,7 +4,7 @@ T-550 adds a persisted Texture quality setting that streams changes into a runni
 
 The [recipe manifest](../upscaling/reviewed-textures.jsonl) records all 1,183 decisions in SQLite row order. Each entry carries the selected export path, recipe ID and SHA-256. The [review archive](../upscaling/index.md) retains the selected PNGs. The machine also keeps the full results directory and the baked files under the integration checkout’s ignored `work/converted/` tree.
 
-The [release procedure](../architecture/cloudflare.md#reviewed-texture-pack) pins a private binary pack alongside the recipes. The [texture quality spec](../modern-rendering/quality-tiers.md#texture-quality) describes the player setting.
+The [release procedure](../architecture/cloudflare.md#reviewed-texture-pack) publishes the locally exported files directly to the standalone game content origin. The [texture quality spec](../modern-rendering/quality-tiers.md#texture-quality) describes the player setting.
 
 The bake covers all 352 reviewed world textures, including 217 image slots across 125 textured models. The release audit verified all 966 distinct reviewed outputs against the archive and staged site. A real NVIDIA Ampere browser match kept drawing for 113 frames with two replacements held. Across 296 replacements there were zero stale swaps, including when leaving a scene with requests in flight.
 
@@ -23,3 +23,7 @@ On the RTX 3070, a Classic lightning strike fetched no frames. A High strike req
 Both world_1 (Classic quality) and Dead Colony (High) passed all 46 material-map GPU checks. Packing the enabled terrain maps into an array keeps the combined shader within the WebGPU sampler limit. The debug registry also exposes bump scale, normal strength, baked relief and specular gain for in-game evaluation.
 
 With real-time lighting and High shadows, the terrain's roughness contribution uses the shadowed direct sun and clears when disabled. The RTX 3070 check passed six assertions. Shape maps follow the source texture's UV channel, repeat, offset and rotation.
+
+The production content pipeline now follows the OdinLite exporter. Run `export-cdn` on the asset workstation, upload its output unchanged, then publish the shell with its content pin. The dedicated read-only origin at `https://assets.assisr.com/botzin/` serves dated asset bundles, sim payloads, hash-addressed validation documents and the offline inventory from `server:~/dev/botzin-assets/`. GitHub Actions and Cloudflare deploy the app shell and Worker code. Legacy game-file URLs redirect to the origin. The separate private recovery directory lives outside the web root.
+
+A fresh released shell also revealed the offline client was starting its full download automatically. A first visit now loads the shell and requested game content. An explicit offline download resumes after interruption. The rebuilt shell reached a playable world_1 match on the RTX 3070 via the real HTTPS origin, with no game payload requests to the shell host.

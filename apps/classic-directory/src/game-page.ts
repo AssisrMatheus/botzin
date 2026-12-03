@@ -7,6 +7,31 @@ const RELEASE = /^\d+-\d+-\d+-\d+\.\d+\.\d+$/u;
 // spec: docs/specs/game/i18n.md#routes
 const PUBLIC_ROUTE = /^\/(en|br)(?:\/game)?\/?$/u;
 
+/** Redirects an old client's same-origin content request to the immutable content URL. */
+export const legacyContent = async (
+  request: Request,
+  root: string,
+  shell?: { fetch(request: Request): Promise<Response> }
+) => {
+  const url = new URL(request.url);
+  if (
+    !['GET', 'HEAD'].includes(request.method) ||
+    !/^\/(?:assets|sim)\/\d{4}-\d{1,2}-\d{1,2}-\d{1,2}\.\d{1,2}\.\d{1,2}\//u.test(
+      url.pathname
+    )
+  )
+    return undefined;
+  // Each new client publishes a small compatibility manifest under its own sim ID.
+  if (shell && /^\/sim\/[^/]+\/release\.json$/u.test(url.pathname)) {
+    const local = await shell.fetch(request);
+    if (local.status !== 404) return local;
+  }
+  return Response.redirect(
+    root.replace(/\/+$/u, '') + url.pathname + url.search,
+    307
+  );
+};
+
 /** Serves the selected immutable client behind a public locale URL. */
 export const gamePage = async (
   request: Request,

@@ -52,6 +52,7 @@ type WorkerScope = {
     (type: 'message', listener: (event: MessageEvent) => void): void;
   };
   readonly BOTZIN_OFFLINE?: {
+    readonly contentBase?: unknown;
     readonly id?: unknown;
     readonly manifest?: unknown;
   };
@@ -255,7 +256,14 @@ const answer = async (event: FetchEvent): Promise<Response> => {
 
 scope.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET' || new URL(request.url).origin !== io.origin)
+  if (request.method !== 'GET') return;
+  if (
+    new URL(request.url).origin !== io.origin &&
+    !(
+      typeof config?.contentBase === 'string' &&
+      request.url.startsWith(config.contentBase + '/')
+    )
+  )
     return;
   event.respondWith(answer(event).catch(() => fetch(request)));
 });

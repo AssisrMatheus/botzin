@@ -227,11 +227,10 @@ writes a self-contained static site under `work/cloudflare-site/` by default. Th
 client ID and the default ID for new sim and asset releases. Staging builds beside the output and swaps it in after
 validation. A successful run prints the selected triple and `PASS stage-release <dated-client>`.
 
-- **Inputs (the CI contract).** `work/assets/`, `work/converted/`, `work/sim/dev/<map>/` (`sim-derive` output, every
+- **Local content export inputs.** `work/assets/`, `work/converted/`, `work/sim/dev/<map>/` (`sim-derive` output, every
   map), the released assets under `apps/game/public/assets/<dated>/` (`asset-pack push`; the newest by its numbers is
   the base), `originals/` (sounds and effect textures the dev routes fall back to) and the built
-  `packages/{sim,terrain,movie}/dist/*.wasm`. A CI job restores the `work/` folders and `public/assets/` from one
-  SHA-pinned private archive, checks out `originals/` through Git LFS and builds the WASM packages before staging.
+  `packages/{sim,terrain,movie}/dist/*.wasm`. The asset workstation restores these inputs and builds the WASM packages before staging. Upload its immutable exports directly to the content origin. The shell build reads the published pin and manifests.
 - **Current content.** Before anything is built, staging hashes `packages/game-schema/fixtures/content.mvp.json` and
   fails with `FAIL stage-release: work/sim/dev predates the committed content` when any derived map's manifest records
   another source (`content.sourceSha256`, `engine/versions/release-content.ts`). The inputs archive is refreshed by

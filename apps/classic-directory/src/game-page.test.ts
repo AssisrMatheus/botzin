@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { gamePage } from './game-page.ts';
+import { gamePage, legacyContent } from './game-page.ts';
 
 const origin = 'https://botzin.test';
 const latest = '2026-11-27-15.51.13';
@@ -159,4 +159,29 @@ test('the deployed worker handles every public locale and game entry', async () 
       );
     }
   }
+});
+
+test('legacy data routes redirect directly while the versioned shell can answer a simulation manifest', async () => {
+  const root = 'https://assets.example/botzin';
+  for (const path of [
+    `/assets/${latest}/game/files/stone.ktx2`,
+    `/sim/${latest}/maps/world_1/shapes.blob`
+  ]) {
+    const url = new Request(origin + path + '?v=1');
+    const result = await legacyContent(url, root, assets);
+    expect(result?.status).toBe(307);
+    expect(result?.headers.get('Location')).toBe(root + path + '?v=1');
+  }
+  const manifest = new Request(`${origin}/sim/${latest}/release.json`);
+  expect((await legacyContent(manifest, root, assets))?.status).toBe(200);
+  const older = await legacyContent(manifest, root, {
+    /** The old manifest lives on the external content server. */
+    fetch: () => Promise.resolve(new Response(null, { status: 404 }))
+  });
+  expect(older?.headers.get('Location')).toBe(
+    `${root}/sim/${latest}/release.json`
+  );
+  expect(
+    await legacyContent(new Request(origin + '/en/game'), root)
+  ).toBeUndefined();
 });

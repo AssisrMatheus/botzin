@@ -63,6 +63,10 @@ const launchSolo = async () => {
 try {
   await page.run(['open', url]);
   await enterMenu();
+  const download = '[data-offline-action=download]';
+  await page.run(['wait', ready + ', ' + download]);
+  if (await page.evaluate<boolean>(`!!document.querySelector('${download}')`))
+    await page.run(['click', download]);
   await page.run([
     'wait',
     ready + ', [data-offline-action=retry]',

@@ -65,7 +65,7 @@ pub enum StageError {
 
 /// How to run the tool.
 pub const USAGE: &str = "usage: pwa-stage --root <site tree> [--channel stable] [--site-root /] \
-[--client-base /client] [--sim-base /sim] [--assets-base /assets] [--check]";
+[--client-base /client] [--sim-base /sim] [--assets-base /assets] [--export-content FILE | --content-index FILE --content-base URL] [--check]";
 
 /// What the tool is asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +82,12 @@ pub struct Options {
     pub sim_base: String,
     /// The assets base URL path (`PUBLIC_BOTZIN_ASSETS_BASE`).
     pub assets_base: String,
+    /// Write the verified asset and sim inventory for the static origin.
+    pub export_content: Option<PathBuf>,
+    /// Read an exported inventory when only shell bytes are available.
+    pub content_index: Option<PathBuf>,
+    /// Static HTTPS base before the assets and sim directories.
+    pub content_base: Option<String>,
     /// Compare with the files on disk instead of writing them.
     pub check: bool,
 }
@@ -121,6 +127,8 @@ pub struct Plan {
     pub sim: String,
     /// The assets version.
     pub assets: String,
+    /// The external static origin and optional path prefix used by this shell.
+    pub content_base: Option<String>,
     /// The worker the stub loads.
     pub worker: String,
     /// Page URL paths and the cached file each falls back to.
@@ -140,6 +148,34 @@ pub fn run(args: &[String]) -> Result<String, StageError> {
     let options = parse_args(args)?;
     let plan = plan(&options)?;
     let manifest = manifest_text(&plan)?;
+    if let Some(path) = &options.export_content {
+        let doc: Value =
+            serde_json::from_str(&manifest).map_err(|e| StageError::Release(e.to_string()))?;
+        let files: Vec<_> = doc
+            .get("files")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|entry| {
+                entry["url"]
+                    .as_str()
+                    .is_some_and(|url| url.starts_with("/assets/") || url.starts_with("/sim/"))
+            })
+            .collect();
+        let inventory = json!({"assets":plan.assets, "sim":plan.sim, "files":files});
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|source| io_error(parent, source))?;
+        }
+        write_atomic(
+            path,
+            &serde_json::to_vec(&inventory).map_err(|e| StageError::Release(e.to_string()))?,
+        )?;
+        return Ok(format!(
+            "PASS exported {} static content entries to {}",
+            files.len(),
+            path.display()
+        ));
+    }
     let worker = worker_stub(&plan, &format!("{}offline.json", options.site_root))?;
     let manifest_path = options.root.join("offline.json");
     let worker_path = options.root.join("sw.js");
@@ -171,6 +207,9 @@ pub fn parse_args(args: &[String]) -> Result<Options, StageError> {
         client_base: "/client".into(),
         sim_base: "/sim".into(),
         assets_base: "/assets".into(),
+        export_content: None,
+        content_index: None,
+        content_base: None,
         check: false,
     };
     let mut rest = args.iter();
@@ -184,6 +223,9 @@ pub fn parse_args(args: &[String]) -> Result<Options, StageError> {
             .ok_or_else(|| StageError::Usage(format!("{flag} needs a value")))?
             .clone();
         match flag.as_str() {
+            "--export-content" => options.export_content = Some(value.into()),
+            "--content-index" => options.content_index = Some(value.into()),
+            "--content-base" => options.content_base = Some(value.trim_end_matches('/').to_owned()),
             "--root" => root = Some(PathBuf::from(value)),
             "--channel" => options.channel = value,
             "--site-root" => options.site_root = value,
@@ -194,6 +236,16 @@ pub fn parse_args(args: &[String]) -> Result<Options, StageError> {
         }
     }
     options.root = root.ok_or_else(|| StageError::Usage("--root is required".into()))?;
+    if options.content_index.is_some() != options.content_base.is_some()
+        || options.export_content.is_some() && options.content_index.is_some()
+        || options.content_base.as_ref().is_some_and(|base| {
+            !base.starts_with("https://") || base.contains(['@', '?', '#', '\\'])
+        })
+    {
+        return Err(StageError::Usage(
+            "provide --content-index and its HTTPS --content-base together".into(),
+        ));
+    }
     if !options.site_root.starts_with('/') {
         return Err(StageError::Usage("--site-root must start with /".into()));
     }
@@ -219,6 +271,91 @@ fn is_name(text: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'))
 }
 
+/// Joins a verified static inventory to the shell, keeping only the pinned data files and their manifests.
+fn import_content(
+    path: &Path,
+    assets: &str,
+    release: &Value,
+    scope: &Scope<'_>,
+    base: &str,
+) -> Result<Vec<Entry>, StageError> {
+    let data: Value =
+        serde_json::from_slice(&fs::read(path).map_err(|source| io_error(path, source))?)
+            .map_err(|e| StageError::Release(e.to_string()))?;
+    let sim = release["payloadVersion"]
+        .as_str()
+        .ok_or_else(|| StageError::Release("missing sim payloadVersion".into()))?;
+    if data.get("sim").and_then(Value::as_str) != Some(sim)
+        || data.get("assets").and_then(Value::as_str) != Some(assets)
+    {
+        return Err(StageError::Release(
+            "external inventory does not match the pinned versions".into(),
+        ));
+    }
+    let bad = || StageError::Release("invalid external inventory entry".into());
+    let entries = data
+        .get("files")
+        .and_then(Value::as_array)
+        .ok_or_else(bad)?;
+    let mut out = BTreeMap::new();
+    let mut sim_files = BTreeMap::new();
+    let prefix = format!("sim/{sim}/");
+    let asset_prefix = format!("assets/{assets}/");
+    for entry in entries {
+        let rel = entry["url"]
+            .as_str()
+            .and_then(|p| p.strip_prefix('/'))
+            .filter(|p| is_relative(p))
+            .ok_or_else(bad)?;
+        // The client reads its own sim descriptor and channel from the shell origin.
+        if rel.starts_with("sim/channels/")
+            || rel == "sim/releases.json"
+            || rel == format!("{prefix}release.json")
+        {
+            continue;
+        }
+        if !(rel.starts_with(&asset_prefix)
+            || rel.starts_with("assets/channels/")
+            || rel == "assets/releases.json"
+            || rel.starts_with(&prefix))
+        {
+            return Err(bad());
+        }
+        let bytes = entry["bytes"].as_u64().ok_or_else(bad)?;
+        let sha256 = entry["sha256"]
+            .as_str()
+            .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or_else(bad)?
+            .to_owned();
+        if let Some(name) = rel.strip_prefix(&prefix) {
+            let _ = sim_files.insert(name.to_owned(), json!({"bytes":bytes,"sha256":sha256}));
+        }
+        let key = format!("{base}/{rel}");
+        let file = Entry {
+            url: key.clone(),
+            bytes,
+            sha256,
+            part: if entry["shell"].as_bool() == Some(true) {
+                Part::Shell
+            } else {
+                Part::Content
+            },
+            mutable: entry["mutable"].as_bool() == Some(true),
+        };
+        if out.insert(key, file).is_some() {
+            return Err(bad());
+        }
+    }
+    if json!(sim_files) != release["files"]
+        || !out.contains_key(&format!("{base}/{}/{assets}/index.json", scope.assets_dir))
+    {
+        return Err(StageError::Release(
+            "external inventory omits the assets index or disagrees with the sim files".into(),
+        ));
+    }
+    Ok(out.into_values().collect())
+}
+
 /// The folder of a base under the tree: the base's URL path without the site root (`/client` → `client`).
 ///
 /// # Errors
@@ -238,6 +375,26 @@ pub fn base_dir(site_root: &str, base: &str) -> Result<String, StageError> {
         return Err(StageError::Usage(format!("invalid base {base}")));
     }
     Ok(relative.to_owned())
+}
+
+/// Refuses a shell the published sim metadata did not explicitly admit.
+fn check_client_compatibility(
+    release: &Value,
+    sim: &str,
+    client: &str,
+    path: &str,
+) -> Result<(), StageError> {
+    if release
+        .get("clients")
+        .and_then(Value::as_array)
+        .is_some_and(|clients| clients.iter().any(|c| c.as_str() == Some(client)))
+    {
+        Ok(())
+    } else {
+        Err(StageError::Release(format!(
+            "sim {sim} does not list client {client} in {path}"
+        )))
+    }
 }
 
 /// Picks the channel's release, checks it and lists its files.
@@ -271,15 +428,7 @@ pub fn plan(options: &Options) -> Result<Plan, StageError> {
     let sim = version_field(root, &format!("{sim_dir}/{channel}"), "sim")?;
     let release_path = format!("{sim_dir}/{sim}/release.json");
     let release = read_json(root, &release_path)?;
-    let accepted = release
-        .get("clients")
-        .and_then(Value::as_array)
-        .is_some_and(|clients| clients.iter().any(|c| c.as_str() == Some(client.as_str())));
-    if !accepted {
-        return Err(StageError::Release(format!(
-            "sim {sim} does not list client {client} in {release_path}"
-        )));
-    }
+    check_client_compatibility(&release, &sim, &client, &release_path)?;
     let worker_path = format!("{client_dir}/{client}/pwa-sw.js");
     if !root.join(&worker_path).is_file() {
         return Err(StageError::Release(format!(
@@ -305,20 +454,31 @@ pub fn plan(options: &Options) -> Result<Plan, StageError> {
             None => skipped += 1,
         }
     }
-    check_listed(
-        &files,
-        &format!("{sim_dir}/{sim}"),
-        release.get("files"),
-        &release_path,
-    )?;
-    check_assets(root, &files, &format!("{assets_dir}/{assets}"), &assets)?;
-    // Validate optional material assets above, including their hashes, but never prefetch
-    // disabled renderer channels when installing the shell or downloading the offline game.
-    let material_root = format!("{assets_dir}/{assets}/game/files/material-maps");
-    let index = format!("{material_root}.json");
-    let directory = format!("{material_root}/");
-    files.retain(|path, _| path != &index && !path.starts_with(&directory));
-    let entries: Vec<Entry> = files
+    let imported = if let Some(path) = &options.content_index {
+        import_content(
+            path,
+            &assets,
+            &release,
+            &scope,
+            options.content_base.as_deref().unwrap_or(""),
+        )?
+    } else {
+        check_listed(
+            &files,
+            &format!("{sim_dir}/{sim}"),
+            release.get("files"),
+            &release_path,
+        )?;
+        check_assets(root, &files, &format!("{assets_dir}/{assets}"), &assets)?;
+        // Validate optional material assets above, including their hashes, but never prefetch
+        // disabled renderer channels when installing the shell or downloading the offline game.
+        let material_root = format!("{assets_dir}/{assets}/game/files/material-maps");
+        let index = format!("{material_root}.json");
+        let directory = format!("{material_root}/");
+        files.retain(|path, _| path != &index && !path.starts_with(&directory));
+        Vec::new()
+    };
+    let mut entries: Vec<Entry> = files
         .into_iter()
         .map(|(relative, (bytes, sha256, part, mutable))| Entry {
             url: format!("{}{relative}", options.site_root),
@@ -328,8 +488,11 @@ pub fn plan(options: &Options) -> Result<Plan, StageError> {
             mutable,
         })
         .collect();
+    entries.extend(imported);
+    entries.sort_by(|a, b| a.url.cmp(&b.url));
     let navigation = navigation(&options.site_root, &client_dir, &client, &entries)?;
     Ok(Plan {
+        content_base: options.content_base.clone(),
         id: release_id(&client, &sim, &assets, &entries),
         worker: format!("{}{worker_path}", options.site_root),
         client,
@@ -362,6 +525,7 @@ impl Scope<'_> {
     /// file this tool writes, host configuration or a dotfile.
     fn classify(&self, relative: &str) -> Option<(Part, bool)> {
         if relative.split('/').any(|segment| segment.starts_with('.'))
+            || relative.starts_with("offline/")
             || EXCLUDED_AT_ROOT.contains(&relative)
         {
             return None;
@@ -651,7 +815,7 @@ pub fn manifest_text(plan: &Plan) -> Result<String, StageError> {
             Value::Object(file)
         })
         .collect();
-    let document = json!({
+    let mut document = json!({
         "format": FORMAT,
         "id": plan.id,
         "client": plan.client,
@@ -661,6 +825,11 @@ pub fn manifest_text(plan: &Plan) -> Result<String, StageError> {
         "navigation": plan.navigation,
         "files": files,
     });
+    if let Some(base) = &plan.content_base
+        && let Some(fields) = document.as_object_mut()
+    {
+        let _ = fields.insert("contentBase".into(), json!(base));
+    }
     serde_json::to_string_pretty(&document)
         .map(|text| format!("{text}\n"))
         .map_err(|error| StageError::Release(error.to_string()))
@@ -672,7 +841,8 @@ pub fn manifest_text(plan: &Plan) -> Result<String, StageError> {
 ///
 /// Serialization failure.
 pub fn worker_stub(plan: &Plan, manifest_url: &str) -> Result<String, StageError> {
-    let config = json!({ "id": plan.id, "manifest": manifest_url });
+    let config =
+        json!({ "id": plan.id, "manifest": manifest_url, "contentBase":plan.content_base });
     let config =
         serde_json::to_string(&config).map_err(|error| StageError::Release(error.to_string()))?;
     let worker = serde_json::to_string(&plan.worker)

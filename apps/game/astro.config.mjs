@@ -300,6 +300,8 @@ export default defineConfig({
   ],
   site: process.env.BOTZIN_SITE_URL || undefined,
   vite: {
+    // An external-content release builds only the shell, even alongside a populated public/assets.
+    build: { copyPublicDir: !buildVariables().PUBLIC_BOTZIN_SIM_PAYLOAD_BASE },
     // Supply the local directory only to the dev server. A static release requires an explicit endpoint.
     define: {
       'import.meta.env.PUBLIC_BOTZIN_LAN_BROWSER_URL': JSON.stringify(

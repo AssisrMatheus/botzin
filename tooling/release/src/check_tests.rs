@@ -945,3 +945,50 @@ mod schema_tests {
         Ok(())
     }
 }
+
+/// The CDN gets the validated game bytes and per-map replay records. The shell stays at its own origin.
+// spec: docs/specs/release/versions.md#serving
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn content_export_preserves_bytes_and_rejects_version_rewrites() -> Result<(), String> {
+    let f = Fixture::new("export")?;
+    let site = f.root.join("site");
+    let dest = f.root.join("cdn");
+    fs::create_dir_all(&site).map_err(|e| e.to_string())?;
+    for name in ["client", "sim", "assets"] {
+        fs::rename(f.root.join(name), site.join(name)).map_err(|e| e.to_string())?;
+    }
+    let map = f.root.join("derived/world_1");
+    fs::create_dir_all(&map).map_err(|e| e.to_string())?;
+    copy_tree(&f.root.join("input"), &map)?;
+    let pin = "2026-11-17-22.4.9";
+    let offline = format!("offline/{pin}/{pin}.json");
+    write_json(
+        &site.join(&offline),
+        &json!({"assets":pin,"sim":pin,"files":[{"url":format!("/assets/{pin}/maps/world_1/test.ogg"),"bytes":4,"sha256":hash(b"test")}]}),
+    )?;
+    let report = export_cdn::export(&site, &dest, &f.root.join("derived"))?;
+    if !report.contains("Validator maps: 1")
+        || dest.join("client").exists()
+        || !dest.join("validation/blobs").is_dir()
+        || read(&site.join(&offline))? != read(&dest.join(&offline))?
+    {
+        return Err("wrong CDN contents".into());
+    }
+    for kind in ["assets", "sim"] {
+        for path in file_set(&site.join(kind))? {
+            if read_under(&site.join(kind), &path)? != read_under(&dest.join(kind), &path)? {
+                return Err(format!("changed during export: {kind}/{path}"));
+            }
+        }
+    }
+    let _ = export_cdn::export(&site, &dest, &f.root.join("derived"))?;
+    let file = dest.join(format!("assets/{pin}/maps/world_1/test.ogg"));
+    write(&file, b"changed")?;
+    if export_cdn::export(&site, &dest, &f.root.join("derived")).is_ok()
+        || read(&file)? != b"changed"
+    {
+        return Err("a published asset version could be overwritten".into());
+    }
+    Ok(())
+}

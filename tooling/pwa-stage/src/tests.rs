@@ -311,6 +311,52 @@ mod tree {
         ));
     }
 
+    /// A shell rebuild uses the published hashes after both payload directories have been removed.
+    #[test]
+    fn external_inventory_supplies_content_without_payloads() {
+        let fixture = Fixture::new("external").unwrap();
+        let path = fixture.root.join("offline").join("inventory.json");
+        let inventory = path.to_str().unwrap();
+        let _ = run(&fixture.args(&["--export-content", inventory])).unwrap();
+        let descriptor = format!("sim/{SIM}/release.json");
+        let mut release: Value =
+            serde_json::from_slice(&fs::read(fixture.root.join(&descriptor)).unwrap()).unwrap();
+        release["payloadVersion"] = json!(SIM);
+        fs::remove_dir_all(fixture.root.join("assets")).unwrap();
+        fs::remove_dir_all(fixture.root.join(format!("sim/{SIM}"))).unwrap();
+        fixture
+            .write(&descriptor, &serde_json::to_vec(&release).unwrap())
+            .unwrap();
+        let arguments = fixture.args(&[
+            "--content-index",
+            inventory,
+            "--content-base",
+            "https://cdn.example/botzin",
+        ]);
+        let _ = run(&arguments).unwrap();
+        let offline: Value =
+            serde_json::from_slice(&fs::read(fixture.root.join("offline.json")).unwrap()).unwrap();
+        let urls: Vec<_> = offline["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["url"].as_str().unwrap())
+            .collect();
+        assert!(urls.contains(
+            &format!("https://cdn.example/botzin/assets/{ASSETS}/maps/world_1/sky.ktx2").as_str()
+        ));
+        assert!(
+            urls.contains(
+                &format!("https://cdn.example/botzin/sim/{SIM}/botzin_sim.wasm").as_str()
+            )
+        );
+        release["files"]["botzin_sim.wasm"]["bytes"] = json!(12345);
+        fixture
+            .write(&descriptor, &serde_json::to_vec(&release).unwrap())
+            .unwrap();
+        assert!(matches!(run(&arguments), Err(StageError::Release(_))));
+    }
+
     /// `--check` refuses a manifest written for another tree.
     #[test]
     fn check_finds_a_stale_manifest() {

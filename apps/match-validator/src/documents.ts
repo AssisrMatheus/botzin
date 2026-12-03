@@ -11,8 +11,8 @@ import type { Documents } from './resimulator.ts';
 // spec: docs/specs/networking/match-validator.md#documents
 // INV-NET-010
 
-/** Something that answers asset requests (the worker's `ASSETS` binding). */
-export type AssetFetcher = { fetch(request: Request): Promise<Response> };
+/** Transport for the hash-addressed validation documents on the content server. */
+export type DocumentFetch = (request: Request) => Promise<Response>;
 
 /** The hashes a replay names: its sim build and its three documents. */
 export type ReplayBuild = {
@@ -58,10 +58,10 @@ const unavailable = (cause: unknown): never => {
 };
 
 /** Fetches one asset path, or throws `DocumentsUnavailableError`. */
-const get = async (assets: AssetFetcher, path: string) => {
-  const response = await assets
-    .fetch(new Request(`https://assets.internal/${path}`))
-    .catch(unavailable);
+const get = async (root: URL, request: DocumentFetch, path: string) => {
+  const response = await request(new Request(new URL(path, root))).catch(
+    unavailable
+  );
   if (!response.ok)
     throw new DocumentsUnavailableError(`${path}: ${String(response.status)}`);
   return new Uint8Array(await response.arrayBuffer().catch(unavailable));
@@ -73,16 +73,17 @@ const get = async (assets: AssetFetcher, path: string) => {
  * `DocumentsUnavailableError`.
  */
 export const fetchDocuments = async (
-  assets: AssetFetcher,
-  build: ReplayBuild
+  root: URL,
+  build: ReplayBuild,
+  request: DocumentFetch = fetch
 ): Promise<Documents> => {
   const kinds = ['content', 'terrain', 'shapes'] as const;
   const entries: Record<string, { sha256: string; sourceSha256: string }> = {};
   const bytes: Record<string, Uint8Array> = {};
   for (const kind of kinds) {
-    const response = await assets
-      .fetch(new Request(`https://assets.internal/${kind}/${build[kind]}.json`))
-      .catch(unavailable);
+    const response = await request(
+      new Request(new URL(`${kind}/${build[kind]}.json`, root))
+    ).catch(unavailable);
     if (response.status === 404) {
       entries[kind] = { sha256: '0'.repeat(64), sourceSha256: '0'.repeat(64) };
       bytes[kind] = new Uint8Array(0);
@@ -103,7 +104,7 @@ export const fetchDocuments = async (
     )
       throw new DocumentsUnavailableError(`${kind}: bad manifest entry`);
     entries[kind] = { sha256: entry.sha256, sourceSha256: build[kind] };
-    bytes[kind] = await get(assets, `blobs/${entry.sha256}`);
+    bytes[kind] = await get(root, request, `blobs/${entry.sha256}`);
   }
   return {
     content: bytes.content ?? new Uint8Array(0),

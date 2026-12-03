@@ -123,6 +123,12 @@ export const SIM_BASE = baseValue(
   '/sim'
 );
 
+/** Origin for immutable sim payloads when the app hosts the version metadata separately. */
+export const SIM_PAYLOAD_BASE = baseValue(
+  import.meta.env.PUBLIC_BOTZIN_SIM_PAYLOAD_BASE,
+  SIM_BASE
+);
+
 /**
  * The sim a page's match runs when its URL names none (`?sim=`): `PUBLIC_BOTZIN_SIM_VERSION`, the sim version a static
  * release was staged with and whose `clients` list this build (`stage-release.mjs`); `dev` in the dev server or in a

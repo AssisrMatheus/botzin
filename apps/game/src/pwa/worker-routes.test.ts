@@ -74,3 +74,38 @@ test('other methods, ranges, queries, origins and unlisted files go to the netwo
     )
   ).toEqual({ kind: 'network' });
 });
+
+test('only exact external content entries are served from the offline cache', () => {
+  const url = 'https://cdn.test/art/assets/v/sky.ktx2';
+  const external = indexRelease(
+    {
+      ...manifest,
+      files: [
+        ...manifest.files,
+        {
+          bytes: 123,
+          mutable: false,
+          sha256: 'a'.repeat(64),
+          shell: false,
+          url
+        }
+      ]
+    },
+    '/offline.json'
+  );
+  /** Routes one external GET from the controlled page. */
+  const get = (requested: string, mode = 'cors') =>
+    routeRequest(
+      external,
+      { method: 'GET', mode, ranged: false, url: requested },
+      ORIGIN
+    );
+  expect(get(url).kind).toBe('release');
+  for (const other of [
+    url + '?q=1',
+    url.replace('cdn.test', 'other.test'),
+    url + '/other'
+  ])
+    expect(get(other).kind).toBe('network');
+  expect(get(url, 'navigate').kind).toBe('network');
+});

@@ -20,7 +20,7 @@ import {
 } from '@botzin/classic-directory/signaling';
 import progressionWasm from '@botzin/progression-wasm/botzin_progression_wasm.wasm';
 
-import { gamePage } from './game-page.ts';
+import { gamePage, legacyContent } from './game-page.ts';
 import { type FinishEnv, finishServices } from './services.ts';
 
 /** Optional static assets fetcher attached by Wrangler when serving the client bundle. */
@@ -410,12 +410,14 @@ const ACCOUNT_PREFIX = '/api/account/';
 
 export default {
   /** Routes same-origin directory, signaling, relay, account, and static asset requests. */
-  fetch(
+  async fetch(
     request: Request,
     env: {
       /** The account worker (`apps/accounts`); without it the routes answer 404 and the game plays as a guest. */
       ACCOUNTS?: AssetsBinding;
       ASSETS?: AssetsBinding;
+      /** Public base for the immutable game content. */
+      CONTENT_ORIGIN?: string;
       DIRECTORY: Namespace;
       /** The owner's admin token (`wrangler secret put DIRECTORY_ADMIN_TOKEN`); unset disables admin routes. */
       DIRECTORY_ADMIN_TOKEN?: string;
@@ -452,6 +454,17 @@ export default {
     }
     if (pathname === '/classic-relay') {
       return env.RELAY.get(env.RELAY.idFromName('classic')).fetch(request);
+    }
+    if (
+      env.CONTENT_ORIGIN &&
+      (pathname.startsWith('/assets/') || pathname.startsWith('/sim/'))
+    ) {
+      const result = await legacyContent(
+        request,
+        env.CONTENT_ORIGIN,
+        env.ASSETS
+      );
+      if (result) return result;
     }
     if (env.ASSETS) {
       return gamePage(request, env.ASSETS);

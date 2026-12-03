@@ -1,6 +1,10 @@
 import type { RoomProfile } from '@botzin/transport/classic-room';
 
-import { SIM_BASE } from '../engine/versions/build-versions.ts';
+import {
+  SIM_BASE,
+  SIM_PAYLOAD_BASE
+} from '../engine/versions/build-versions.ts';
+import { parseSimRelease } from '../engine/versions/release-files.ts';
 
 /** The registries of a content pack that a room kit names: bots, and every loadout item (weapons, engineering, drones). */
 export type ContentRegistries = {
@@ -31,7 +35,19 @@ export const matchCapabilities = async (sim: string, map: string) => {
     sim === 'dev'
       ? '/__dev/sim/dev/' + encodeURIComponent(map)
       : SIM_BASE.replace(/\/$/u, '') + '/' + encodeURIComponent(sim);
-  const response = await fetch(route + '/content.json');
+  let payload = route;
+  if (sim !== 'dev' && SIM_PAYLOAD_BASE !== SIM_BASE) {
+    const response = await fetch(route + '/release.json');
+    if (!response.ok) throw new Error('Cannot read sim metadata for ' + sim);
+    const release = parseSimRelease(await response.json());
+    if (release instanceof Error || release.sim !== sim)
+      throw new Error('Invalid sim metadata for ' + sim);
+    payload =
+      SIM_PAYLOAD_BASE.replace(/\/$/u, '') +
+      '/' +
+      encodeURIComponent(release.payloadVersion ?? sim);
+  }
+  const response = await fetch(payload + '/content.json');
   if (!response.ok) throw new Error('Cannot read match content for ' + map);
   return capabilitiesOf((await response.json()) as ContentRegistries);
 };

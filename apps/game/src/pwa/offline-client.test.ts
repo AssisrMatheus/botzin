@@ -121,10 +121,12 @@ const page = async (
     emit,
     io,
     manifest,
+    platform,
     posted,
     registered,
     /** The fake's `reloads`. */
-    reloads: () => reloaded
+    reloads: () => reloaded,
+    site
   };
 };
 
@@ -149,7 +151,7 @@ describe('createOfflineClient', () => {
     await client.start();
     expect(registered).toEqual([{ scope: '/', url: '/sw.js' }]);
     expect(client.state()).toMatchObject({
-      phase: 'ready',
+      phase: 'shell',
       release: {
         id: manifest.id,
         maps: ['world_1'],
@@ -166,7 +168,7 @@ describe('createOfflineClient', () => {
       ready: (io, manifest) => fillRelease(io, manifest, 'shell')
     });
     await client.start();
-    expect(client.state().phase).toBe('ready');
+    expect(client.state().phase).toBe('shell');
   });
 
   test('a site without the worker is unavailable', async () => {
@@ -186,6 +188,7 @@ describe('createOfflineClient', () => {
       if (state.progress) seen.push(state.progress.doneBytes);
     });
     await client.start();
+    await client.download();
     expect(client.state().phase).toBe('ready');
     expect(seen.at(-1)).toBe(13);
   });
@@ -193,19 +196,40 @@ describe('createOfflineClient', () => {
   test('refuses a download the storage quota cannot hold', async () => {
     const { client } = await page({ quota: 1000 });
     await client.start();
+    await client.download();
     expect(client.state().phase).toBe('failed');
     expect(client.state().error).toContain('needs 13');
   });
 
-  test('reconnecting completes a cached shell without a menu action', async () => {
-    const { client, emit, io, manifest } = await page({ online: false });
+  test('a fresh online visit and reconnect leave every non-shell file on demand', async () => {
+    const { client, emit, io, manifest, site } = await page();
     await fillRelease(io, manifest, 'shell');
     await client.start();
+    emit('online', new Event('online'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(client.state().phase).toBe('shell');
+    expect(site.requested).toEqual(['/client/c/index.html', '/offline.json']);
+  });
+
+  test('a requested download resumes across a page reload and reconnect', async () => {
+    const { client, emit, io, manifest, platform, site } = await page();
+    await fillRelease(io, manifest, 'shell');
+    await client.start();
+    const terrain = '/sim/2026-11-24-9.0.0/maps/world_1/terrain.ter';
+    site.fails.add(terrain);
+    await client.download();
+    expect(client.state().phase).toBe('failed');
+    const reopened = createOfflineClient({
+      ...platform,
+      /** The new page opens while disconnected. */
+      online: () => false
+    });
+    await reopened.start();
     const ready = Promise.withResolvers<boolean>();
-    client.subscribe((state) => {
+    reopened.subscribe((state) => {
       if (state.phase === 'ready') ready.resolve(true);
     });
+    site.fails.clear();
     emit('online', new Event('online'));
     await ready.promise;
   });

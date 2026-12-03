@@ -61,6 +61,7 @@
     "preview": "astro preview",
     "setup:browsers": "agent-browser install",
     "stage:release": "bun ./stage-release.mjs",
+    "stage:shell": "bun ./stage-release.mjs --shell-only",
     "test": "bun test src --path-ignore-patterns=**/*.dom.test.tsx && bun --config=bunfig.dom.toml test .dom.test.tsx",
     "test:classic": "bun run e2e/classic.ts",
     "test:classic-menu": "bun run e2e/classic-menu.ts",

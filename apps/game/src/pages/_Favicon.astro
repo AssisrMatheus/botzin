@@ -1,5 +1,9 @@
 ---
-import iconUrl from '../../../../originals/game/botzin.ico?url';
+import { Buffer } from 'node:buffer';
+import { iconPng } from '../pwa/build/icon.ts';
+
+const iconUrl =
+  'data:image/png;base64,' + Buffer.from(iconPng(32, false)).toString('base64');
 ---
 
-<link rel="icon" type="image/x-icon" sizes="32x32" href={iconUrl} />
+<link rel="icon" type="image/png" sizes="32x32" href={iconUrl} />

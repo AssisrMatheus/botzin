@@ -5,11 +5,7 @@
     "build": {
       "dependsOn": ["$TURBO_EXTENDS$", "generate"],
       "env": ["BOTZIN_SITE_URL", "PUBLIC_BOTZIN_CLASSIC_RELAY"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "public/assets/**",
-        "$TURBO_ROOT$/originals/game/botzin.ico"
-      ]
+      "inputs": ["$TURBO_DEFAULT$", "public/assets/**"]
     },
     "generate": {
       "inputs": [

@@ -25,7 +25,6 @@ test('background preparation needs no menu controls', () => {
     'unsupported',
     'unavailable',
     'preparing',
-    'shell',
     'downloading'
   ] as const)
     expect(offlineActions({ ...base, phase })).toEqual([]);
@@ -40,6 +39,8 @@ test('solo, retry and update stay available when actionable', () => {
       updateReady: true
     })
   ).toEqual(['update', 'solo']);
+  expect(offlineActions(base)).toEqual(['download']);
+  expect(offlineActions({ ...base, online: false })).toEqual([]);
   expect(offlineActions({ ...base, phase: 'failed' })).toEqual(['retry']);
   expect(offlineActions({ ...base, online: false, phase: 'failed' })).toEqual(
     []

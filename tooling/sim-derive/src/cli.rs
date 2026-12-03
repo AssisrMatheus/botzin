@@ -456,6 +456,14 @@ fn write_signed(
 fn run_stage(options: &Options) -> Result<Vec<String>, String> {
     let docs = options.docs.as_ref().ok_or("--docs is required")?;
     let out = options.out.as_ref().ok_or("--out is required")?;
+    stage_documents(docs, out)
+}
+
+/// Writes a map's verified validation records and baked blobs using their content-addressed names.
+///
+/// # Errors
+/// Returns the offending document when the input is missing, corrupt, or fails to bake or write.
+pub fn stage_documents(docs: &Path, out: &Path) -> Result<Vec<String>, String> {
     let manifest = botzin_validator::docs::Manifest::parse(&read(&docs.join("manifest.json"))?)?;
     let mut lines = vec![
         format!("# sim-derive stage: {}", docs.display()),

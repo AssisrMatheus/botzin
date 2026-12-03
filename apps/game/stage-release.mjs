@@ -44,7 +44,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, URL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
 import {
@@ -113,7 +113,10 @@ const parseArguments = (argv) => {
   const options = {
     assetsVersion: '',
     baseAssets: join(APP, 'public/assets'),
-    out: join(ROOT, 'work/cloudflare-site'),
+    out: join(
+      WORK,
+      argv.includes('--shell-only') ? 'cloudflare-shell' : 'cloudflare-site'
+    ),
     previous: '',
     /** @type {string[]|undefined} */
     retainClients: undefined,
@@ -123,6 +126,7 @@ const parseArguments = (argv) => {
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index] ?? '';
     const value = argv[index + 1];
+    if (argument === '--shell-only') continue;
     if (argument === '--out' && value !== undefined) {
       options.out = resolve(value);
       index += 1;
@@ -461,6 +465,59 @@ const sameAssets = (source, prior, subdir = '') => {
   });
 };
 
+/**
+ * Builds the dated browser shell and publishes its declared ABI and assets pin.
+ * @param {string} stage the staging root
+ * @param {string} version client id
+ * @param {string} assetsVersion immutable assets pin
+ * @param {string} simVersion simulation release id
+ * @param {string} [origin] external content base
+ * @param {string} [index] checked external assets index
+ */
+const buildClient = (
+  stage,
+  version,
+  assetsVersion,
+  simVersion,
+  origin,
+  index
+) => {
+  // The client, built at `/client/<v>/` and pinned to this assets version and sim; other build variables pass through.
+  const build = join(stage, 'client-build');
+  run(
+    'astro build',
+    'pnpm',
+    ['exec', 'astro', 'build', '--outDir', build],
+    APP,
+    {
+      PUBLIC_BOTZIN_ASSETS_BASE: origin ? `${origin}/assets` : undefined,
+      PUBLIC_BOTZIN_ASSETS_VERSION: assetsVersion,
+      PUBLIC_BOTZIN_CLIENT_BASE: undefined,
+      PUBLIC_BOTZIN_CLIENT_VERSION: version,
+      PUBLIC_BOTZIN_LOBBY_ASSETS_BASE: undefined,
+      PUBLIC_BOTZIN_MENU_ASSETS: undefined,
+      PUBLIC_BOTZIN_SIM_BASE: undefined,
+      PUBLIC_BOTZIN_SIM_PAYLOAD_BASE: origin ? `${origin}/sim` : undefined,
+      PUBLIC_BOTZIN_SIM_VERSION: simVersion
+    }
+  );
+  release(stage, [
+    'client',
+    '--version',
+    version,
+    '--assets',
+    assetsVersion,
+    ...(index ? ['--assets-index', index] : []),
+    '--frame',
+    String(FRAME_LAYOUT),
+    '--input',
+    WRITABLE_INPUT_LAYOUTS.join(','),
+    '--build',
+    build
+  ]);
+  rmSync(build, { force: true, recursive: true });
+};
+
 const {
   assetsVersion: requestedAssets,
   baseAssets,
@@ -471,37 +528,6 @@ const {
   version
 } = parseArguments(process.argv.slice(2));
 console.log(`# stage-release ${version}`);
-for (const [name, path] of Object.entries(WASM))
-  if (!existsSync(path))
-    fail(`missing ${name} WASM ${path}: build its package first`);
-const simMaps = existsSync(join(ROOT, 'work/sim/dev'))
-  ? readdirSync(join(ROOT, 'work/sim/dev')).filter((name) =>
-      existsSync(join(ROOT, 'work/sim/dev', name, 'manifest.json'))
-    )
-  : [];
-if (simMaps.length === 0)
-  fail('work/sim/dev holds no derived map (sim-derive)');
-// A pack derived from older content ships a release whose rules lag the build (2026-11-28: no drones); stop before it does.
-const staleMaps = staleContentMaps(
-  sha256(
-    readFileSync(join(ROOT, 'packages/game-schema/fixtures/content.mvp.json'))
-  ),
-  Object.fromEntries(
-    simMaps.map((map) => [
-      map,
-      readJson(join(ROOT, 'work/sim/dev', map, 'manifest.json'))
-    ])
-  )
-);
-if (staleMaps.length > 0)
-  fail(
-    `work/sim/dev predates the committed content (${staleMaps.join('; ')}): re-derive it (sim-derive) and refresh ` +
-      'originals/release/browser-inputs.tar.zst (docs/architecture/cloudflare.md)'
-  );
-const base = existsSync(baseAssets) ? newestVersion(baseAssets) : undefined;
-if (base === undefined)
-  fail(`no released assets version under ${baseAssets} (asset-pack push)`);
-
 // A fresh, unique staging folder beside the output (one file system, so the swap is a rename), removed on every exit
 // path until it becomes the output.
 mkdirSync(dirname(out), { recursive: true });
@@ -512,224 +538,335 @@ process.on('exit', () => {
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.on(signal, () => process.exit(130));
 
-// The assets version: the base version's bundles, the lobby's world pack and the game files, all in one folder.
-let assetsVersion = requestedAssets || version;
-const assetsFolder = join(stage, 'candidate-assets');
-let priorSim;
-let priorAssets;
-if (previous) {
-  const stableClient = readJson(
-    join(previous, 'client/channels/stable.json')
-  ).client;
-  priorSim = readJson(join(previous, 'sim/channels/stable.json')).sim;
-  if (!DATED.test(stableClient) || !DATED.test(priorSim))
-    fail('invalid previous stable channels');
-  priorAssets = readJson(
-    join(previous, 'client', stableClient, 'client.json')
-  ).assets;
+const shellOnly = process.argv.includes('--shell-only');
+let inventory = '';
+let origin = '';
+if (shellOnly) {
+  const pin = JSON.parse(
+    readFileSync(join(APP, 'content-origin.json'), 'utf8')
+  );
+  const source = new URL(pin.origin);
   if (
-    !DATED.test(priorAssets) ||
-    !existsSync(join(previous, 'assets', priorAssets, 'index.json'))
+    source.protocol !== 'https:' ||
+    source.username ||
+    source.password ||
+    source.search ||
+    source.hash ||
+    !DATED.test(pin.assets) ||
+    !DATED.test(pin.sim)
   )
-    fail('invalid previous stable assets pin');
+    fail('invalid external content pin');
+  origin = source.href.replace(/\/+$/u, '');
+  const metadata = mkdtempSync(join(WORK, 'content-metadata-'));
+  process.on('exit', () => rmSync(metadata, { force: true, recursive: true }));
   /**
-   * The dated folders of one kind in the previous release.
-   * @param {string} kind - Subdirectory kind (`client` or `assets`).
-   * @returns {string[]} Dated folder names present in the previous release.
+   * Downloads only an origin descriptor. Every game payload stays on its content host.
+   * @param {string} path descriptor path below the static base
+   * @returns {Promise<object>} the JSON metadata document
    */
-  const presentIn = (/** @type {string} */ kind) =>
-    readdirSync(join(previous, kind), { withFileTypes: true })
-      .filter((dir) => dir.isDirectory() && DATED.test(dir.name))
-      .map((dir) => dir.name);
-  // The previous stable client is always carried: the directory was asked before this build began, and rooms keep
-  // opening on that client, in tabs that already run it, until the new one is live.
-  const carried =
-    retainClients === undefined
-      ? undefined
-      : [...new Set([...retainClients, stableClient])];
-  // The assets each retained client pins, read from the previous release's own client.json.
-  const pinnedAssets = foldersToCarry(
-    'client',
-    presentIn('client'),
-    carried,
-    []
-  ).map((name) => {
-    const pin = readJson(join(previous, 'client', name, 'client.json')).assets;
-    if (!DATED.test(pin)) fail(`client ${name} pins an invalid assets version`);
-    return pin;
-  });
-  for (const kind of ['client', 'sim', 'assets']) {
+  const document = async (path) => {
+    const result = await globalThis.fetch(`${origin}/${path}`);
+    if (!result.ok) fail(`content descriptor ${path}: HTTP ${result.status}`);
+    return result.json();
+  };
+  const [index, manifest, entries] = await Promise.all([
+    document(`assets/${pin.assets}/index.json`),
+    document(`sim/${pin.sim}/release.json`),
+    document(`offline/${pin.assets}/${pin.sim}.json`)
+  ]);
+  if (
+    index.assets !== pin.assets ||
+    manifest.sim !== pin.sim ||
+    !Array.isArray(manifest.clients) ||
+    manifest.abi?.frame !== FRAME_LAYOUT ||
+    !WRITABLE_INPUT_LAYOUTS.includes(manifest.abi?.input)
+  )
+    fail('pinned origin descriptors or ABI do not match this client');
+  inventory = join(metadata, 'content.json');
+  writeJson(inventory, entries);
+  const assetIndex = join(metadata, 'assets-index.json');
+  writeJson(assetIndex, index);
+  if (previous) {
+    const stable = readJson(
+      join(previous, 'client/channels/stable.json')
+    ).client;
+    const carried =
+      retainClients === undefined
+        ? undefined
+        : [...new Set([...retainClients, stable])];
     for (const name of foldersToCarry(
-      kind,
-      presentIn(kind),
+      'client',
+      readdirSync(join(previous, 'client')).filter((name) => DATED.test(name)),
       carried,
-      pinnedAssets
-    ))
-      cpSync(join(previous, kind, name), join(stage, kind, name), {
+      []
+    )) {
+      if (name === version)
+        fail(
+          `client ${version} already published; restore its immutable shell archive`
+        );
+      cpSync(join(previous, 'client', name), join(stage, 'client', name), {
         recursive: true
       });
+    }
+    const sims = join(previous, 'sim');
+    if (existsSync(sims))
+      for (const name of readdirSync(sims).filter((name) => DATED.test(name))) {
+        const file = join(sims, name, 'release.json');
+        if (existsSync(file)) {
+          mkdirSync(join(stage, 'sim', name), { recursive: true });
+          copyFileSync(file, join(stage, 'sim', name, 'release.json'));
+        }
+      }
   }
-  if (retainClients !== undefined)
-    console.log(
-      `RETAIN clients ${retainClients.join(', ') || '(none)'}; carried ${String(existsSync(join(stage, 'client')) ? readdirSync(join(stage, 'client')).length : 0)} older client(s)`
-    );
-  if (
-    existsSync(join(stage, 'client', version)) ||
-    existsSync(join(stage, 'sim', simVersion))
-  )
-    fail('client or sim version is already published');
-}
-/** @type {Record<string, string>} */
-const bundles = {};
-const copied = copyBundles(
-  join(baseAssets, base, 'index.json'),
-  assetsFolder,
-  bundles
-);
-console.log(
-  `ASSETS base ${base}: ${String(Object.keys(bundles).length)} bundles, ${String(copied)} files`
-);
-const lobbyRoot = join(stage, 'lobby-pack');
-run(
-  'asset-pack bundle-lobby',
-  'cargo',
-  [
-    'run',
-    '-q',
-    '-p',
-    'botzin-asset-pack',
-    '--',
-    'bundle-lobby',
+  if (existsSync(join(stage, 'sim', version, 'release.json')))
+    fail('sim version is already published');
+  writeJson(join(stage, 'sim', version, 'release.json'), {
+    ...manifest,
+    clients: [version],
+    payloadVersion: pin.sim,
+    sim: version
+  });
+  release(stage, [
+    'channel',
+    '--kind',
+    'sim',
+    '--name',
+    'stable',
     '--version',
-    version,
-    '--out',
-    lobbyRoot
-  ],
-  ROOT
-);
-const lobbyIndex = join(lobbyRoot, version, 'index.json');
-if (readJson(lobbyIndex).bundles[LOBBY_BUNDLE] === undefined)
-  fail(`bundle-lobby wrote no ${LOBBY_BUNDLE}`);
-copyBundles(lobbyIndex, assetsFolder, bundles);
-rmSync(lobbyRoot, { force: true, recursive: true });
-const game = writeGameFiles(assetsFolder);
-bundles[GAME_FILES] = GAME_FILES_MANIFEST;
-console.log(
-  `GAME FILES ${String(game.files)} files, ${(game.bytes / 1e6).toFixed(1)} MB`
-);
-writeJson(join(assetsFolder, 'index.json'), {
-  assets: assetsVersion,
-  bundles: Object.fromEntries(
-    Object.entries(bundles).toSorted(([a], [b]) => a.localeCompare(b))
-  )
-});
-
-// An explicit assets pin must match the candidate exactly. Otherwise reuse the stable client's pin when possible.
-const compareAssets = requestedAssets || priorAssets;
-// The prior stable's folder is read from `--previous` when pruning left it out of the stage, and copied in if reused.
-const compareSource = compareAssets
-  ? [
-      join(stage, 'assets', compareAssets),
-      join(previous || stage, 'assets', compareAssets)
-    ].find((path) => existsSync(path))
-  : undefined;
-if (
-  compareAssets &&
-  compareSource !== undefined &&
-  sameAssets(assetsFolder, compareSource)
-) {
-  assetsVersion = compareAssets;
-  if (!existsSync(join(stage, 'assets', compareAssets)))
-    cpSync(compareSource, join(stage, 'assets', compareAssets), {
-      recursive: true
-    });
-  rmSync(assetsFolder, { recursive: true });
+    version
+  ]);
+  buildClient(stage, version, pin.assets, version, origin, assetIndex);
 } else {
-  const target = join(stage, 'assets', assetsVersion);
-  if (existsSync(target))
+  for (const [name, path] of Object.entries(WASM))
+    if (!existsSync(path))
+      fail(`missing ${name} WASM ${path}: build its package first`);
+  const simMaps = existsSync(join(ROOT, 'work/sim/dev'))
+    ? readdirSync(join(ROOT, 'work/sim/dev')).filter((name) =>
+        existsSync(join(ROOT, 'work/sim/dev', name, 'manifest.json'))
+      )
+    : [];
+  if (simMaps.length === 0)
+    fail('work/sim/dev holds no derived map (sim-derive)');
+  // A pack derived from older content ships a release whose rules lag the build (2026-11-28: no drones); stop before it does.
+  const staleMaps = staleContentMaps(
+    sha256(
+      readFileSync(join(ROOT, 'packages/game-schema/fixtures/content.mvp.json'))
+    ),
+    Object.fromEntries(
+      simMaps.map((map) => [
+        map,
+        readJson(join(ROOT, 'work/sim/dev', map, 'manifest.json'))
+      ])
+    )
+  );
+  if (staleMaps.length > 0)
     fail(
-      'assets ' + assetsVersion + ' is already published with different content'
+      `work/sim/dev predates the committed content (${staleMaps.join('; ')}): re-derive it (sim-derive) and refresh ` +
+        'originals/release/browser-inputs.tar.zst (docs/architecture/cloudflare.md)'
     );
-  mkdirSync(dirname(target), { recursive: true });
-  renameSync(assetsFolder, target);
-}
-console.log(
-  'VERSIONS client ' +
-    version +
-    ', assets ' +
-    assetsVersion +
-    ', sim ' +
-    simVersion
-);
+  const base = existsSync(baseAssets) ? newestVersion(baseAssets) : undefined;
+  if (base === undefined)
+    fail(`no released assets version under ${baseAssets} (asset-pack push)`);
 
-// The sim: every derived map, listing this client as the one it was tested with.
-release(stage, [
-  'sim',
-  '--version',
-  simVersion,
-  '--clients',
-  version,
-  '--frame',
-  String(FRAME_LAYOUT),
-  '--input',
-  String(INPUT_LAYOUT),
-  '--maps',
-  simMaps.join(','),
-  '--derived',
-  join(ROOT, 'work/sim/dev'),
-  '--wasm',
-  WASM.sim
-]);
-if (priorSim) {
-  // Read from `--previous`, the published original, whatever the stage kept (every sim is kept either way).
-  const earlier = readJson(join(previous, 'sim', priorSim, 'release.json'));
-  const manifest = join(stage, 'sim', simVersion, 'release.json');
-  const current = readJson(manifest);
-  if (
-    isDeepStrictEqual(earlier.files, current.files) &&
-    isDeepStrictEqual(earlier.abi, current.abi)
-  )
-    writeJson(manifest, {
-      ...current,
-      clients: [...new Set([...earlier.clients, version])]
+  // The assets version: the base version's bundles, the lobby's world pack and the game files, all in one folder.
+  let assetsVersion = requestedAssets || version;
+  const assetsFolder = join(stage, 'candidate-assets');
+  let priorSim;
+  let priorAssets;
+  if (previous) {
+    const stableClient = readJson(
+      join(previous, 'client/channels/stable.json')
+    ).client;
+    priorSim = readJson(join(previous, 'sim/channels/stable.json')).sim;
+    if (!DATED.test(stableClient) || !DATED.test(priorSim))
+      fail('invalid previous stable channels');
+    priorAssets = readJson(
+      join(previous, 'client', stableClient, 'client.json')
+    ).assets;
+    if (
+      !DATED.test(priorAssets) ||
+      !existsSync(join(previous, 'assets', priorAssets, 'index.json'))
+    )
+      fail('invalid previous stable assets pin');
+    /**
+     * The dated folders of one kind in the previous release.
+     * @param {string} kind - Subdirectory kind (`client` or `assets`).
+     * @returns {string[]} Dated folder names present in the previous release.
+     */
+    const presentIn = (/** @type {string} */ kind) =>
+      readdirSync(join(previous, kind), { withFileTypes: true })
+        .filter((dir) => dir.isDirectory() && DATED.test(dir.name))
+        .map((dir) => dir.name);
+    // The previous stable client is always carried: the directory was asked before this build began, and rooms keep
+    // opening on that client, in tabs that already run it, until the new one is live.
+    const carried =
+      retainClients === undefined
+        ? undefined
+        : [...new Set([...retainClients, stableClient])];
+    // The assets each retained client pins, read from the previous release's own client.json.
+    const pinnedAssets = foldersToCarry(
+      'client',
+      presentIn('client'),
+      carried,
+      []
+    ).map((name) => {
+      const pin = readJson(
+        join(previous, 'client', name, 'client.json')
+      ).assets;
+      if (!DATED.test(pin))
+        fail(`client ${name} pins an invalid assets version`);
+      return pin;
     });
-}
-release(stage, [
-  'channel',
-  '--kind',
-  'sim',
-  '--name',
-  'stable',
-  '--version',
-  simVersion
-]);
+    for (const kind of ['client', 'sim', 'assets']) {
+      for (const name of foldersToCarry(
+        kind,
+        presentIn(kind),
+        carried,
+        pinnedAssets
+      ))
+        cpSync(join(previous, kind, name), join(stage, kind, name), {
+          recursive: true
+        });
+    }
+    if (retainClients !== undefined)
+      console.log(
+        `RETAIN clients ${retainClients.join(', ') || '(none)'}; carried ${String(existsSync(join(stage, 'client')) ? readdirSync(join(stage, 'client')).length : 0)} older client(s)`
+      );
+    if (
+      existsSync(join(stage, 'client', version)) ||
+      existsSync(join(stage, 'sim', simVersion))
+    )
+      fail('client or sim version is already published');
+  }
+  /** @type {Record<string, string>} */
+  const bundles = {};
+  const copied = copyBundles(
+    join(baseAssets, base, 'index.json'),
+    assetsFolder,
+    bundles
+  );
+  console.log(
+    `ASSETS base ${base}: ${String(Object.keys(bundles).length)} bundles, ${String(copied)} files`
+  );
+  const lobbyRoot = join(stage, 'lobby-pack');
+  run(
+    'asset-pack bundle-lobby',
+    'cargo',
+    [
+      'run',
+      '-q',
+      '-p',
+      'botzin-asset-pack',
+      '--',
+      'bundle-lobby',
+      '--version',
+      version,
+      '--out',
+      lobbyRoot
+    ],
+    ROOT
+  );
+  const lobbyIndex = join(lobbyRoot, version, 'index.json');
+  if (readJson(lobbyIndex).bundles[LOBBY_BUNDLE] === undefined)
+    fail(`bundle-lobby wrote no ${LOBBY_BUNDLE}`);
+  copyBundles(lobbyIndex, assetsFolder, bundles);
+  rmSync(lobbyRoot, { force: true, recursive: true });
+  const game = writeGameFiles(assetsFolder);
+  bundles[GAME_FILES] = GAME_FILES_MANIFEST;
+  console.log(
+    `GAME FILES ${String(game.files)} files, ${(game.bytes / 1e6).toFixed(1)} MB`
+  );
+  writeJson(join(assetsFolder, 'index.json'), {
+    assets: assetsVersion,
+    bundles: Object.fromEntries(
+      Object.entries(bundles).toSorted(([a], [b]) => a.localeCompare(b))
+    )
+  });
 
-// The client, built at `/client/<v>/` and pinned to this assets version and sim; other build variables pass through.
-const build = join(stage, 'client-build');
-run('astro build', 'pnpm', ['exec', 'astro', 'build', '--outDir', build], APP, {
-  PUBLIC_BOTZIN_ASSETS_BASE: undefined,
-  PUBLIC_BOTZIN_ASSETS_VERSION: assetsVersion,
-  PUBLIC_BOTZIN_CLIENT_BASE: undefined,
-  PUBLIC_BOTZIN_CLIENT_VERSION: version,
-  PUBLIC_BOTZIN_LOBBY_ASSETS_BASE: undefined,
-  PUBLIC_BOTZIN_MENU_ASSETS: undefined,
-  PUBLIC_BOTZIN_SIM_BASE: undefined,
-  PUBLIC_BOTZIN_SIM_VERSION: simVersion
-});
-release(stage, [
-  'client',
-  '--version',
-  version,
-  '--assets',
-  assetsVersion,
-  '--frame',
-  String(FRAME_LAYOUT),
-  '--input',
-  WRITABLE_INPUT_LAYOUTS.join(','),
-  '--build',
-  build
-]);
-rmSync(build, { force: true, recursive: true });
+  // An explicit assets pin must match the candidate exactly. Otherwise reuse the stable client's pin when possible.
+  const compareAssets = requestedAssets || priorAssets;
+  // The prior stable's folder is read from `--previous` when pruning left it out of the stage, and copied in if reused.
+  const compareSource = compareAssets
+    ? [
+        join(stage, 'assets', compareAssets),
+        join(previous || stage, 'assets', compareAssets)
+      ].find((path) => existsSync(path))
+    : undefined;
+  if (
+    compareAssets &&
+    compareSource !== undefined &&
+    sameAssets(assetsFolder, compareSource)
+  ) {
+    assetsVersion = compareAssets;
+    if (!existsSync(join(stage, 'assets', compareAssets)))
+      cpSync(compareSource, join(stage, 'assets', compareAssets), {
+        recursive: true
+      });
+    rmSync(assetsFolder, { recursive: true });
+  } else {
+    const target = join(stage, 'assets', assetsVersion);
+    if (existsSync(target))
+      fail(
+        'assets ' +
+          assetsVersion +
+          ' is already published with different content'
+      );
+    mkdirSync(dirname(target), { recursive: true });
+    renameSync(assetsFolder, target);
+  }
+  console.log(
+    'VERSIONS client ' +
+      version +
+      ', assets ' +
+      assetsVersion +
+      ', sim ' +
+      simVersion
+  );
+
+  // The sim: every derived map, listing this client as the one it was tested with.
+  release(stage, [
+    'sim',
+    '--version',
+    simVersion,
+    '--clients',
+    version,
+    '--frame',
+    String(FRAME_LAYOUT),
+    '--input',
+    String(INPUT_LAYOUT),
+    '--maps',
+    simMaps.join(','),
+    '--derived',
+    join(ROOT, 'work/sim/dev'),
+    '--wasm',
+    WASM.sim
+  ]);
+  if (priorSim) {
+    // Read from `--previous`, the published original, whatever the stage kept (every sim is kept either way).
+    const earlier = readJson(join(previous, 'sim', priorSim, 'release.json'));
+    const manifest = join(stage, 'sim', simVersion, 'release.json');
+    const current = readJson(manifest);
+    if (
+      isDeepStrictEqual(earlier.files, current.files) &&
+      isDeepStrictEqual(earlier.abi, current.abi)
+    )
+      writeJson(manifest, {
+        ...current,
+        clients: [...new Set([...earlier.clients, version])]
+      });
+  }
+  release(stage, [
+    'channel',
+    '--kind',
+    'sim',
+    '--name',
+    'stable',
+    '--version',
+    simVersion
+  ]);
+
+  buildClient(stage, version, assetsVersion, simVersion);
+}
 release(stage, [
   'channel',
   '--kind',
@@ -739,7 +876,7 @@ release(stage, [
   '--version',
   version
 ]);
-release(stage, ['check']);
+if (!shellOnly) release(stage, ['check']);
 
 // The site's root serves the stable client's `/` page, as `tooling/release serve` does; its links are absolute.
 copyFileSync(
@@ -751,6 +888,23 @@ writeFileSync(join(stage, MARKER), `${JSON.stringify({ version })}\n`);
 // Static hosts that read `.assetsignore` (Wrangler) leave the marker unpublished.
 writeFileSync(join(stage, '.assetsignore'), `${MARKER}\n`);
 
+if (shellOnly) {
+  const args = [
+    'run',
+    '-q',
+    '-p',
+    'botzin-pwa-stage',
+    '--',
+    '--root',
+    stage,
+    '--content-index',
+    inventory,
+    '--content-base',
+    origin
+  ];
+  run('seal external offline release', 'cargo', args, ROOT);
+  run('verify external offline release', 'cargo', [...args, '--check'], ROOT);
+}
 // The swap: the old output moves aside, the stage takes its place, then the old one is removed. A failed rename puts
 // the old output back, so a failure never leaves the output missing or half written.
 if (existsSync(out)) {

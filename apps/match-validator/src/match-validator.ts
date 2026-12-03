@@ -10,7 +10,7 @@ import progressionWasm from '@botzin/progression-wasm/botzin_progression_wasm.wa
 import validatorWasm from '@botzin/validator/botzin_validator.wasm';
 
 import {
-  type AssetFetcher,
+  type DocumentFetch,
   DocumentsUnavailableError,
   fetchDocuments,
   replayBuild
@@ -36,8 +36,6 @@ export type ValidatorEnv = {
   ACCOUNTS?: Fetcher;
   /** Authorises the account worker's internal routes. */
   ACCOUNTS_SERVICE_SECRET?: string;
-  /** The staged derived documents (`sim-derive stage`). */
-  ASSETS?: AssetFetcher;
   /** How long the first report waits for the other seats' reports (ms). */
   COLLECT_MS?: string;
   /** After this long past the timeout a settlement that still fails is dropped (ms). */
@@ -50,6 +48,8 @@ export type ValidatorEnv = {
   STEP_TICKS?: string;
   /** Safety net for a stuck validation: past it the awards are rolled back (ms). */
   TIMEOUT_MS?: string;
+  /** Absolute HTTPS directory containing the content server's hash-addressed validation documents. */
+  VALIDATION_ROOT?: string;
 };
 
 /** The defaults of the tunables. */
@@ -203,6 +203,8 @@ export class MatchValidator {
     private readonly state: { storage: Storage },
     private readonly env: ValidatorEnv = {},
     private readonly modules: {
+      /** Optional document transport for tests. */
+      fetchDocument?: DocumentFetch;
       progression: WebAssembly.Module;
       /** Makes the re-simulator over `validator`; the tests pass a fake one for the void rule. */
       resimulator?: (module: WebAssembly.Module) => Resimulator;
@@ -454,9 +456,16 @@ export class MatchValidator {
         report: 'INVALID tick=0 unknown sim build',
         tick: 0
       };
-    if (!this.env.ASSETS)
-      throw new DocumentsUnavailableError('no assets bound');
-    const documents = await fetchDocuments(this.env.ASSETS, build);
+    if (!this.env.VALIDATION_ROOT)
+      throw new DocumentsUnavailableError(
+        'no validation content origin configured'
+      );
+    const root = new URL(this.env.VALIDATION_ROOT.replace(/\/?$/u, '/'));
+    const documents = await fetchDocuments(
+      root,
+      build,
+      this.modules.fetchDocument
+    );
     let verdict = sim.open(documents, replay, meta.state);
     if (verdict === 'not-resumed') {
       meta.restarts += 1;

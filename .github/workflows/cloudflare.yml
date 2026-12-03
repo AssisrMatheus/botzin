@@ -8,11 +8,14 @@ on:
 permissions:
   contents: read
 
+env:
+  GIT_LFS_SKIP_SMUDGE: 1
+
 defaults:
   run:
     shell: bash
 
-# The newest push wins: it cancels a running publish, which at most leaves an unused draft release behind. The stamp
+# The newest push wins: it cancels a running shell publish. The stamp
 # commit is pushed with the repository token, so it never starts (or cancels) a run itself.
 concurrency:
   group: botzin-production
@@ -34,20 +37,15 @@ jobs:
       PUBLIC_BOTZIN_TURNSTILE_SITE_KEY: 0x4AAAAAAGXgNguWxgcMc5hr
       PUBLIC_BOTZIN_TURNSTILE_SCRIPT: https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
     steps:
-      # The hosted Ubuntu image includes mobile and managed SDKs. The site job needs
-      # their disk space for the previous site, new texture packs and recovery archive.
-      - name: Make room for the versioned texture assets
-        run: |
-          sudo rm -rf /usr/local/lib/android/sdk /usr/share/dotnet /opt/ghc /usr/local/.ghcup
-          df -h "$RUNNER_TEMP"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
-          lfs: true
           fetch-depth: 0
           persist-credentials: false
-      - name: Materialize release inputs from the fetched LFS objects
-        run: git lfs checkout originals/'**'
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/originals/
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -58,13 +56,13 @@ jobs:
       # Dependencies and installed cargo binaries survive between runs; only workspace crates recompile.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: publish-site
+          shared-key: publish-shell
       # Turbo's local cache: unchanged workspaces restore their outputs instead of building.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo/cache
-          key: turbo-publish-${{ runner.os }}-${{ github.sha }}
-          restore-keys: turbo-publish-${{ runner.os }}-
+          key: turbo-shell-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-shell-${{ runner.os }}-
       - name: Stamp the latest main commit for publication
         id: source
         env:
@@ -99,62 +97,41 @@ jobs:
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "BOTZIN_VERSION=$(jq -er .version release.json)" >> "$GITHUB_ENV"
-      - name: Restore the archived release or its predecessor
-        id: archives
+      - name: Restore the published app shells
+        id: shell
         env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ steps.source.outputs.sha }}
+          SITE_URL: ${{ vars.BOTZIN_SITE_URL || 'https://botzin.assisr.com' }}
         run: |
-          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq 'add // []')
-          tag="botzin-site-$BOTZIN_VERSION"
-          existing=$(jq -c --arg tag "$tag" '.[] | select(.tag_name == $tag)' <<< "$releases")
-          previous=$(jq -r '[.[] | select(.draft == false and (.tag_name | startswith("botzin-site-")))][0].tag_name // empty' <<< "$releases")
-          # A split archive is complete only once its checksums have been uploaded.
-          restore_site() {
-            local metadata=$1 dest=$2 path="$RUNNER_TEMP/site-parts"
-            mkdir -p "$dest" "$path"
-            local whole sums
-            whole=$(jq -r '.assets[] | select(.name == "site.tar.zst" and .state == "uploaded" and .size > 0) | .id' <<< "$metadata")
-            sums=$(jq -r '.assets[] | select(.name == "site.parts.sha256" and .state == "uploaded") | .id' <<< "$metadata")
-            if [[ -n "$whole" ]]; then
-              gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$whole" | tar --zstd -xf - -C "$dest"
-            elif [[ -n "$sums" ]]; then
-              gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$sums" > "$path/site.parts.sha256"
-              while read -r hash name; do
-                [[ "$hash" =~ ^[0-9a-f]{64}$ && "$name" =~ ^site[.]tar[.]zst[.][0-9]{3}$ ]] || exit 1
-                id=$(jq -er --arg name "$name" '.assets[] | select(.name == $name and .state == "uploaded") | .id' <<< "$metadata")
-                gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$path/$name"
-              done < "$path/site.parts.sha256"
-              (cd "$path" && sha256sum --check --strict site.parts.sha256 && cat site.tar.zst.[0-9][0-9][0-9] | tar --zstd -xf - -C "$dest")
-              rm -r "$path"
-            else
-              echo "Archive has no complete upload" >&2
-              return 1
-            fi
-          }
-          if [[ -n "$existing" ]]; then
-            if jq -e '.draft' <<< "$existing" >/dev/null; then
-              test "$(jq -r .target_commitish <<< "$existing")" = "$RELEASE_SHA" || exit 1
-              echo "draft=true" >> "$GITHUB_OUTPUT"
-            else
-              test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$RELEASE_SHA" || exit 1
-            fi
-            if jq -e 'any(.assets[]; .state == "uploaded" and (.name == "site.tar.zst" or .name == "site.parts.sha256"))' <<< "$existing" >/dev/null; then
-              restore_site "$existing" "$PWD/work/cloudflare-site"
-              echo "reuse=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            jq -e '.draft' <<< "$existing" >/dev/null
+          root=$(jq -er '.origin' apps/game/content-origin.json)
+          echo "CONTENT_ORIGIN=${root%/}" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/previous-shell"
+          cd "$RUNNER_TEMP/previous-shell"
+          base=${SITE_URL%/}
+          inventory="$RUNNER_TEMP/previous-shell.sha256"
+          status=$(curl -sSL --retry 2 -o "$inventory" -w '%{http_code}' "$base/shell-files.sha256")
+          if [[ "$status" == 404 ]]; then
+            # First external-content migration: the previous app did not publish its shell inventory.
+            curl -fsSL --retry 2 "${root%/}/bootstrap-clients.sha256" -o "$inventory"
+            echo "11211e85d181a9fae3cb352acb5974108007a82ddf2ca4dbf3fcbadeb39e07fd  $inventory" | sha256sum --check --strict
+          elif [[ "$status" != 200 ]]; then
+            echo "Cannot read the published shell inventory: HTTP $status" >&2
+            exit 1
           fi
-          if [[ -n "$previous" ]]; then
-            restore_site "$(jq -c --arg tag "$previous" '.[] | select(.tag_name == $tag)' <<< "$releases")" "$RUNNER_TEMP/previous"
+          # Client shell files and compatibility metadata only. Verify paths before handing them to the downloader.
+          while read -r digest path; do
+            [[ "$digest" =~ ^[a-f0-9]{64}$ && "$path" =~ ^(client/[a-zA-Z0-9._/-]+|sim/([0-9.-]+/release|channels/stable)[.]json)$ && "$path" != *..* && "$path" != *//* ]] || exit 1
+          done < "$inventory"
+          export base
+          xargs -a "$inventory" -n 2 -P 8 bash -ec 'mkdir -p "$(dirname "$2")"; curl -fsSL --retry 2 "$base/$2" -o "$2"' _
+          sha256sum --quiet --check --strict "$inventory"
+          if [[ "$(jq -er .client client/channels/stable.json)" == "$BOTZIN_VERSION" ]]; then
+            echo "deployed=true" >> "$GITHUB_OUTPUT"
           fi
       # spec: docs/specs/release/versions.md#static-release-staging
       # Retention (owner, 2026-12-01): the new client plus the older clients a room or match exists on right now. Fail
       # safe: when the production directory cannot answer with the expected JSON, nothing is removed.
       - name: Ask the production directory which clients are live
         id: live
-        if: steps.archives.outputs.reuse != 'true'
         env:
           SITE_URL: ${{ vars.BOTZIN_SITE_URL }}
         run: |
@@ -174,152 +151,48 @@ jobs:
           dated='^[1-9][0-9]{3}-([1-9]|1[0-2])-([1-9]|[12][0-9]|3[01])-([0-9]|1[0-9]|2[0-3])\.([0-9]|[1-5][0-9])\.([0-9]|[1-5][0-9])$'
           echo "known=true" >> "$GITHUB_OUTPUT"
           echo "clients=$(jq -r --arg dated "$dated" '[.clients[] | select(type == "string" and test($dated))] | unique | join(",")' <<< "$answer")" >> "$GITHUB_OUTPUT"
-      - name: Fetch pinned texture pack
-        if: steps.archives.outputs.reuse != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          pin=$(jq -er '.sha256 | select(test("^[0-9a-f]{64}$"))' apps/game/texture-pack.json)
-          recipes=$(jq -er '.recipesSha256 | select(test("^[0-9a-f]{64}$"))' apps/game/texture-pack.json)
-          echo "$recipes  docs/upscaling/reviewed-textures.jsonl" | sha256sum --check --strict
-          gh release download "texture-pack-$pin" --repo "$GITHUB_REPOSITORY" --pattern texture-pack.tar.zst --dir "$RUNNER_TEMP"
-          echo "$pin  $RUNNER_TEMP/texture-pack.tar.zst" | sha256sum --check --strict
-      - name: Fetch generated material maps
-        if: steps.archives.outputs.reuse != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          pin=$(jq -er '.sha256 | select(test("^[0-9a-f]{64}$"))' apps/game/material-pack.json)
-          recipes=$(jq -er '.recipesSha256 | select(test("^[0-9a-f]{64}$"))' apps/game/material-pack.json)
-          echo "$recipes  docs/upscaling/reviewed-material-maps.jsonl" | sha256sum --check --strict
-          mkdir "$RUNNER_TEMP/material-pack"
-          gh release download "material-pack-$pin" --repo "$GITHUB_REPOSITORY" --pattern 'material-pack.tar.zst.*' --dir "$RUNNER_TEMP/material-pack"
-          cat "$RUNNER_TEMP"/material-pack/material-pack.tar.zst.* > "$RUNNER_TEMP/material-pack.tar.zst"
-          echo "$pin  $RUNNER_TEMP/material-pack.tar.zst" | sha256sum --check --strict
-          rm -r "$RUNNER_TEMP/material-pack"
-      - name: Build the stamped release and retain immutable versions
-        if: steps.archives.outputs.reuse != 'true'
+      - name: Build and check the versioned application shell
+        if: steps.shell.outputs.deployed != 'true'
         env:
           BOTZIN_SITE_URL: ${{ vars.BOTZIN_SITE_URL }}
           LIVE_KNOWN: ${{ steps.live.outputs.known }}
           LIVE_CLIENTS: ${{ steps.live.outputs.clients }}
         run: |
-          cargo metadata --locked --no-deps --format-version 1 > /dev/null
-          mkdir -p work
-          # Both trees are immutable inputs on this runner.
-          cp -al originals/game/base work/assets
-          tar --zstd -xf originals/release/browser-inputs.tar.zst
-          tar --zstd -xf "$RUNNER_TEMP/texture-pack.tar.zst"
-          rm "$RUNNER_TEMP/texture-pack.tar.zst"
-          tar --zstd -xf "$RUNNER_TEMP/material-pack.tar.zst"
-          rm "$RUNNER_TEMP/material-pack.tar.zst"
-          # Only the game and what it loads: its workspace dependencies and the sim module, built in parallel by
-          # Turbo (the game's own Astro build runs inside stage:release with the release variables).
           pnpm exec turbo run generate --filter=@botzin/game
-          pnpm exec turbo run build --filter=@botzin/game^... --filter=@botzin/sim
-          previous=()
-          if [[ -d "$RUNNER_TEMP/previous" ]]; then previous=(--previous "$RUNNER_TEMP/previous"); fi
-          # Only with a trusted answer and a previous site: older clients without a live room are dropped; the new
-          # client is built here, never carried, so its own id is not retained from `--previous`.
+          pnpm exec turbo run build --filter=@botzin/game^... --filter=@botzin/sim --filter=@botzin/validator --filter=@botzin/progression-wasm
           retain=()
-          if [[ "$LIVE_KNOWN" == true && -d "$RUNNER_TEMP/previous" ]]; then
-            retain=(--retain-clients "$LIVE_CLIENTS")
-            published=$(jq -r '.clients[]' "$RUNNER_TEMP/previous/client/releases.json")
-            # stage-release always carries the previous stable client: rooms open on it while this build runs.
-            stable=$(jq -r '.client // empty' "$RUNNER_TEMP/previous/client/channels/stable.json")
-            kept=(); removed=()
-            while IFS= read -r id; do
-              [[ -z "$id" ]] && continue
-              if [[ ",$LIVE_CLIENTS," == *",$id,"* || "$id" == "$stable" ]]; then kept+=("$id"); else removed+=("$id"); fi
-            done <<< "$published"
-            {
-              echo "Client retention (rooms exist on: ${LIVE_CLIENTS:-none})"
-              echo "- Retained: $BOTZIN_VERSION (new) ${kept[*]}"
-              echo "- Removed: ${removed[*]:-none}"
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-          pnpm --filter @botzin/game run stage:release "$BOTZIN_VERSION" "${previous[@]}" "${retain[@]}"
-          rm -rf work/converted/material-maps "$RUNNER_TEMP/previous"
-          pnpm --filter @botzin/pwa-stage start --root work/cloudflare-site
-      - name: Verify stable pins and the sealed offline download
-        run: |
-          package_version=$(sed -E 's/^([0-9]+)-([0-9]+)-/\1.\2./' <<< "$BOTZIN_VERSION")
-          for manifest in apps/game/package.json packages/sim/package.json; do
-            jq -e --arg expected "$package_version" '.version == $expected' "$manifest"
-          done
-          cd work/cloudflare-site
-          client=$(jq -er .client client/channels/stable.json)
-          sim=$(jq -er .sim sim/channels/stable.json)
-          test "$client" = "$BOTZIN_VERSION" && test "$sim" = "$BOTZIN_VERSION" || exit 1
-          assets=$(jq -er .assets "client/$client/client.json")
-          jq -e --arg id "$assets" '.assets == $id' "assets/$assets/index.json"
-          jq -e --arg id "$client" '.clients | index($id) != null' "sim/$sim/release.json"
-          echo "Client \`$client\` · simulation \`$sim\` · assets \`$assets\`" >> "$GITHUB_STEP_SUMMARY"
-          cd ../..
-          pnpm --filter @botzin/pwa-stage start --root work/cloudflare-site --check
-      - name: Validate the Worker bundle
-        run: pnpm --filter @botzin/classic-directory-worker exec wrangler deploy --dry-run
-      - name: Archive the exact static files for future releases
-        if: steps.archives.outputs.reuse != 'true' || steps.archives.outputs.draft == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ steps.source.outputs.sha }}
-          DRAFT: ${{ steps.archives.outputs.draft }}
-          REUSE: ${{ steps.archives.outputs.reuse }}
-        run: |
-          tag="botzin-site-$BOTZIN_VERSION"
-          if [[ "$DRAFT" != true ]]; then
-            gh release create "$tag" --draft --target "$RELEASE_SHA" --title "Botzin $BOTZIN_VERSION" --notes "Static release used for CDN deployment and retained client versions."
-          fi
-          if [[ "$REUSE" != true ]]; then
-            # Keep aliases and retained copies of identical textures as hard links inside the recovery archive.
-            hardlink --content work/cloudflare-site
-            tar --zstd -cf "$RUNNER_TEMP/site.tar.zst" -C work/cloudflare-site .
-            if (( $(stat -c %s "$RUNNER_TEMP/site.tar.zst") < 2147483648 )); then
-              gh release upload "$tag" "$RUNNER_TEMP/site.tar.zst" --clobber
-            else
-              (
-                cd "$RUNNER_TEMP"
-                split -d -a 3 -b 1G site.tar.zst site.tar.zst.
-                rm site.tar.zst
-                sha256sum site.tar.zst.[0-9][0-9][0-9] > site.parts.sha256
-                gh release upload "$tag" site.tar.zst.[0-9][0-9][0-9] --clobber
-                gh release upload "$tag" site.parts.sha256 --clobber
-              )
-            fi
-          fi
-          gh release edit "$tag" --draft=false --latest=false
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$RELEASE_SHA"
+          if [[ "$LIVE_KNOWN" == true ]]; then retain=(--retain-clients "$LIVE_CLIENTS"); fi
+          pnpm --filter @botzin/game run stage:shell "$BOTZIN_VERSION" --previous "$RUNNER_TEMP/previous-shell" "${retain[@]}"
+          cd work/cloudflare-shell
+          test "$(jq -er .client client/channels/stable.json)" = "$BOTZIN_VERSION"
+          test "$(jq -er .sim sim/channels/stable.json)" = "$BOTZIN_VERSION"
+          # The validator identifies itself by the byte hash of the sim built alongside it.
+          sim_hash=$(jq -er '.files["botzin_sim.wasm"].sha256 | select(test("^[a-f0-9]{64}$"))' "sim/$BOTZIN_VERSION/release.json")
+          echo "$sim_hash  ../../packages/sim/dist/botzin_sim.wasm" | sha256sum --check --strict
+          # Refuse a game-content payload in the worker's static root, regardless of the staging source.
+          test -z "$(find . -mindepth 1 -maxdepth 1 -type d ! -name client ! -name sim -print -quit)"
+          test -z "$(find client -type d \( -name assets -o -name maps -o -name material-maps -o -name textures \) -print -quit)"
+          test -z "$(find sim -type f ! -name release.json ! -path 'sim/channels/stable.json' -print -quit)"
+          test -z "$(find . -type f \( -name '*.ktx2' -o -name '*.glb' -o -name '*.ter' -o -name '*.blob' \) -print -quit)"
+          find client sim -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > shell-files.sha256
+          sha256sum --quiet --check --strict shell-files.sha256
+          echo "App shell \`$BOTZIN_VERSION\`; game content origin \`$CONTENT_ORIGIN\`" >> "$GITHUB_STEP_SUMMARY"
       # spec: docs/specs/networking/match-validator.md#deployment
-      # The match validator holds only the derived documents (INV-NET-010) of every map this release can play, the
-      # same ones the sim release already ships, content-addressed under `validation/`. It deploys before the site's
-      # Worker, whose `VALIDATOR` service binding needs it to exist; ranked points never block the site (ADR 0062).
-      - name: Stage the validation documents and publish the match validator
+      - name: Publish the validator and the application shell
+        if: steps.shell.outputs.deployed != 'true'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          pnpm --filter @botzin/match-validator exec wrangler deploy --var "VALIDATION_ROOT:$CONTENT_ORIGIN/validation/"
+          pnpm --filter @botzin/classic-directory-worker exec wrangler deploy --var "CONTENT_ORIGIN:$CONTENT_ORIGIN"
+      - name: Configure service authentication
         env:
           ACCOUNTS_SERVICE_SECRET: ${{ secrets.ACCOUNTS_SERVICE_SECRET }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          # A reused archive skips the build step, which is what unpacks the derived documents.
-          test -d work/sim/dev || tar --zstd -xf originals/release/browser-inputs.tar.zst --wildcards 'work/sim/dev/*'
-          staged=0
-          for docs in work/sim/dev/*/; do
-            test -f "$docs/manifest.json" || continue
-            pnpm --filter @botzin/sim-derive start stage --docs "$PWD/$docs" --out "$PWD/work/cloudflare-site/validation"
-            staged=$((staged + 1))
-          done
-          test "$staged" -gt 0 || { echo 'No derived map to stage for the match validator' >&2; exit 1; }
-          echo "Match validator: $staged maps staged" >> "$GITHUB_STEP_SUMMARY"
-          pnpm exec turbo run build --filter=@botzin/validator --filter=@botzin/progression-wasm
-          pnpm --filter @botzin/match-validator exec wrangler deploy
           printf '%s' "$ACCOUNTS_SERVICE_SECRET" | pnpm --filter @botzin/match-validator exec wrangler secret put ACCOUNTS_SERVICE_SECRET
-      - name: Publish Worker and static assets together
-        env:
-          ACCOUNTS_SERVICE_SECRET: ${{ secrets.ACCOUNTS_SERVICE_SECRET }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          pnpm --filter @botzin/classic-directory-worker exec wrangler deploy
           printf '%s' "$ACCOUNTS_SERVICE_SECRET" | pnpm --filter @botzin/classic-directory-worker exec wrangler secret put ACCOUNTS_SERVICE_SECRET
 
   # The account worker deploys beside the site, not after it: it shares no build output with the site, and the game
@@ -337,6 +210,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/originals/
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:

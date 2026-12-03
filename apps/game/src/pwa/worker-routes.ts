@@ -68,8 +68,12 @@ export const routeRequest = (
   origin: string
 ): Route => {
   const url = new URL(request.url);
-  if (request.method !== 'GET' || request.ranged || url.origin !== origin)
-    return { kind: 'network' };
+  if (request.method !== 'GET' || request.ranged) return { kind: 'network' };
+  if (url.origin !== origin) {
+    const file = index.files.get(url.href);
+    if (!file || request.mode === 'navigate') return { kind: 'network' };
+    return { file, kind: file.mutable ? 'mutable' : 'release' };
+  }
   if (url.pathname === index.manifestPath) return { kind: 'manifest' };
   if (request.mode === 'navigate') {
     const entry = index.pages.get(url.pathname);

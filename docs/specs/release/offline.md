@@ -30,7 +30,7 @@ image). The pages link the manifest and an Apple touch icon, and start the page 
 
 ## The offline manifest
 
-The release stage assembles one site tree. `tooling/pwa-stage` runs on that final tree
+Local content staging hashes the assets and sim files, then exports a version-pinned offline inventory to the content origin. Shell staging reads that inventory, validates the sim’s file descriptors, and adds the new shell’s local file hashes and same-origin sim release metadata. The installed worker checks the downloaded bytes from both hosts. A combined local release can also assemble one site tree. `tooling/pwa-stage` runs on that final tree
 ([`tooling/index.md`](../../../tooling/index.md#pwa-stage)) and writes `offline.json` at its root (`format` 1):
 
 ```jsonc
@@ -107,7 +107,7 @@ on the bytes the worker serves.
 
 ## Serving
 
-The worker answers same-origin `GET`s without a byte range (`worker-routes.ts`):
+The worker answers same-origin `GET`s and exact CORS-readable asset or sim URLs listed under the manifest’s HTTPS `contentBase`, without a byte range (`worker-routes.ts`):
 
 | Request                                                 | Answer                                                                                                                  |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -124,9 +124,9 @@ Serving a navigation from the cache keeps a page and every file it loads in one 
 ## The page
 
 `createOfflineClient` (`offline-client.ts`, one per page through `browser.ts`) registers `<site root>sw.js` and reads the release manifest.
-Once the shell is cached and the page is online, it fills the rest of the release in the background. The download checks
-the storage quota and holds a Web Lock so two tabs never fill one cache at the same time. A return to the network
-resumes an incomplete download. Background preparation uses ordinary browser storage so loading the menu does not request a persistent-storage permission. Evicted files are fetched again on the next online visit. The browser handles app installation.
+The worker caches the shell on installation. In an ordinary online match, scene demand and the selected quality control game content downloads.
+After the player chooses Download in the menu, the page records that choice in this release’s cache, checks the storage quota and fills the release under a Web Lock shared by all tabs.
+Reopening the same release or returning online resumes a requested download. The browser handles app installation.
 `PUBLIC_BOTZIN_SITE_ROOT` (default `/`) is the site root.
 
 ## Readiness

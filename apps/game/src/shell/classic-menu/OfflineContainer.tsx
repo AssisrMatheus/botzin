@@ -31,6 +31,7 @@ export function OfflineContainer(props: OfflineContainerProps) {
   /** Runs the chosen action on the current release. */
   const run = (id: ReturnType<typeof offlineActions>[number]) => {
     switch (id) {
+      case 'download':
       case 'retry': {
         void client.download();
         return;
@@ -56,6 +57,11 @@ export function OfflineContainer(props: OfflineContainerProps) {
   };
 
   const labels = {
+    /** Shows the size of the optional full release download. */
+    download: () =>
+      m.offline_download({
+        size: Math.ceil((state().release?.totalBytes ?? 0) / 1e6)
+      }),
     retry: m.offline_retry,
     solo: m.offline_solo,
     update: m.offline_update

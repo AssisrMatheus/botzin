@@ -1,12 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   // spec: docs/specs/networking/match-validator.md#deployment
-  // The staged derived documents (`sim-derive stage --out work/cloudflare-site/validation`); never an original or
-  // converted file (INV-NET-010). Not served publicly: the worker has no route and workers_dev is off.
-  "assets": {
-    "binding": "ASSETS",
-    "directory": "../../work/cloudflare-site/validation"
-  },
   "compatibility_date": "2026-11-01",
   "durable_objects": {
     "bindings": [{ "class_name": "MatchValidator", "name": "MATCH_VALIDATOR" }]

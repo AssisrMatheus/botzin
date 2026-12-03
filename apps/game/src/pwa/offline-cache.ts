@@ -88,6 +88,18 @@ export const absoluteUrl = (io: Pick<OfflineIo, 'origin'>, path: string) =>
 const markerUrl = (io: Pick<OfflineIo, 'origin'>, name: string) =>
   absoluteUrl(io, `${MARKER_ROOT}${name}`);
 
+/** Records the player's request so an interrupted offline download can resume for this release. */
+export const requestOfflineDownload = async (io: OfflineIo, id: string) => {
+  const cache = await io.caches.open(releaseCacheName(id));
+  await cache.put(markerUrl(io, 'requested'), new Response(id));
+};
+
+/** Whether the player requested a full download of this release. */
+export const offlineDownloadRequested = async (io: OfflineIo, id: string) => {
+  const cache = await io.caches.open(releaseCacheName(id));
+  return (await cache.match(markerUrl(io, 'requested'))) !== undefined;
+};
+
 /** The SHA-256 of bytes through Web Crypto, lowercase hexadecimal. */
 export const sha256Hex = async (bytes: ArrayBuffer) =>
   Array.from(

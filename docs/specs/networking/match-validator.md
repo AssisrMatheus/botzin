@@ -188,9 +188,7 @@ fresh instance that opens, steps and exports, 3.7 to 5.9 ms per step. Not measur
 
 ## Documents
 
-INV-NET-010: the validator holds only data derived for the simulation, never an original or converted file. The worker's
-`ASSETS` binding serves `work/cloudflare-site/validation/`, the layout `sim-derive stage` writes from a derived
-documents directory (what `sim-derive derive` writes):
+INV-NET-010: the validator holds only data derived for the simulation, never an original or converted file. The worker fetches the derived documents on demand from the external content origin set by `VALIDATION_ROOT`. The local publisher prepares this directory with `sim-derive stage`:
 
 - `<kind>/<sourceSha256>.json`: the manifest entry `{ sourceSha256, sha256 }` for the hash a replay names, kind
   `content`, `terrain` or `shapes`;
@@ -207,7 +205,7 @@ The object builds the `botzin-sim-docs` manifest from the three entries; the val
 it again (`CorruptDocument`). A hash the assets do not hold makes the replay invalid (`UnknownDocument`); any other fetch
 failure is retried. Asset transport rejections and response-body read failures become
 `DocumentsUnavailableError` and are retried at `RETRY_MS`, not counted as an invalid replay. Malformed manifest
-content is not a transport failure. The same layout can be published under the game site's `/validation/` path.
+content is not a transport failure. The [publication procedure](../../architecture/cloudflare.md) keeps each hash-addressed file available across releases.
 
 ## Tunables
 
@@ -224,11 +222,7 @@ content is not a transport failure. The same layout can be published under the g
 
 ## Deployment
 
-1. Stage the documents: `pnpm --filter @botzin/sim-derive start stage --docs <derived dir> --out
-../../work/cloudflare-site/validation` (for every map and content set a released build can play). **Publish Botzin**
-   (`.github/workflows/cloudflare.yml`) does this for every map in `work/sim/dev`, builds the validator and award modules
-   and deploys this worker before the site's Worker. The site serves the same derived documents under `sim/<version>/`
-   already, so their landing under the site tree exposes nothing new (INV-NET-010). It unpacks `work/sim/dev` from `originals/release/browser-inputs.tar.zst` when a reused archive skipped the build, fails when no map is staged, and pushes the `production` environment secret `ACCOUNTS_SERVICE_SECRET` to this worker, `botzin-classic-directory` and `botzin-accounts` after each deploy.
+1. Stage each released content set locally with `pnpm --filter @botzin/sim-derive start stage --docs <derived dir> --out <validation dir>`. Upload this hash-addressed directory to the content server before deploying the client. Published entries remain available to challenged matches (INV-NET-010). **Publish Botzin** builds the validator and award modules, supplies the external directory in `VALIDATION_ROOT`, and deploys the validator before the directory worker.
 2. `wrangler secret put ACCOUNTS_SERVICE_SECRET` in `apps/match-validator`, the same value as on `botzin-accounts` and
    `botzin-classic-directory`.
 3. Deploy `botzin-match-validator` (its migration `v1` creates the `MatchValidator` SQLite class), then
