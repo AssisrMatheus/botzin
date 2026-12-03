@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.12.3-19.58.17
+
+### Patch Changes
+
+- Publish main commit `ec1baf32f891afa7a52aa4fcfa7a333005881222`.
+- Restore the original Botzin browser tab icon.
+
 ## 2026.12.3-19.7.42
 
 ### Patch Changes
