@@ -10,6 +10,7 @@ import {
   serializeOfflineManifest,
   totalBytes
 } from './offline-manifest.ts';
+import { indexRelease, routeRequest } from './worker-routes.ts';
 
 /** The part of the Cache API a cache needs. */
 export type CacheLike = Pick<Cache, 'keys' | 'match' | 'put'>;
@@ -83,6 +84,48 @@ export const releaseCacheName = (id: string) => `${CACHE_PREFIX}${id}`;
 /** A manifest URL path as the absolute URL a cache key holds. */
 export const absoluteUrl = (io: Pick<OfflineIo, 'origin'>, path: string) =>
   new URL(path, io.origin).href;
+
+/** One immutable asset export shared by every client that pins this CDN base and version. */
+export const contentCacheName = (
+  io: Pick<OfflineIo, 'origin'>,
+  manifest: OfflineManifest
+) =>
+  'botzin-content-' +
+  absoluteUrl(
+    io,
+    (manifest.contentBase ?? '') + '/assets/' + manifest.assets + '/'
+  );
+
+/** The cache key includes the exact URL and verified digest. Only versioned content is shared. */
+export const fileCacheKey = (
+  io: Pick<OfflineIo, 'origin'>,
+  manifest: OfflineManifest,
+  file: OfflineFile
+) => {
+  const url = absoluteUrl(io, file.url);
+  const base = manifest.contentBase ?? io.origin;
+  if (
+    !file.mutable &&
+    (url.startsWith(base + '/assets/' + manifest.assets + '/') ||
+      (manifest.contentBase !== undefined && url.startsWith(base + '/sim/')))
+  )
+    return url + '?sha256=' + file.sha256;
+  return url;
+};
+
+/** Opens the store that owns one release file and resolves its verified key. */
+export const fileStore = async (
+  io: OfflineIo,
+  manifest: OfflineManifest,
+  file: OfflineFile
+) => {
+  const key = fileCacheKey(io, manifest, file);
+  const name =
+    key === absoluteUrl(io, file.url)
+      ? releaseCacheName(manifest.id)
+      : contentCacheName(io, manifest);
+  return { cache: await io.caches.open(name), key };
+};
 
 /** The key of a cache's manifest copy or one of its markers. */
 const markerUrl = (io: Pick<OfflineIo, 'origin'>, name: string) =>
@@ -162,6 +205,21 @@ const partFiles = (manifest: OfflineManifest, part: FillPart) =>
 const cachedUrls = async (cache: CacheLike) =>
   new Set((await cache.keys()).map((request) => request.url));
 
+/** Includes shared snapshot entries when checking a release for missing files. */
+const heldKeys = async (
+  io: OfflineIo,
+  manifest: OfflineManifest,
+  releaseCache: CacheLike
+) => {
+  const present = await cachedUrls(releaseCache);
+  const name = contentCacheName(io, manifest);
+  if (await io.caches.has(name)) {
+    const shared = await io.caches.open(name);
+    for (const entry of await shared.keys()) present.add(entry.url);
+  }
+  return present;
+};
+
 /** The manifest a cache was filled for, from its copy (written by the fill that made the cache), or undefined. */
 export const storedManifest = async (
   io: OfflineIo,
@@ -224,9 +282,9 @@ export const fillRelease = async (
     })
   );
   const wanted = partFiles(manifest, part);
-  const present = await cachedUrls(cache);
+  const present = await heldKeys(io, manifest, cache);
   const missing = wanted.filter(
-    (file) => !present.has(absoluteUrl(io, file.url))
+    (file) => !present.has(fileCacheKey(io, manifest, file))
   );
   const total = totalBytes(wanted);
   let done = total - totalBytes(missing);
@@ -255,7 +313,8 @@ export const fillRelease = async (
         failure = response;
         return;
       }
-      await cache.put(url, response);
+      const store = await fileStore(io, manifest, file);
+      await store.cache.put(store.key, response);
       done += file.bytes;
       options.onProgress?.({ doneBytes: done, totalBytes: total });
     }
@@ -285,9 +344,10 @@ export const releaseStatus = async (
   if (!(await io.caches.has(name)))
     return { cachedBytes: 0, full: false, shell: false, totalBytes: total };
   const cache = await io.caches.open(name);
-  const present = await cachedUrls(cache);
+  const present = await heldKeys(io, manifest, cache);
   /** Whether the cache holds a file. */
-  const holds = (file: OfflineFile) => present.has(absoluteUrl(io, file.url));
+  const holds = (file: OfflineFile) =>
+    present.has(fileCacheKey(io, manifest, file));
   /** Whether a part is marked complete and every one of its files is still cached. */
   const complete = (part: FillPart) =>
     present.has(markerUrl(io, part)) && partFiles(manifest, part).every(holds);
@@ -312,4 +372,114 @@ export const pruneReleases = async (
       .filter((name) => name.startsWith(CACHE_PREFIX) && name !== keep)
       .map((name) => io.caches.delete(name))
   );
+};
+
+/** Promotes bytes written by older workers before retiring their client caches. No migration request uses the network. */
+// spec: docs/specs/release/offline.md#caches
+export const migrateLegacyContent = async (
+  io: OfflineIo,
+  manifest: OfflineManifest
+) => {
+  const index = indexRelease(manifest, '/offline.json');
+  const sharedName = contentCacheName(io, manifest);
+  const keep = releaseCacheName(manifest.id);
+  for (const name of await io.caches.keys()) {
+    if (!name.startsWith(CACHE_PREFIX) || name === keep) continue;
+    const old = await io.caches.open(name);
+    const prior = await storedManifest(io, old);
+    if (!prior) continue;
+    if (
+      (await old.match(markerUrl(io, 'requested'))) ||
+      (await old.match(markerUrl(io, 'full')))
+    )
+      await requestOfflineDownload(io, manifest.id);
+    if (contentCacheName(io, prior) !== sharedName) continue;
+    for (const request of await old.keys()) {
+      const url = request.url;
+      const route = routeRequest(
+        index,
+        { method: 'GET', mode: 'cors', ranged: false, url },
+        io.origin
+      );
+      if (
+        route.kind !== 'material' &&
+        (route.kind !== 'release' ||
+          fileCacheKey(io, manifest, route.file) === url)
+      )
+        continue;
+      const shared = await io.caches.open(sharedName);
+      if (
+        route.kind === 'release' &&
+        (await shared.match(fileCacheKey(io, manifest, route.file)))
+      )
+        continue;
+      const bytes = await old.match(url);
+      if (!bytes) continue;
+      // Legacy caches use plain URLs. Computing the digest also gives optional maps their verified key without opening their index.
+      const buffer = await bytes.arrayBuffer();
+      const sha = await io.digest(buffer);
+      if (
+        route.kind === 'release' &&
+        (sha !== route.file.sha256 || buffer.byteLength !== route.file.bytes)
+      )
+        continue;
+      await shared.put(
+        url + '?sha256=' + sha,
+        new Response(buffer, { headers: bytes.headers })
+      );
+    }
+  }
+};
+
+/** Finishes migration for files loaded in the old client after install and retires its cache. */
+// spec: docs/specs/release/offline.md#caches
+export const activateRelease = async (
+  io: OfflineIo,
+  manifest: OfflineManifest
+) => {
+  await migrateLegacyContent(io, manifest);
+  const keep = releaseCacheName(manifest.id);
+  const sharedName = contentCacheName(io, manifest);
+  if (await offlineDownloadRequested(io, manifest.id)) {
+    const active = await io.caches.open(keep);
+    const present = await heldKeys(io, manifest, active);
+    if (
+      manifest.files.every((file) =>
+        present.has(fileCacheKey(io, manifest, file))
+      )
+    )
+      await active.put(markerUrl(io, 'full'), new Response(manifest.id));
+  }
+  await pruneReleases(io, manifest.id);
+  // The exact versioned key prevents the new release from reading another snapshot even before cleanup finishes.
+  for (const name of await io.caches.keys())
+    if (name.startsWith('botzin-content-') && name !== sharedName)
+      await io.caches.delete(name);
+};
+
+/** Reads the verified store, then checks legacy URL-only entries written while the new worker was waiting. */
+export const cachedFile = async (
+  io: OfflineIo,
+  manifest: OfflineManifest,
+  file: OfflineFile
+) => {
+  const { cache, key } = await fileStore(io, manifest, file);
+  const hit = await cache.match(key);
+  const url = absoluteUrl(io, file.url);
+  if (hit || key === url) return hit;
+  for (const name of await io.caches.keys()) {
+    if (!name.startsWith(CACHE_PREFIX)) continue;
+    const candidate = await (await io.caches.open(name)).match(url);
+    if (!candidate) continue;
+    const body = await candidate.arrayBuffer();
+    if (
+      body.byteLength !== file.bytes ||
+      (await io.digest(body)) !== file.sha256
+    )
+      continue;
+    const verified = new Response(body, { headers: candidate.headers });
+    await cache.put(key, verified.clone());
+    return verified;
+  }
+  return undefined;
 };

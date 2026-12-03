@@ -79,15 +79,15 @@ The root `sw.js` sets `self.BOTZIN_OFFLINE` to the release id and the manifest's
 release's `pwa-sw.js`. Its bytes change with every release, so a browser installs the new worker; the page registers
 it with `updateViaCache: 'none'` over the site root.
 
-- **Install** reads the release's manifest, which must carry the id the stub names, and fills the shell. A failed shell
+- **Install** reads the release's manifest, which must carry the id the stub names, and promotes previously verified assets, then fills the shell. The previous worker keeps its cache while the update waits. A failed shell
   fails the install: the old release's worker and cache stay in charge.
-- **Activate** deletes every other release's cache, claims the pages and tells them.
+- **Activate** promotes any additional files the old client loaded while waiting, retires superseded caches, claims the pages and tells them. Requests from a page that has already switched controllers wait for migration to finish.
 - **A new release waits.** A worker installed while a page runs an older release waits until the player applies the
   update (the page posts `botzin-offline/activate`), and the page reloads into the new release.
 
 ## Caches
 
-One Cache Storage cache per release, `botzin-offline-<id>`.
+Client files, release documents and completion markers live in `botzin-offline-<id>`. Verified asset and CDN sim payloads live in a shared cache named for the CDN base and pinned asset version. Each key includes the full file URL and its expected SHA-256.
 
 - **Filled from the manifest.** A file is put in only after its size and SHA-256 match the manifest; an immutable file
   that does not match is never cached. Mutable files are taken as served, since a channel may have moved on since the
@@ -95,9 +95,8 @@ One Cache Storage cache per release, `botzin-offline-<id>`.
 - **Complete only when marked.** The fill writes a copy of the manifest first and its completion marker (`shell`, or
   `full` for every file) last, under `/__botzin-offline/`. A fill that fails or is interrupted leaves no marker; the
   next fill resumes with the missing files.
-- **Unchanged files are copied, not downloaded.** A file an older release's cache holds with the same URL and hash is
-  copied from there.
-- **The current release only.** Activation deletes the other releases' caches.
+- **Reuse across client releases.** Every client pinning the same export reads verified content from its shared cache, including files from partial online play and generated channels requested by the renderer. The first upgrade from release-local caches promotes existing content locally and verifies its digest. Changed hashes, versions and CDN origins have distinct cache keys.
+- **Retirement and offline readiness.** Activation retires prior client caches and superseded content snapshots. It carries forward the player’s full-download choice. When all the new release’s verified files are present it immediately restores offline readiness. Missing files resume downloading when online.
 
 ## Integrity
 

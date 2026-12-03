@@ -12,11 +12,14 @@ import {
 } from '../engine/assets/manifest.ts';
 import { cachedRange } from './cached-range.ts';
 import {
+  activateRelease,
+  cachedFile,
   fetchVerified,
+  fileStore,
   fillRelease,
+  migrateLegacyContent,
   OfflineFileError,
   type OfflineIo,
-  pruneReleases,
   releaseCacheName,
   sha256Hex,
   storedManifest
@@ -143,6 +146,7 @@ scope.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const { manifest } = await current();
+      await migrateLegacyContent(io, manifest);
       const filled = await fillRelease(io, manifest, 'shell');
       // A failed shell keeps the old release's worker and caches: nothing half-installed is served.
       if (filled instanceof OfflineFileError) throw filled;
@@ -150,10 +154,14 @@ scope.addEventListener('install', (event) => {
   );
 });
 
+/** Chrome can switch a page's controller while activation is still migrating its legacy content. */
+let activation: Promise<void> | undefined;
+
 scope.addEventListener('activate', (event) => {
+  activation = current().then(({ manifest }) => activateRelease(io, manifest));
   event.waitUntil(
     (async () => {
-      await pruneReleases(io, releaseId);
+      await activation;
       await scope.clients.claim();
       await tell({ id: releaseId, type: OFFLINE_MESSAGE.activated });
     })()
@@ -177,8 +185,8 @@ const cached = async (url: string) =>
 
 /** Reads a pinned file from cache or verifies its contents before writing it. */
 const serveFile = async (file: OfflineFile): Promise<Response> => {
-  const url = new URL(file.url, io.origin).href;
-  const copy = await cached(url);
+  const { manifest } = await current();
+  const copy = await cachedFile(io, manifest, file);
   if (copy !== undefined) return copy;
   const response = await fetchVerified(io, file);
   if (response instanceof OfflineFileError) {
@@ -194,8 +202,8 @@ const serveFile = async (file: OfflineFile): Promise<Response> => {
       statusText: 'Release changed'
     });
   }
-  const cache = await caches.open(releaseCacheName(releaseId));
-  await cache.put(url, response.clone());
+  const { cache, key } = await fileStore(io, manifest, file);
+  await cache.put(key, response.clone());
   return response;
 };
 
@@ -219,6 +227,7 @@ const materialCatalog = (file: OfflineFile) => {
 
 /** Answers a request the route gave to the release. */
 const answer = async (event: FetchEvent): Promise<Response> => {
+  await activation;
   const { index, manifest } = await current();
   const route = routeRequest(
     index,
@@ -289,7 +298,7 @@ const answer = async (event: FetchEvent): Promise<Response> => {
       return fetch(event.request);
     }
     case 'range': {
-      const copy = await cached(new URL(route.file.url, io.origin).href);
+      const copy = await cachedFile(io, manifest, route.file);
       if (!copy) return fetch(event.request);
       return event.request.headers.has('if-range')
         ? copy

@@ -102,14 +102,14 @@ const verifyOfflineFiles = async (materialUrl: string) => {
 const warmMaterial = async () => {
   const result = await page.evaluate<string>(`(async () => {
     const manifest = await (await fetch('/offline.json')).json();
-    const cache = await caches.open('botzin-offline-' + manifest.id);
-    if ((await cache.keys()).some(r=>r.url.includes('/files/material-maps'))) throw new Error('Cold install fetched optional generated maps');
+    const keys = async () => (await Promise.all((await caches.keys()).map(async name => (await caches.open(name)).keys()))).flat();
+    if ((await keys()).some(r=>r.url.includes('/files/material-maps'))) throw new Error('Cold install fetched optional generated maps');
     const game = manifest.files.find(f=>f.url.endsWith('/game/manifest.json')).url;
     const files = (await (await fetch(game)).json()).files;
     const key = Object.keys(files).find(key=>key.startsWith('files/material-maps/') && key.endsWith('.ktx2'));
     const material = new URL(key,new URL(game,location.href)).href;
     const response = await fetch(material);
-    if (!response.ok || !(await cache.match(material))) throw new Error('Demanded material map was not cached');
+    if (!response.ok || !(await keys()).some(request=>request.url.split('?')[0] === material)) throw new Error('Demanded material map was not cached');
     return material;
   })()`);
   if (!result) throw new Error('Expected the demanded material URL');
