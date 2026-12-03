@@ -1,7 +1,8 @@
 {
   "description": "Build and serve local CDN releases",
   "devDependencies": {
-    "@botzin/rust-gate": "workspace:*"
+    "@botzin/rust-gate": "workspace:*",
+    "wrangler": "4.113.0"
   },
   "name": "@botzin/release",
   "private": true,

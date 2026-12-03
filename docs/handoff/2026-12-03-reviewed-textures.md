@@ -28,4 +28,4 @@ The production content pipeline now follows the OdinLite exporter. Run `export-c
 
 A fresh released shell also revealed the offline client was starting its full download automatically. A first visit now loads the shell and requested game content. An explicit offline download resumes after interruption. The rebuilt shell reached a playable world_1 match on the RTX 3070 via the real HTTPS origin, with no game payload requests to the shell host.
 
-The content host subsequently moved to a dedicated Cloudflare Workers Static Assets deployment. The asset workstation runs Wrangler against its complete local export. The existing CDN URL and version pins carry over. See the [upload procedure](../../tooling/index.md#export-the-game-content-cdn).
+The production CDN now serves the workstation’s R2 export at the existing public paths. The local publisher retains immutable asset versions. Clients and simulations pin the version they use; shell publication reuses that pin. Workers Static Assets served the migration snapshot before the R2 cutover. See the [upload procedure](../../tooling/index.md#export-the-game-content-cdn).

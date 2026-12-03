@@ -1,15 +1,23 @@
 {
   "$schema": "../../../apps/classic-directory/node_modules/wrangler/config-schema.json",
-  "name": "botzin-game-content",
   "compatibility_date": "2026-12-03",
-  "workers_dev": false,
+  "main": "../../../apps/classic-directory/src/content-cdn.ts",
+  "name": "botzin-game-content",
   "preview_urls": false,
-  "routes": [
-    { "pattern": "assets.assisr.com/botzin/*", "zone_name": "assisr.com" }
+  "r2_buckets": [
+    {
+      "binding": "CONTENT",
+      "bucket_name": "botzin-game-content"
+    }
   ],
-  "assets": {
-    "directory": "../../../work/cdn-upload",
-    "html_handling": "none",
-    "not_found_handling": "none"
-  }
+  "routes": [
+    {
+      "pattern": "assets.assisr.com/botzin/*",
+      "zone_name": "assisr.com"
+    }
+  ],
+  "vars": {
+    "GAME_ORIGIN": "https://botzin.assisr.com"
+  },
+  "workers_dev": false
 }
