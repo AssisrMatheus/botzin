@@ -101,8 +101,7 @@ body {
   z-index: calc(var(--game-touch-z-cover, 10) + 1);
 }
 
-.hud[data-blocking] ~ .classic-hud,
-.hud[data-blocking] ~ .match-hud [data-hud-element='MOTDArea'] {
+.hud[data-blocking] ~ .classic-hud {
   visibility: hidden;
 }
 
