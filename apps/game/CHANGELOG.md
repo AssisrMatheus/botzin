@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.12.3-19.7.42
+
+### Patch Changes
+
+- Publish main commit `b1db4a7756715bff92e0465e6e07004c672fca47`.
+- Keep downloaded assets available across game updates that use the same asset version.
+
 ## 2026.12.3-18.56.36
 
 ### Patch Changes
