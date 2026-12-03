@@ -1,5 +1,15 @@
 # @botzin/pwa-stage
 
+## 2026.12.3-17.38.1
+
+### Minor Changes
+
+- Load versioned game content directly from the static asset server. A local exporter writes textures, models, maps, validation documents and the offline inventory for upload. Publishing the app shell uses the committed content pin.
+
+### Patch Changes
+
+- Publish main commit `0a5bef8e6208199c55c77933fa1013fa906c4bad`.
+
 ## 2026.12.3-17.5.17
 
 ### Patch Changes

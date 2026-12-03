@@ -1,5 +1,9 @@
 # @botzin/input-codec
 
+## 2026.12.3-17.38.1
+
+No changes in this release.
+
 ## 2026.11.30-16.55.12
 
 No changes in this release.

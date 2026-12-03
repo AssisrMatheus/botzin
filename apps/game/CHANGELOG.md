@@ -1,5 +1,21 @@
 # @botzin/game
 
+## 2026.12.3-17.38.1
+
+### Minor Changes
+
+- Load versioned game content directly from the static asset server. A local exporter writes textures, models, maps, validation documents and the offline inventory for upload. Publishing the app shell uses the committed content pin.
+
+### Patch Changes
+
+- Publish main commit `0a5bef8e6208199c55c77933fa1013fa906c4bad`.
+- Updated dependencies
+  - @botzin/i18n@2026.12.3-17.38.1
+  - @botzin/ui@2026.12.3-17.5.17
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+  - @botzin/classic-menu@2026.12.3-17.38.1
+  - @botzin/snapshot@2026.12.3-17.38.1
+
 ## 2026.12.3-17.14.31
 
 ### Patch Changes

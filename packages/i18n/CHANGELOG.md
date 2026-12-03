@@ -1,5 +1,12 @@
 # @botzin/i18n
 
+## 2026.12.3-17.38.1
+
+### Patch Changes
+
+- Label the optional full download for offline play in English and Brazilian Portuguese.
+- Publish main commit `0a5bef8e6208199c55c77933fa1013fa906c4bad`.
+
 ## 2026.12.3-16.13.41
 
 ### Patch Changes
