@@ -1,5 +1,12 @@
 # @botzin/release
 
+## 2026.12.3-18.28.56
+
+### Patch Changes
+
+- Publish exported game content from the asset workstation to Workers Static Assets and resolve replay documents through the public CDN route.
+- Publish main commit `a8f2feaefa52a6bb5a0d79a982409f13f9c6bfc6`.
+
 ## 2026.12.3-17.55.30
 
 No changes in this release.

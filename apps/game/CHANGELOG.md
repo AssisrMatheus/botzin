@@ -1,5 +1,11 @@
 # @botzin/game
 
+## 2026.12.3-18.28.56
+
+### Patch Changes
+
+- Publish main commit `a8f2feaefa52a6bb5a0d79a982409f13f9c6bfc6`.
+
 ## 2026.12.3-17.55.30
 
 ### Patch Changes
