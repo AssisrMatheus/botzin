@@ -567,11 +567,13 @@ export const createClassicNetwork = ({
         }
       }),
     /** Lists the active channel rooms on this build. */
-    list: async (channel: number) =>
-      ((await request('list', { channel })) as RoomListing[]).map((entry) => ({
-        ...entry,
-        mode: roomModeOf(entry.mode)
-      })),
+    list: async (channel: number, signal?: AbortSignal) =>
+      ((await request('list', { channel }, signal)) as RoomListing[]).map(
+        (entry) => ({
+          ...entry,
+          mode: roomModeOf(entry.mode)
+        })
+      ),
     /** Reads room and launch changes. */
     poll: () =>
       ordered(async () => {

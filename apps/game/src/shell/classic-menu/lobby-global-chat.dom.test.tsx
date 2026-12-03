@@ -198,7 +198,7 @@ test('lobby reuses bottom blue transcript, input and Send for global chat with a
     expect(document.querySelector('[data-global-chat]')).toBeNull();
     expect(ui.queryByRole('button', { name: 'Global chat' })).toBeNull();
 
-    // Enter Novice channel: retained global history prefetched on login is already shown in ServerLobbyChatList.
+    // Enter Novice channel: retained global history loads in ServerLobbyChatList.
     await user.click(ui.getByRole('button', { name: /NOVICE/i }));
     expect(document.querySelector('[data-global-chat]')).toBeNull();
     const log = await ui.findByRole('log');
@@ -299,7 +299,6 @@ test('unreachable Cloudflare directory while browser reports online never blocks
     <MenuContainer data={data} navigation={navigation} />
   ));
   try {
-    // Allow the background login global-chat fetch to reject.
     await Promise.resolve();
     await Promise.resolve();
     flush();

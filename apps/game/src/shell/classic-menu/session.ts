@@ -13,12 +13,7 @@ import {
   type RoomSnapshot
 } from '../../classic-network/client.ts';
 import { BUILD_RELEASE } from '../../engine/versions/build-versions.ts';
-
-/**
- * Milliseconds between background refreshes of the room list, global chat and seated poll. The seated poll doubles as
- * the room heartbeat (rooms expire 90 s after the last one), so this stays well under that.
- */
-const POLL_INTERVAL_MS = 1500;
+import { observeRefresh } from '../revalidation.ts';
 
 /** Whether the tab is in the background, where only the unseated list and chat polling pause. */
 const tabHidden = () => document.visibilityState === 'hidden';
@@ -63,7 +58,8 @@ export function menuSession(
   let epoch = 0;
   let channel: null | number = null;
   let busy = false;
-  let globalBusy = false;
+  let listing: AbortController | undefined;
+  let refreshList: (() => Promise<void> | undefined) | undefined;
   let globalRevision = 0;
   /** Give an unreachable chat service a bounded window before retrying on a later refresh. */
   const chatSignal = () =>
@@ -85,32 +81,34 @@ export function menuSession(
     }
   };
   // spec: docs/specs/networking/classic-directory.md#global-lobby-chat
-  /** Loads retained global lobby chat without blocking login, navigation, offline play or room discovery. */
-  const refreshGlobalChat = async () => {
-    if (globalBusy || lifetime.signal.aborted || !reachable()) return;
-    globalBusy = true;
-    const current = globalRevision;
-    try {
-      const history = await client.globalMessages(chatSignal());
-      lifetime.signal.throwIfAborted();
-      if (current === globalRevision) setGlobalChat(history);
-    } catch {
-      // Outages (browser offline or unreachable directory) never block or alert the menu.
-    } finally {
-      globalBusy = false;
-    }
-  };
+  /** Listings and global chat are visible only in an unseated channel browser. */
+  const browsing = () =>
+    channel !== null && !client.hasSeat() && reachable() && !tabHidden();
+  const refreshGlobalChat = observeRefresh({
+    enabled: browsing,
+    intervalMs: 5000,
+    /** Merge a retained history only while it is newer than local sends. */
+    read: async () => {
+      const current = globalRevision;
+      try {
+        const history = await client.globalMessages(chatSignal());
+        lifetime.signal.throwIfAborted();
+        if (current === globalRevision) setGlobalChat(history);
+      } catch {
+        // Outages (browser offline or unreachable directory) never block or alert the menu.
+      }
+    },
+    signal: lifetime.signal
+  });
   // spec: docs/specs/networking/classic-directory.md#directory-and-room-membership
-  /**
-   * Refreshes the active channel or room without letting a late reply return to an old screen. The timer passes
-   * `background` so a hidden tab skips the channel list; a seated poll (the heartbeat and match launch) always runs.
-   */
-  const refresh = async (background = false) => {
+  /** Poll seated membership even in a hidden tab to keep launches and departures timely. */
+  const refresh = async () => {
     if (busy || lifetime.signal.aborted) return;
     const expected = epoch;
     busy = true;
     try {
       if (client.hasSeat()) {
+        if (!reachable()) return;
         const next = await client.poll();
         if (expected === epoch) {
           setDisconnected(false);
@@ -124,14 +122,6 @@ export function menuSession(
         accept(null);
         setDisconnected(false);
         onLost();
-      } else if (channel !== null) {
-        if (!reachable() || (background && tabHidden())) return;
-        const found = await client.list(channel);
-        if (expected === epoch) {
-          setRooms(found);
-          if (!found.some((entry) => entry.id === selected()))
-            setSelected(null);
-        }
       }
     } catch (error) {
       if (expected === epoch) {
@@ -154,7 +144,6 @@ export function menuSession(
       busy = false;
     }
   };
-  void refreshGlobalChat();
   window.addEventListener(
     'offline',
     () => setDisconnected(!localNetwork && client.hasSeat()),
@@ -162,36 +151,19 @@ export function menuSession(
       signal: lifetime.signal
     }
   );
-  window.addEventListener(
-    'online',
-    () => {
-      void refresh();
-      void refreshGlobalChat();
-    },
-    { signal: lifetime.signal }
-  );
-  /** Refetches the list and chat at once when the user returns to the tab, like a query's refetch on window focus. */
-  const refetchOnReturn = () => {
-    if (tabHidden()) return;
-    void refresh();
-    if (channel !== null && !client.hasSeat()) void refreshGlobalChat();
-  };
-  document.addEventListener('visibilitychange', refetchOnReturn, {
-    signal: lifetime.signal
+  observeRefresh({
+    /** Membership needs a heartbeat while the tab is hidden and an immediate check after reconnect. */
+    enabled: () => reachable() && (seated || client.hasSeat()),
+    intervalMs: 1500,
+    read: refresh,
+    signal: lifetime.signal,
+    staleMs: 0
   });
-  window.addEventListener('focus', refetchOnReturn, {
-    signal: lifetime.signal
-  });
-  const timer = window.setInterval(() => {
-    void refresh(true);
-    if (channel !== null && !client.hasSeat() && !tabHidden())
-      void refreshGlobalChat();
-  }, POLL_INTERVAL_MS);
   onCleanup(() => {
     // Invalidate any directory read that is still in flight.
     ++epoch;
+    listing?.abort();
     lifetime.abort();
-    window.clearInterval(timer);
   });
   /** A membership change takes precedence over any list or presence read in flight. */
   const update = async (operation: Promise<RoomSnapshot>) => {
@@ -206,15 +178,44 @@ export function menuSession(
   /** Invalidates list reads when changing channels. */
   const selectChannel = (value: null | number) => {
     epoch++;
+    listing?.abort();
+    refreshList = undefined;
     channel = value;
     setRooms([]);
     setSelected(null);
+    if (value === null) return;
+    listing = new AbortController();
+    const { signal } = listing;
+    refreshList = observeRefresh({
+      enabled: browsing,
+      intervalMs: 10_000,
+      /** A late channel or pre-membership reply cannot replace the active list. */
+      read: async () => {
+        const expected = epoch;
+        try {
+          const found = await client.list(value, signal);
+          if (expected !== epoch || signal.aborted) return;
+          setRooms(found);
+          if (!found.some((entry) => entry.id === selected()))
+            setSelected(null);
+        } catch (error) {
+          if (
+            !signal.aborted &&
+            expected === epoch &&
+            reachable() &&
+            !(error instanceof TypeError)
+          )
+            onFailure(error);
+        }
+      },
+      signal
+    });
   };
   return {
     /** Selects a channel and fetches its room advertisements. */
     channel(value: null | number) {
       selectChannel(value);
-      void refresh();
+      void refreshList?.();
       if (value !== null) void refreshGlobalChat();
     },
     /** Host only: seats one more CPU on a team. */
@@ -269,9 +270,12 @@ export function menuSession(
     leave: async () => {
       ++epoch;
       await client.leave();
+      if (lifetime.signal.aborted) return;
       accept(null);
       launched = null;
-      void refresh();
+      selectChannel(channel);
+      void refreshList?.();
+      void refreshGlobalChat();
     },
     /** Collects the selected team and equipment for the shared room. */
     profile: (profile: RoomProfile) => update(client.profile(profile)),

@@ -3,6 +3,7 @@ import type { BuddyView, Contact } from '@botzin/classic-directory/contacts';
 import type { ClassicMenuWasm } from '@botzin/classic-menu/classic-menu-wasm';
 import type { JSX } from '@solidjs/web';
 
+import { lanAddress } from '@botzin/transport/lan';
 import { Button } from '@botzin/ui/button';
 import { menuPart } from '@botzin/ui/menu';
 import { createSignal, For, onCleanup, onSettled, Show } from 'solid-js';
@@ -15,6 +16,7 @@ import {
   watchPreferences,
   writePreferences
 } from '../../engine/device-preferences.ts';
+import { observeRefresh } from '../revalidation.ts';
 import { HotkeysProvider } from '../shortcuts/HotkeysProvider.tsx';
 import { ShortcutEditor } from '../shortcuts/ShortcutEditor.tsx';
 import { buddyClient } from './buddy-client.ts';
@@ -92,27 +94,19 @@ export function createAuxiliary(options: AuxiliaryOptions) {
     queue = next.catch(() => undefined);
     return next;
   };
+  const localNetwork =
+    window.location.protocol === 'https:' &&
+    lanAddress(window.location.hostname);
+  const refreshBuddies = observeRefresh({
+    /** An isolated LAN directory remains reachable without an internet route. */
+    enabled: () => localNetwork || navigator.onLine,
+    intervalMs: 30_000,
+    /** Keep the guest discoverable within the directory's 90-second presence lease. */
+    read: () => request('buddyPoll').catch(() => undefined),
+    signal: lifetime.signal
+  });
   onSettled(() => {
-    let polling = false;
-    /** Refresh contact presence without overlapping requests. */
-    const poll = async () => {
-      if (polling) return;
-      polling = true;
-      try {
-        await request('buddyPoll');
-      } catch {
-        /* Retry presence on the next poll. Interactive commands surface their errors. */
-      } finally {
-        polling = false;
-      }
-    };
-    void poll();
-    const timer = window.setInterval(() => {
-      void poll();
-    }, 5000);
-    return () => {
-      window.clearInterval(timer);
-    };
+    void refreshBuddies();
   });
   /** Invite the highlighted guest. */
   const add = async () => {
@@ -390,6 +384,7 @@ export function createAuxiliary(options: AuxiliaryOptions) {
           ? panels.indexOf(c.name) === options.tab()
           : undefined,
     content,
+    refreshBuddies,
     setMeter,
     text
   };

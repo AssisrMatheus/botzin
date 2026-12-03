@@ -12,7 +12,9 @@ chat operations; guest records for buddy operations; finished rounds for `finish
 loads the exact finished-round key. A request does not read every room, chat, guest and finished match together;
 maintenance and live-release listing retain their own scopes.
 
-The Classic server list has no Update button; the menu session keeps the room list current on its own, like a query library's polling and refetch-on-focus. It refreshes the channel's room list and the global chat every 1.5 seconds while the browser tab is visible, and pauses both while the tab is hidden. Returning to the tab (`visibilitychange` to visible, or window `focus`) and coming back online refetch immediately; focus and visibility firing together make one request. A seated player's poll is never paused: it is the room heartbeat and the match-launch path, so it keeps its 1.5-second timer in a hidden tab.
+Opening a channel reads its room list and global transcript. While browsing a visible, reachable channel, the menu refreshes listings every ten seconds and chat every five. Focus, visibility and reconnect events revalidate visible resources. Each observer shares its pending read. Listings, chat and buddy presence suppress repeats for two seconds after settlement. A reconnect checks seated membership immediately because the room may have expired while the tab was suspended. Switching channels starts an independent listing read. Seated players poll every 1.5 seconds, including in hidden tabs, to renew membership and receive launches, departures and room changes. Buddy presence renews every thirty seconds against a ninety-second lease, including in a hidden tab. Opening the buddy list checks for new messages immediately when stale. Isolated HTTPS LAN directories stay reachable when the OS reports no internet connection.
+
+The policy follows the optional interval and focus checks in [TanStack Query’s observer](https://github.com/TanStack/query/blob/5fb7cb7ee51b6356736cdaa7638036a352f0cf06/packages/query-core/src/queryObserver.ts) and the per-resource deduplication and visibility checks in [SWR’s revalidation code](https://github.com/vercel/swr/blob/8148ef012fd5b317d1e8ec2da4b2ca0673f63c0f/src/index/use-swr.ts).
 
 A guest joins by listing ID, nickname and optional password. Password admission uses a room-salted PBKDF2 verifier. Listings expose the lock flag, play mode (`normal` or `sandbox`), participant count, room name and channel. A room's play mode is chosen at creation (defaulting to `normal` for unspecified requests and pre-existing stored rooms) and stays immutable across settings edits, ready votes, starts and rematches; requests attempting to alter or mismatch the room mode are rejected. The service filters listings and admissions by client, assets and simulation versions. Requests for room operations authenticate with a separate per-member bearer. Host settings changes clear the ready votes. A ready vote identifies the settings that participant reviewed. The host may remove a selected guest before the round starts, clearing votes and freeing the seat. Each participant selects their team, bot definition and ordered equipment. The ready check reads the selected build's bot, weapon and drone registries; a drone is loadout equipment of its own generation, never a weapon. On admission the directory places a guest on the smaller team and breaks ties randomly. A team holds five humans. A lone room owner who is ready may start a solo round on either team; once a second player joins, starting requires two equal teams and every player ready. Three players can wait together for a fourth. Earlier clients retain their two-seat room protocol.
 
@@ -52,9 +54,7 @@ The gate holds for the room's whole life: a `settings` change whose channel refu
 
 Global lobby chat reuses the Classic channel lobby's existing bottom blue transcript (`ServerLobbyChatList`), input
 (`ServerLobbyChatEdit`) and Send button (`ServerLobbyChatEdit.sendMsg();`), with no floating overlay over the menus.
-All four channels share the same retained twenty-line history persisted under `chat/4` in the directory shard. On login
-(menu mount), the client prefetches retained global chat history automatically in the background and refreshes it every
-1.5 seconds while in a channel browser when online. Background global chat fetches never block or alert login,
+All four channels share the same retained twenty-line history persisted under `chat/4` in the directory shard. The client first reads the transcript on channel entry and retains it across channels. Background global chat fetches never block or alert login,
 navigation, offline solo play or replays, whether the browser is offline or the directory is unreachable while the
 browser reports online. Room chat (`GameLobbyChatList` / `GameLobbyChatEdit`) and in-match chat keep their own
 audiences. The shard drops the retained lines the browser harness posted to hosted directories before it was limited
@@ -192,6 +192,7 @@ version ids, never a room, player or key. The deploy workflow reads it to decide
 - `packages/classic-directory/src/finish.ts` decides and carries out the match report (`finish.test.ts`).
 - `packages/transport/src/classic-room.ts` defines the public wire fields.
 - `apps/game/src/classic-network/` connects the menu to the directory and assembles match URLs.
+- `apps/game/src/shell/revalidation.ts` shares refreshes and suppresses fresh reads.
 - `apps/game/src/shell/classic-menu/session.ts` polls the directory, pauses unseated polling in a hidden tab and refetches on focus.
 - `apps/game/e2e/classic-directory.ts` exercises independent browser clients and encrypted rollback.
 - `apps/game/e2e/classic-menu.ts` exercises Classic menu navigation, options, inventory, chat, room lifecycle and replay.

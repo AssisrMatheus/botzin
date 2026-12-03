@@ -843,6 +843,7 @@ export function MenuContainer(props: {
       return;
     }
     if (command === 'OpenBuddyList();') {
+      void auxiliary.refreshBuddies();
       setDialog('buddyListDlg.gui');
       return;
     }

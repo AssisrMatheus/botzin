@@ -5,6 +5,8 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Classic directory refresh](2026-12-03-directory-refresh.md) records lobby reads and buddy presence intervals.
+
 [3D material review](2026-12-03-pbr-review.md) covers the texture reviewer and saved PBR layer choices.
 
 [Loading power gauge](2026-12-02-loading-power-gauge.md) covers the loading dialog’s activity and measured progress.
