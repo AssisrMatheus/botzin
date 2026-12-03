@@ -1,25 +1,28 @@
-import { CanvasTexture, NearestFilter } from 'three/webgpu';
+import { CanvasTexture, NearestFilter, NoColorSpace } from 'three/webgpu';
 
+import type { WorldTextures } from '../../../engine/textures/world-textures.ts';
 import type { GuiFontMetrics } from '../../../shell/hud/gui-font-metrics.ts';
+import type { HudImage } from './hud-sampler.ts';
 
 import {
   fetchDevBytes,
   fetchDevText
 } from '../../../engine/assets/dev-assets.ts';
+import { gameFileUrl } from '../../../engine/assets/game-files.ts';
 import { fnfSheetName, parseFnf } from '../../../shell/hud/fnf-font.ts';
 import { parseGuiFontMetrics } from '../../../shell/hud/gui-font-metrics.ts';
 
-/** The RGBA atlas keeps the colour baked into the number fonts. */
+/** The original face metrics and three independently sampled sheets in one draw. */
 export type CombatFeedbackAtlas = Readonly<{
   faces: readonly [Face, Face, Face];
-  height: number;
-  texture: CanvasTexture;
-  width: number;
 }>;
 
-/** The glyph metrics and the first row of a face in the combined RGBA atlas. */
-type Face = Readonly<{ metrics: GuiFontMetrics; row: number }>;
-
+type Face = Readonly<{
+  height: number;
+  metrics: GuiFontMetrics;
+  texture: HudImage;
+  width: number;
+}>;
 /** One bitmap face before it is packed into the atlas. */
 type Sheet = Readonly<{
   image: HTMLCanvasElement | ImageBitmap;
@@ -49,19 +52,6 @@ const bitmap = async (file: string) => {
         colorSpaceConversion: 'none',
         premultiplyAlpha: 'none'
       }).catch(() => undefined);
-};
-
-/** Reads the original single-sheet FNF face. */
-const numberSheet = async (name: string): Promise<Sheet | undefined> => {
-  const text = await fetchDevText(`/gui-font/${name}.fnf`);
-  if (text instanceof Error) return undefined;
-
-  const font = parseFnf(text);
-  if (font instanceof Error || font.sheetCount !== 1) return undefined;
-
-  const image = await bitmap(fnfSheetName(font.face, 0));
-
-  return image === undefined ? undefined : { image, metrics: font.metrics };
 };
 
 /** Reads the converted original Impact face, turning GFT luminance into white ink coverage. */
@@ -126,47 +116,61 @@ const fallback = (colour: string, height: number, items: boolean): Sheet => {
   return { image, metrics: { baseline: 0, chars, height, remap } };
 };
 
-/** Loads the original profiles where available and packs all three faces into one texture for the single draw. */
-// spec: docs/research/damage-counters.md#profiles-and-motion
-export const loadCombatFeedbackAtlas =
-  async (): Promise<CombatFeedbackAtlas> => {
-    const [damage, heal, item] = await Promise.all([
-      numberSheet('Pixel_EX_20').catch(() => undefined),
-      numberSheet('Pixel_EX_Green_20').catch(() => undefined),
-      import.meta.env.DEV ? itemSheet() : undefined
-    ]);
-    const damageFace = damage ?? fallback('white', 20, false);
-    const healFace = heal ?? fallback('#66ff66', 20, false);
-    const itemFace = item ?? fallback('white', 28, true);
-    const width = Math.max(
-      damageFace.image.width,
-      healFace.image.width,
-      itemFace.image.width
-    );
-    const healRow = damageFace.image.height;
-    const itemRow = healRow + healFace.image.height;
-    const height = itemRow + itemFace.image.height;
-    const atlas = drawing(width, height);
+/** A top-first local face, using authored pixels as its texture coordinates. */
+const canvasFace = ({ image, metrics }: Sheet): Face => {
+  const texture = new CanvasTexture(image);
+  texture.flipY = false;
+  texture.generateMipmaps = false;
+  texture.magFilter = NearestFilter;
+  texture.minFilter = NearestFilter;
+  return { height: image.height, metrics, texture, width: image.width };
+};
 
-    atlas.context.drawImage(damageFace.image, 0, 0);
-    atlas.context.drawImage(healFace.image, 0, damageFace.image.height);
-    atlas.context.drawImage(itemFace.image, 0, itemRow);
-    const texture = new CanvasTexture(atlas.image);
-
-    texture.generateMipmaps = false;
-    texture.magFilter = NearestFilter;
-    texture.minFilter = NearestFilter;
-    if (damage?.image instanceof ImageBitmap) damage.image.close();
-    if (heal?.image instanceof ImageBitmap) heal.image.close();
-
-    return {
-      faces: [
-        { metrics: damageFace.metrics, row: 0 },
-        { metrics: healFace.metrics, row: healRow },
-        { metrics: itemFace.metrics, row: itemRow }
-      ],
-      height,
-      texture,
-      width
-    };
+/** A local first-use face sharing the original FNF glyph rectangles while the selected sheet loads. */
+const numberFace = async (
+  name: string,
+  colour: string,
+  textures?: Pick<WorldTextures, 'loadTexture'>
+): Promise<Face> => {
+  const text = await fetchDevText(`/gui-font/${name}.fnf`).catch(
+    () => new Error('font metrics unavailable')
+  );
+  const font = text instanceof Error ? text : parseFnf(text);
+  if (font instanceof Error || !textures || font.sheetCount !== 1)
+    return canvasFace(fallback(colour, 20, false));
+  // Both original Pixel EX 20 pages are 128×128. Keep the glyph table and quads in that coordinate system.
+  const sheet = fnfSheetName(font.face, 0)
+    .replace(/\.png$/u, '.ktx2')
+    .toLowerCase();
+  return {
+    height: 128,
+    metrics: font.metrics,
+    /** Loads the face through the scene so subsequent quality changes replace its pixels in place. */
+    texture: async () => {
+      const texture = await textures.loadTexture(
+        gameFileUrl(`reviewed-hud/${sheet}`),
+        { colorSpace: NoColorSpace }
+      );
+      texture.minFilter = NearestFilter;
+      texture.magFilter = NearestFilter;
+      texture.generateMipmaps = false;
+      return texture;
+    },
+    width: 128
   };
+};
+
+/** Loads the profiles. Each number page first joins the scene's texture stream when its event occurs. */
+// spec: docs/research/damage-counters.md#profiles-and-motion
+export const loadCombatFeedbackAtlas = async (
+  textures?: Pick<WorldTextures, 'loadTexture'>
+): Promise<CombatFeedbackAtlas> => {
+  const [damage, heal, item] = await Promise.all([
+    numberFace('Pixel_EX_20', 'white', textures),
+    numberFace('Pixel_EX_Green_20', '#66ff66', textures),
+    import.meta.env.DEV ? itemSheet() : undefined
+  ]);
+  return {
+    faces: [damage, heal, canvasFace(item ?? fallback('white', 28, true))]
+  };
+};

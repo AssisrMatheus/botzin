@@ -22,8 +22,12 @@ const KTX = createWorldTextures({
 const LIGHTING = {
   /** The fixture's `model`. */
   model: () => 'baked',
+  /** The fixture's generated-map registration (no binder: nothing binds). */
+  trackMaterialMaps: () => undefined,
   /** The fixture's `trackModelMaterial`. */
-  trackModelMaterial: () => undefined
+  trackModelMaterial: () => undefined,
+  /** The fixture's generated-map release. */
+  untrackMaterialMaps: () => undefined
 } as unknown as SceneLighting;
 
 /** A stand-in template. */

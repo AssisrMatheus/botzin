@@ -309,3 +309,5 @@ The top-bar nickname opens a one-field editor. Save or Enter applies a valid tri
 ## Leaving the page
 
 The page registers a `beforeunload` handler (`apps/game/src/shell/leave-guard.ts`, installed once by `GameIsland`) so the browser asks before the tab is closed, reloaded or navigated away; the original had no such prompt. Only the top-level window is guarded: the graphics benchmark's local match frame is not, because the parent already prompts for the whole run. The page's own navigations (release reloads, match launches, the offline update) go through `allowLeave` and never prompt. The Exit fallback to `about:blank` is not one of them, so it prompts.
+
+The player profile shows the selected bot’s small portrait beside its name. The avatar, shop and room screens resolve their item, bot and armor art at the active texture quality. The Classic setting uses the original art directory. Reviewed images are lazy and confined to the picture surfaces.

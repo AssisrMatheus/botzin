@@ -166,7 +166,7 @@ export const PureClassicHud = (props: PureClassicHudProps) => {
       iconStyle: (props.weaponsAtlas &&
         atlasIconStyle(
           props.weaponsAtlas.manifest,
-          props.weaponsAtlas.url,
+          props.weaponsAtlas.urlFor?.(icon()) ?? props.weaponsAtlas.url,
           icon()
         )) ?? { border: '1px solid black', 'box-sizing': 'border-box' }
     };

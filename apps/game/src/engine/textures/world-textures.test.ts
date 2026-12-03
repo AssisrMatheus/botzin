@@ -11,6 +11,11 @@ import {
 } from 'three/webgpu';
 
 import {
+  MATERIAL_MAPS_OFF,
+  materialSourceTag,
+  parseMaterialMapIndex
+} from './material-maps.ts';
+import {
   createWorldTextures,
   imagesAreKtx2,
   NO_TEXTURE_VARIANTS,
@@ -418,6 +423,72 @@ describe('the renderer texture loader', () => {
       '/pack/'
     );
     expect(empty.scenes).toEqual([]);
+  });
+
+  // spec: docs/specs/game/engine/scene-levers.md#generated-material-maps
+  test("a scene view tags what it loads and binds its generated maps at the view's live quality", async () => {
+    const { decoded, ktx } = stubKtx();
+    let indexFetches = 0;
+    const textures = createWorldTextures({
+      /** Serves the fixture map index and counts the fetches. */
+      fetchMaterialMaps: () => {
+        indexFetches += 1;
+        return Promise.resolve(
+          parseMaterialMapIndex({
+            loose: { 'textures/rock': 'data/terrains/rock.png' },
+            sources: {
+              'data/terrains/rock.png': {
+                normal: {
+                  classic: 'material-maps/rock.c.ktx2',
+                  high: 'material-maps/rock.h.ktx2'
+                },
+                roughness: { classic: 'material-maps/rock.r.ktx2' }
+              }
+            },
+            version: 1
+          })
+        );
+      },
+      /** Provides an empty fixture index. */
+      fetchVariants: () => Promise.resolve(NO_TEXTURE_VARIANTS),
+      ktx,
+      materialMapSettings: {
+        /** Only the normal channel is on. */
+        read: () => ({ ...MATERIAL_MAPS_OFF, normal: true }),
+        /** The fixture's toggles never change. */
+        subscribe: () => () => undefined
+      }
+    });
+    expect(indexFetches).toBe(0);
+    const view = textures.scene();
+    const rock = await view.loadTexture(`${ROOT}textures/rock.ktx2`);
+    expect(materialSourceTag(rock)).toEqual({ route: 'textures/rock' });
+    const binder = view.materialMaps;
+    if (binder === undefined) throw new Error('no binder on a scene view');
+    const applied: unknown[] = [];
+    binder.bind({
+      /** Records each binding. */
+      applyMaterialMaps: (layers) => applied.push(layers?.[0]?.normal),
+      /** The fixture authors nothing. */
+      authoredMapChannels: () => new Set(),
+      /** The tagged rock. */
+      materialMapBases: () => [rock]
+    });
+    await binder.idle();
+    expect(indexFetches).toBe(1);
+    expect(decoded.filter((url) => url.includes('material-maps/'))).toEqual([
+      `${ROOT}material-maps/rock.c.ktx2`
+    ]);
+    view.setQuality?.('high');
+    await view.idle?.();
+    await binder.idle();
+    expect(decoded.filter((url) => url.includes('material-maps/'))).toEqual([
+      `${ROOT}material-maps/rock.c.ktx2`,
+      `${ROOT}material-maps/rock.h.ktx2`
+    ]);
+    expect(applied).toHaveLength(2);
+    view.dispose();
+    textures.dispose();
   });
 
   test('a failed index leaves every load on its classic route; dispose frees the transcoder once', async () => {

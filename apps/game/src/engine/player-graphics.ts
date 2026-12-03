@@ -123,6 +123,21 @@ let activeLoop: Pick<Loop, 'isRunning' | 'start' | 'stop'> | undefined;
 /** Dev/debug session override for Texture quality (`graphics.textureQuality`); never written in production. */
 let debugTextureQuality: Level | undefined;
 
+const textureListeners = new Set<() => void>();
+
+/** Subscribes shell artwork to player, scene and debug texture-quality changes. */
+export const onTextureQualityChange = (notify: () => void) => {
+  textureListeners.add(notify);
+  return () => {
+    textureListeners.delete(notify);
+  };
+};
+
+/** Reads are deferred to listeners so debug overrides follow the same precedence as the renderer. */
+const notifyTextureQuality = () => {
+  for (const notify of textureListeners) notify();
+};
+
 /** Validates and commits the selected graphics settings as one renderer and profile update. */
 // spec: docs/specs/ui/classic-menu.md#graphics-benchmark
 export function applyPlayerGraphicsSettings(values: Readonly<Values>) {
@@ -136,6 +151,7 @@ export function applyPlayerGraphicsSettings(values: Readonly<Values>) {
   if (Object.hasOwn(patch, 'textureQuality')) debugTextureQuality = undefined;
   saved = { ...(saved ?? read()), ...patch };
   writePlayerValue('graphics', JSON.stringify(saved), storageKey);
+  if (Object.hasOwn(patch, 'textureQuality')) notifyTextureQuality();
   return true;
 }
 
@@ -148,10 +164,12 @@ export function attachPlayerGraphics(
   if (Object.keys(values).length) settings.setMany(values);
   live = settings;
   activeLoop = loop;
+  notifyTextureQuality();
   return () => {
     if (live === settings) {
       live = undefined;
       activeLoop = undefined;
+      notifyTextureQuality();
     }
   };
 }
@@ -170,6 +188,7 @@ export function loadPlayerGraphics(
 ) {
   fallback = whenUnset;
   saved = read();
+  notifyTextureQuality();
 }
 
 /** The value the currently mounted renderer is using, or the choice for the next match. */
@@ -245,6 +264,7 @@ export function applyModernVideoSettings() {
 /** Sets or clears the dev/debug session override for Texture quality (never called in production). */
 export function setDebugTextureQuality(level: Level | undefined) {
   debugTextureQuality = level;
+  notifyTextureQuality();
 }
 
 /** Applies an approved edit before saving it. Refused changes leave the last good choice intact. */
@@ -255,6 +275,7 @@ export function setPlayerGraphics(id: string, raw: unknown) {
   if (id === 'textureQuality') debugTextureQuality = undefined;
   saved = { ...(saved ?? read()), [id]: value };
   writePlayerValue('graphics', JSON.stringify(saved), storageKey);
+  if (id === 'textureQuality') notifyTextureQuality();
   return true;
 }
 

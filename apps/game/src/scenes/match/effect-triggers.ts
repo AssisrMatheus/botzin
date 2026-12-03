@@ -13,6 +13,7 @@ import {
   TRAIL_MODE
 } from '@botzin/movie/movie-wasm';
 
+import type { WorldTextures } from '../../engine/textures/world-textures.ts';
 import type {
   Foot,
   FootprintShape
@@ -582,6 +583,8 @@ export type MatchLightningDeps = {
   readonly session: () => Pick<SimSession, 'lightningTarget'> | undefined;
   /** The simulation's terrain-only ray. */
   readonly terrainCast: Pick<TerrainCast, 't'>;
+  /** The match loader for the frames of a visible reviewed strike. */
+  readonly textures?: WorldTextures;
   /** The map's water placements, for a bolt that ends on the surface. */
   readonly waters: readonly WaterPlacement[];
 };
@@ -603,6 +606,7 @@ export const createMatchLightning = ({
   seed,
   session,
   terrainCast,
+  textures,
   waters
 }: MatchLightningDeps) => {
   const lightnings: Lightning[] = [];
@@ -651,11 +655,14 @@ export const createMatchLightning = ({
       bridge,
       groundAt,
       onThunder,
+      onUnavailable,
       rule,
       seed,
       /** The bot the strike ends on, read from the session's state on the tick that fires it (T-235). */
       target: (index, out) =>
-        session()?.lightningTarget(bridge.ruleBuffer, seed, index, out) ?? false
+        session()?.lightningTarget(bridge.ruleBuffer, seed, index, out) ??
+        false,
+      textures
     });
 
     scene.add(strikes.mesh);

@@ -162,6 +162,11 @@ export const loadLobbyWorld = async (
   if (world instanceof Error) throw world;
   signal.throwIfAborted();
   const { lighting, pipeline } = stack;
+  // Generated material maps bind to the lobby's lit models at the quality read now; the view frees them with the scene.
+  const mapView = textures.scene();
+
+  scope.add(mapView.dispose);
+  lighting.setMaterialMapBinder(mapView.materialMaps);
   const lineup = new Group();
   scene.background = world.environment.background;
   scene.add(

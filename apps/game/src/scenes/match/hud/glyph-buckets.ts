@@ -11,7 +11,8 @@ export const packGlyphBuckets = (
   slot: number,
   metrics: GuiFontMetrics,
   row: number,
-  text: string
+  text: string,
+  face = 0
 ) => {
   const { width, xs } = glyphLayout(metrics, text);
   const base = slot * GLYPH_COLUMNS * 12;
@@ -36,6 +37,7 @@ export const packGlyphBuckets = (
     data[bounds + 3] = glyph.height;
     data[bounds + GLYPH_COLUMNS * 4] = glyph.x;
     data[bounds + GLYPH_COLUMNS * 4 + 1] = row + glyph.y;
+    data[bounds + GLYPH_COLUMNS * 4 + 2] = face;
     left = Math.min(left, x);
     right = Math.max(right, x + glyph.width);
     top = Math.min(top, y);

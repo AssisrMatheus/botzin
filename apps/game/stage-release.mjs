@@ -365,6 +365,8 @@ const writeGameFiles = (target) => {
     };
     total += bytes.length;
   }
+  if (!Object.hasOwn(files, 'files/material-maps.json'))
+    fail('missing generated material map index from the pinned material pack');
   if (Object.hasOwn(files, 'files/manifest.json'))
     fail('a dev route already names manifest.json');
   writeFileSync(join(folder, 'files', 'manifest.json'), featureBytes);

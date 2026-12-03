@@ -12,6 +12,7 @@ import {
   MeshBasicNodeMaterial,
   MeshStandardMaterial,
   MeshStandardNodeMaterial,
+  NodeFrame,
   NormalBlending,
   OneMinusSrcColorFactor,
   Texture,
@@ -24,10 +25,40 @@ import { WORLD_1_SUN } from '../world/world-environment.ts';
 import {
   applyDtsMaterialFlags,
   convertNodeMaterials,
-  createActorFade
+  createActorFade,
+  mappedSurface
 } from './node-materials.ts';
 
 describe('glTF node materials', () => {
+  test('generated maps share the base UV channel and live matrix, including a manually authored transform', () => {
+    const base = new Texture();
+    base.channel = 1;
+    const detail = new Texture();
+    const surface = mappedSurface({ roughness: detail }, base);
+    const graph = surface?.roughness;
+    if (!graph) throw new Error('no roughness graph');
+    const values = new Set<unknown>();
+    const names = new Set<unknown>();
+    graph.traverse((node) => {
+      if ('value' in node && node.value === base.matrix) {
+        base.repeat.set(2, 3);
+        base.offset.set(0.25, 0.5);
+        base.rotation = 0.4;
+        base.center.set(0.5, 0.5);
+        node.update(new NodeFrame());
+        expect(base.matrix.elements).not.toEqual(detail.matrix.elements);
+        base.matrixAutoUpdate = false;
+        base.matrix.identity();
+        node.update(new NodeFrame());
+        expect(base.matrix.elements).toEqual(detail.matrix.elements);
+      }
+      if ('value' in node) values.add(node.value);
+      if ('_attributeName' in node) names.add(node._attributeName);
+    });
+    expect(values.has(base.matrix)).toBe(true);
+    expect(names.has('uv1')).toBe(true);
+  });
+
   test('preserves shared maps and alpha while using the standard TSL colour graph', () => {
     const map = new Texture();
     const source = new MeshStandardMaterial({

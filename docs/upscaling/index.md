@@ -22,3 +22,9 @@ The first two pages survey upscaling methods. The third records the eight-textur
   weights need a decision before anything ships with them.
 
 [Reviewed texture recipes](reviewed-textures.jsonl) records all selections in SQLite review order. Each row identifies the original source, the selected export relative to the review database, its recipe ID and the SHA-256 of the selected PNG. The 1,183 rows include menu chrome retained for reference. The [private master archive](https://github.com/AssisrMatheus/botzin/releases/tag/texture-masters-e351f43e2f68fcc3147b90a028ffc45d809859f2870a4ea640b90aeb7919131f) preserves every selected PNG at its recorded path. Verify each extracted file against its row. The private release pack supplies baked assets for deployment. [Release inputs](../architecture/cloudflare.md#release-inputs)
+
+## Generated material maps
+
+The [generated map recipes](reviewed-material-maps.jsonl) identify the learned normal, Sobel normal, roughness and height exports for every reviewed world texture. Each entry records its export path relative to the upscaling workspace and the SHA-256 of the PNG. All generated maps are available for in-game evaluation independently of the review board’s decisions. The optional renderer channels default to off. [Internal controls](../specs/game/engine/scene-levers.md#generated-material-maps).
+
+The [private master archive](https://github.com/AssisrMatheus/botzin/releases/tag/material-masters-0d18d7b90e4210ed488cc0343c4d8dff6c941fa7e83ffe1f01f2bceab3c54525) retains the four channel archives. Each expands to the relative paths recorded in the recipes.

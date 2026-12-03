@@ -9,6 +9,7 @@ import {
   existsSync,
   openSync,
   readdirSync,
+  readFileSync,
   readSync,
   statSync
 } from 'node:fs';
@@ -337,6 +338,13 @@ export const tierRoute = (route, tier) =>
 
 const LIBRARY_TEXTURE =
   /^\/world-library\/((?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.ktx2(?:\.glb)?)$/u;
+const REVIEWED_HUD_ROOT = `${ROOT}work/converted/reviewed-hud`;
+const REVIEWED_HUD =
+  /^\/reviewed-hud\/(impact_bold_italic_8000[0-8]\.png|weapons\.(?:png|json)|(?:compass|radar_base|reticlespot|reticle|pixel_ex(?:_green)?_20000)(?:\.low)?\.ktx2)$/u;
+const MATERIAL_MAP_ROOT = `${ROOT}work/converted/material-maps`;
+const MATERIAL_MAP_INDEX = `${MATERIAL_MAP_ROOT}.json`;
+const MATERIAL_MAP_PATH =
+  /^\/material-maps\/((?:[a-z0-9_-][a-z0-9_.-]*\/)*[a-z0-9_-][a-z0-9_.-]*\.ktx2)$/u;
 const MODEL_IMAGE =
   /^(\/[\w/-]+(?:\.(?:classic|low|medium|high|ultra))?)\.img(\d+)\.ktx2$/u;
 const CONVERTED_DATA = `${ROOT}work/converted/data`;
@@ -349,6 +357,11 @@ const CONVERTED_DATA = `${ROOT}work/converted/data`;
  * @returns {string | undefined} the file's path
  */
 export const resolveDevRoute = (pathname) => {
+  const hud = REVIEWED_HUD.exec(pathname)?.[1];
+  if (hud !== undefined) return `${REVIEWED_HUD_ROOT}/${hud}`;
+  if (pathname === '/material-maps.json') return MATERIAL_MAP_INDEX;
+  const material = MATERIAL_MAP_PATH.exec(pathname)?.[1];
+  if (material !== undefined) return `${MATERIAL_MAP_ROOT}/${material}`;
   const library = LIBRARY_TEXTURE.exec(pathname)?.[1];
   if (library !== undefined) return `${CONVERTED_DATA}/${library}`;
   const sidecar = MODEL_IMAGE.exec(pathname);
@@ -657,10 +670,11 @@ const candidateRoutes = () => [
  * Every route a released page may request below its game files root, with the file the dev server answers it with:
  * the candidates `resolveDevRoute` resolves to an existing file, without the dev-only families (`DEV_ONLY`). Sorted by
  * route, so the same tree gives the same list.
+ * @param {{ materialMaps?: boolean }} options the material baker can list its input routes before rebuilding its outputs
  * @returns {Map<string, string>} route to file
  */
 // spec: docs/specs/game/engine/asset-bundles.md#game-files-bundle
-export const listReleaseRoutes = () => {
+export const listReleaseRoutes = ({ materialMaps = true } = {}) => {
   const routes = new Map();
   const index = textureVariantIndex();
   const tiers = [
@@ -705,6 +719,29 @@ export const listReleaseRoutes = () => {
     if (!LIBRARY_TEXTURE.test(route)) continue;
     const file = `${CONVERTED_DATA}/${path}`;
     if (!published.has(file)) routes.set(route, file);
+  }
+  for (const file of walk(REVIEWED_HUD_ROOT)) {
+    const route = `/reviewed-hud/${file}`;
+    if (REVIEWED_HUD.test(route))
+      routes.set(route, `${REVIEWED_HUD_ROOT}/${file}`);
+  }
+  if (materialMaps && existsSync(MATERIAL_MAP_INDEX)) {
+    const index = JSON.parse(readFileSync(MATERIAL_MAP_INDEX, 'utf8'));
+    routes.set('/material-maps.json', MATERIAL_MAP_INDEX);
+    for (const channels of Object.values(index.sources)) {
+      for (const tiers of Object.values(channels)) {
+        for (const relative of Object.values(tiers)) {
+          const route = `/${relative}`;
+          if (routes.has(route)) continue;
+          if (!MATERIAL_MAP_PATH.test(route))
+            throw new Error(`invalid material map route: ${route}`);
+          const file = resolveDevRoute(route);
+          if (file === undefined || !existsSync(file))
+            throw new Error(`missing material map: ${route}`);
+          routes.set(route, file);
+        }
+      }
+    }
   }
   return routes;
 };
@@ -873,6 +910,11 @@ export const textureVariantIndex = () => {
       return tier !== undefined && existsSync(tier);
     });
     if (present.length > 0) variants[route] = present;
+  }
+  for (const name of walk(REVIEWED_HUD_ROOT)) {
+    const route = `/reviewed-hud/${name}`;
+    if (REVIEWED_HUD.test(route) && name.endsWith('.low.ktx2'))
+      variants[route.replace('.low.ktx2', '.ktx2')] = ['low'];
   }
   return { classic, ktx2, variants, version: 1 };
 };

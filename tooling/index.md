@@ -670,7 +670,11 @@ Example: `pnpm --filter @botzin/content-import start check`
 
 `pnpm --filter @botzin/asset-pack start reviewed-ktx --selections <jsonl> [--out <dir>] [--ktx <path>] [--tiers <low,medium,high,ultra>] [--jobs <n>] [--force] [--dry-run]` bakes the reviewed 4x world textures (`game/base/data/`, omitting UI chrome, mission banners and DIF lightmap pages) into versionable KTX2 tiers (`<stem>.<tier>.ktx2` and `<stem>.<tier>.ktx2.glb`) beside the classic files under `--out` (`work/converted` by default, `work/texture-contract.md`). Downscales in linear light with alpha-weighted box filtering (straight alpha, top-row-first `rd` orientation, full mipmaps via `ktx create` 4.4.2 with `--threads 1` per worker across parallel jobs), encodes `low`/`medium` with `BasisLZ` (UASTC for raw water and `<= 16 px`) and `high`/`ultra` with UASTC LDR 4x4 (PSNR `>= 38 dB` retry without RDO), deduplicates identical higher tiers via the runtime fallback ladder, validates every KTX2 (`ktx validate`) and GLB (`check_glb`), and caches fingerprints in `reviewed-ktx-fingerprints.json`. `bundle-lobby` stages any tier GLBs and KTX2 files found beside classic files in `work/converted/data/`.
 
+From the repository root, `cargo run --locked -p botzin-asset-pack --bin material-maps -- <texture-upscale> [<ktx> [<jobs>]]` bakes the generated material maps after `reviewed-ktx`. It checks the four channel digests in [the portable recipe](../docs/upscaling/reviewed-material-maps.jsonl) against the exported PNGs. The encoder defaults to `ktx` 4.4.2 on PATH and four workers. Each distinct tier uses linear RGB UASTC with a full mip chain. Normal maps retain XYZ, and scalar maps replicate their value across RGB. The index in `work/converted/material-maps.json` binds loose routes and named glTF images to independent KTX2 files below `work/converted/material-maps/`. Repeating the command verifies the cached output hashes and repairs missing or damaged files.
+
 `cargo run --locked -p botzin-asset-pack --bin classic-ktx -- --root . --jobs 4` fills missing Classic KTX2 files in `work/converted/`. It verifies the level-zero pixels of raw standalone textures and CPU-readable lightmaps. It encodes glTF images at original resolution with UASTC for `KHR_texture_basisu`. An existing compressed texture keeps its encoded bytes. Use `--dry-run` to inspect coverage or `--verify-only` to audit the outputs.
+
+`cargo run --locked -p botzin-asset-pack --bin reviewed-hud -- <review-corpus> <ktx-executable>` stages the match HUD art in `work/converted/reviewed-hud/`. It verifies manifest SHA-256 digests, copies DOM font pages, and writes lossless original and reviewed KTX2 for radar, trajectory and damage-number sprites. Nearest-neighbor selections keep the original for every quality.
 
 `bundle --out work/cdn/assets` groups the converted MVP assets and every registered bot into immutable logical bundles, writing their
 manifests and a release index; `check-bundles` validates schemas, dependencies, roles, sizes and hashes. Both default
@@ -964,3 +968,5 @@ Example: `pnpm --filter @botzin/openmase-local start stage && pnpm --filter @bot
 
 Example: `pnpm --filter @botzin/<name> start list work/file.bin --limit 20`
 -->
+
+From the repository root, `cargo run --locked -p botzin-asset-pack --bin reviewed-icons -- <texture-upscale>` rebuilds the approved weapon atlas at the original cell layout and stages the small bot portraits. It verifies the selected PNG digests. Original-only weapon states continue to address the Classic atlas at every texture quality.

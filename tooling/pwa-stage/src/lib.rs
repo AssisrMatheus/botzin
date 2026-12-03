@@ -312,6 +312,12 @@ pub fn plan(options: &Options) -> Result<Plan, StageError> {
         &release_path,
     )?;
     check_assets(root, &files, &format!("{assets_dir}/{assets}"), &assets)?;
+    // Validate optional material assets above, including their hashes, but never prefetch
+    // disabled renderer channels when installing the shell or downloading the offline game.
+    let material_root = format!("{assets_dir}/{assets}/game/files/material-maps");
+    let index = format!("{material_root}.json");
+    let directory = format!("{material_root}/");
+    files.retain(|path, _| path != &index && !path.starts_with(&directory));
     let entries: Vec<Entry> = files
         .into_iter()
         .map(|(relative, (bytes, sha256, part, mutable))| Entry {

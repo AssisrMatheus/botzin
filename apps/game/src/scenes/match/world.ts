@@ -379,6 +379,9 @@ export const createMatchWorld = async (
   if (stack instanceof Error) return fail(stack);
 
   const { lighting, pipeline } = stack;
+  // Generated material maps (normal, roughness, height) bind to the lit world materials at the scene's texture quality;
+  // nothing loads while every channel is off (`engine/textures/material-maps.ts`).
+  lighting.setMaterialMapBinder(textures.materialMaps);
   // spec: docs/modern-rendering/quality-tiers.md#levers
   // The per-setting graphics state (ADR 0050): resolved once per change, never per frame; the built part reaches the
   // pipeline through `setFeatures`, the rest is reported "not built".

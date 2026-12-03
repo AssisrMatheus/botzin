@@ -3,10 +3,10 @@
 // when `work/` has the scripts), world_1 and iceland have none, and the bolt's pool, thunder and cleanup follow the rules
 // the module computes (`packages/sim/src/lightning.rs` carries the parity tests of those rules). The drawing is checked by
 // a frame; this file checks what a frame cannot: the pool, the cues, the memory.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PerspectiveCamera } from 'three/webgpu';
+import { PerspectiveCamera, Texture } from 'three/webgpu';
 
 import {
   type LightningDesc,
@@ -455,4 +455,70 @@ describe('the strikes', () => {
     expect(second.lightning.describe().active).toHaveLength(0);
     expect(second.lightning.describe().drawn).toBe(0);
   });
+});
+
+test('reviewed strike frames load on a visible bolt and release on return to Classic', async () => {
+  const list = {
+    textures: ['first', 'next', 'last'].map((name) => ({
+      file: `data/environment/${name}.webp`
+    }))
+  };
+  const request = spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json(list)
+  );
+  const requested: string[] = [];
+  let released = 0;
+  let classic = true;
+  const strikes = createLightning({
+    bridge: fakeBridge().bridge,
+    /** The strike lands on the test plane. */
+    groundAt: () => 0,
+    /** The test has no audio output. */
+    onThunder: () => undefined,
+    /** Every test frame must load. */
+    onUnavailable: (message) => {
+      throw new Error(message);
+    },
+    rule: STOCK_LIGHTNING,
+    seed: [1, 2],
+    textures: {
+      /** Records which frame was requested and who releases it. */
+      loadTexture: (url) => {
+        requested.push(url);
+        const image = new Texture();
+        image.addEventListener('dispose', () => {
+          released += 1;
+        });
+        return Promise.resolve(image);
+      },
+      /** Reads the active test tier. */
+      quality: () => (classic ? 'classic' : 'high')
+    }
+  });
+  try {
+    const original = strikes.mesh.material.colorNode;
+    strikes.update(0, 0, camera);
+    strikes.strikeAt(0, 0, 0);
+    strikes.update(0.1, 0, camera);
+    expect(request).not.toHaveBeenCalled();
+    expect(strikes.mesh.material.colorNode).toBe(original);
+    classic = false;
+    strikes.update(0.2, 0, camera);
+    expect(request).toHaveBeenCalledTimes(1);
+    await Bun.sleep(0);
+    strikes.update(0.3, 0, camera);
+    expect(requested.map((url) => url.split('/').pop())).toEqual([
+      'first.webp',
+      'next.webp',
+      'last.webp'
+    ]);
+    expect(strikes.mesh.material.colorNode).not.toBe(original);
+    classic = true;
+    strikes.update(0.4, 0, camera);
+    expect(strikes.mesh.material.colorNode).toBe(original);
+    expect(released).toBe(3);
+  } finally {
+    request.mockRestore();
+    strikes.dispose();
+  }
 });

@@ -12,6 +12,10 @@ import { installLevers } from '../../debug/levers.ts';
 import { createTestState, testLevers } from '../../debug/test-levers.ts';
 import { createDisposer } from '../../engine/disposer.ts';
 import { cell } from '../../engine/lever-cell.ts';
+import {
+  materialMapBindings,
+  materialMapLevers
+} from '../../engine/textures/material-map-params.ts';
 import { groundDropParams } from '../../render-kit/animation/ground-drop-params.ts';
 import { detailFadeParams } from '../../render-kit/shapes/detail-fade.ts';
 import { bloomParams } from '../../render-kit/stack/features/bloom-params.ts';
@@ -34,8 +38,8 @@ import { bindMatchLevers, MATCH_LEVER_GROUPS } from './match-params.ts';
 import { matchSceneOf } from './scene.ts';
 import { sunFlareParams } from './world/sun-flare-params.ts';
 
-/** The one group the engine binds itself (`debug/levers.ts`). */
-const ENGINE_GROUPS = ['test'];
+/** The engine groups installed by the debug registry before any scene activates. */
+const ENGINE_GROUPS = ['materialMaps', 'test'];
 
 /** The group names a registry holds, in first-seen order, from its console `list()`. */
 const groupsOf = (registry: ReturnType<typeof createRegistry>) => [
@@ -60,6 +64,7 @@ const rig = (withRegistry: boolean, withDebug = true) => {
     frame: () => undefined
   };
 
+  registry.bind(materialMapLevers, materialMapBindings);
   registry.bind(testLevers, {
     gain: cell(state, 'gain'),
     mode: cell(state, 'mode'),

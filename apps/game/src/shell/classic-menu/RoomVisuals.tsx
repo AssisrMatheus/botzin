@@ -27,6 +27,7 @@ import type { MenuData } from './model.ts';
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { readTextureQuality } from '../../engine/player-graphics.ts';
 import { loadMenuPreviewRenderer } from '../../scenes/registry.ts';
+import { createTextureQuality } from '../hud/texture-quality.ts';
 import { inventoryArtUrl } from './menu-assets.ts';
 import {
   itemName,
@@ -48,13 +49,17 @@ export type RoomVisualsProps = {
 };
 
 /** Extracts the bot bundle key from the selected catalog entry's model directory. */
-const previewBot = (shapeDir: string) =>
+export const previewBot = (shapeDir: string) =>
   /^player\/(bot(?:\d{2}|g2_\d{2}))\/$/u.exec(shapeDir)?.[1];
 
 /** Derives the private mission banner URL from the loaded menu art root. */
-export const missionBannerUrl = (artRoot: string, stem: string) => {
+export const missionBannerUrl = (
+  artRoot: string,
+  stem: string,
+  quality = readTextureQuality()
+) => {
   const base = artRoot.replace(/\/menu-art\/(?:en|br)$/u, '');
-  return `${base}/menu-missions/${stem.toLowerCase()}${readTextureQuality() === 'classic' ? '' : '_reviewed'}.png`;
+  return `${base}/menu-missions/${stem.toLowerCase()}${quality === 'classic' ? '' : '_reviewed'}.png`;
 };
 
 /** Resolves a player's displayed HT/ST/IQ/DX stats from live local state or catalog bot base values. */
@@ -201,6 +206,7 @@ export function CreateRoomSandboxToggle(props: {
 export function RoomBotPreview(
   props: RoomVisualsProps & { readonly fieldOfView?: string }
 ) {
+  const quality = createTextureQuality();
   /** Reads the currently selected bot entry from the loaded catalog. */
   const selected = () =>
     props.data.module.catalog.find(
@@ -214,7 +220,7 @@ export function RoomBotPreview(
   /** Resolves the full-body `_big.png` portrait URL for the selected bot. */
   const src = () => {
     const id = selected()?.id ?? 17;
-    return inventoryArtUrl(props.data.artRoot, id, true);
+    return inventoryArtUrl(props.data.artRoot, id, true, quality());
   };
   const bot = createMemo(() => previewBot(selected()?.shapeDir ?? ''));
   const [ready, setReady] = createSignal(false);
@@ -276,13 +282,14 @@ export function RoomBotPreview(
 
 /** Renders the original `GameLobbyMissionPic` 232x38 mission banner and tooltip (`gamelobby.cs:362-363`). */
 export function RoomMissionBanner(props: RoomVisualsProps) {
+  const quality = createTextureQuality();
   /** Resolves the active room mission stem, falling back to local host settings. */
   const stem = () =>
     props.room()?.settings.map ?? settingsOf(props.state(), props.data).map;
   return (
     <UiRoomMissionBanner
       alt={missionName(props.data, stem())}
-      src={missionBannerUrl(props.data.artRoot, stem())}
+      src={missionBannerUrl(props.data.artRoot, stem(), quality())}
       title={missionDescription(props.data, stem())}
     />
   );

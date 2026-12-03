@@ -62,7 +62,7 @@ The release stage assembles one site tree. `tooling/pwa-stage` runs on that fina
 - **Every file of that release, and only that release.** Every file under the three version folders, the channel files,
   `releases.json`, and every file outside the three bases (the stager's root `index.html` and anything else it adds).
   Other version folders, dotfiles, the host's `_headers`, `_redirects` and `_routes.json`, and the two files the tool
-  writes are left out.
+  writes are left out. The stage verifies the generated material-map index and KTX2 files against the game bundle, then omits them from the offline download. These optional channels are fetched only when the renderer enables them for a material.
 - **Checked before it is written.** Each file the sim's `release.json` and each bundle manifest lists must be in the tree
   with that size and SHA-256; a client build without `pwa-sw.js` fails the run.
 - **Shell and content.** The shell is the client build, the root page, the release documents (`release.json`, the

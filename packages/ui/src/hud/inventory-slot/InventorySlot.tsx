@@ -97,7 +97,9 @@ export function InventorySlot(props: InventorySlotProps) {
             <AtlasIcon
               manifest={shown().weapons.manifest}
               name={shown().name}
-              url={shown().weapons.url}
+              url={
+                shown().weapons.urlFor?.(shown().name) ?? shown().weapons.url
+              }
             />
           )}
         </Show>

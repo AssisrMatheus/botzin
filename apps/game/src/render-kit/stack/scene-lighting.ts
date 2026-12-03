@@ -1,7 +1,10 @@
+import { TerrainMaterial } from '@botzin/terrain-view/terrain-material';
 // The scene's lights as one object (ADR 0015, decision 5): exactly one sun and one ambient light.
 import {
+  cameraViewMatrix,
   diffuseColor,
   float,
+  int,
   max,
   normalWorld,
   sRGBTransferEOTF,
@@ -11,12 +14,14 @@ import {
   uv,
   vec2,
   vec3,
+  vec4,
   vertexStage
 } from 'three/tsl';
 import {
   AdditiveBlending,
   AmbientLight,
   Color,
+  DataArrayTexture,
   DataTexture,
   DirectionalLight,
   HemisphereLight,
@@ -35,6 +40,10 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
+import type {
+  MaterialMapBinder,
+  MaterialMapTarget
+} from '../../engine/textures/material-maps.ts';
 import type { LightingModelId } from './frame-setup.ts';
 import type { GroundHit } from './interior-ambient.ts';
 
@@ -42,6 +51,14 @@ import { GROUND_DROP_PIVOT } from '../animation/ground-drop.ts';
 import { WORLD_1_SUN } from '../world/world-environment.ts';
 import { dtsDiffuse } from './dts-diffuse.ts';
 import { createLocalLightSink } from './features/local-lights/pool.ts';
+import {
+  authoredChannelsOf,
+  bumpByHeight,
+  geometricNormalView,
+  perturbByNormalMap,
+  reliefFactor,
+  sunSpecular
+} from './material-map-nodes.ts';
 import {
   activeLook,
   modernSunInto,
@@ -64,6 +81,10 @@ import {
   terrainDetailFactor,
   type TerrainDetailInput
 } from './terrain-detail.ts';
+import {
+  createTerrainMapPacker,
+  type TerrainMapPack
+} from './terrain-map-pack.ts';
 
 /** The lights as data: one sun and the ambient term. */
 export type LightingDesc = {
@@ -169,6 +190,14 @@ export type ShadowRole = { readonly cast: boolean; readonly receive: boolean };
  */
 export const SHADOWLESS = 'shadowless';
 
+/** The sun as the generated maps' shading reads it (`material-map-nodes.ts`). */
+export type MaterialMapSun = Readonly<{
+  /** The sun's radiance now (its colour times its intensity, so the real-time model's too). */
+  radiance: Node<'vec3'>;
+  /** The unit direction toward the sun, view space. */
+  view: Node<'vec3'>;
+}>;
+
 /**
  * The cached `getLightingAmbientColor` result of one ambient `Actor` (T-284): the colour `X` its shape is lit with, the
  * shape's local box centre the ray starts from, and the dirty flag (`this+0x55`, `bin:0x5fefc1`).
@@ -179,6 +208,75 @@ type AmbientActor = {
   /** The last colour (`this+0x80..0x88`): the constructor's 0.5 until a ray hits something. */
   readonly colour: Vector3;
   dirty: boolean;
+};
+
+/** A terrain mesh's two materials, the textures the lighting made for them, and its generated-map binding. */
+type TerrainEntry = {
+  readonly alphas: DataTexture[];
+  readonly baked: MeshStandardNodeMaterial;
+  readonly dynamic: MeshStandardNodeMaterial;
+  readonly maps: MaterialMapTarget;
+  /** The packed maps bound now. */
+  pack: TerrainMapPack | undefined;
+  /** The weights as one array (built when maps first bind). */
+  weights: DataArrayTexture | undefined;
+};
+
+/** The terrain's alpha maps as one array texture, one layer per material (as `terrain-material.ts` stores them). */
+const terrainWeightArray = (alphas: readonly Uint8Array[]) => {
+  const texels = 256 * 256;
+  const data = new Uint8Array(texels * Math.max(1, alphas.length));
+  for (const [layer, alpha] of alphas.entries())
+    data.set(alpha, layer * texels);
+  const map = new DataArrayTexture(data, 256, 256, Math.max(1, alphas.length));
+  map.format = RedFormat;
+  map.wrapS = RepeatWrapping;
+  map.wrapT = RepeatWrapping;
+  map.magFilter = LinearFilter;
+  map.minFilter = LinearFilter;
+  map.needsUpdate = true;
+  return map;
+};
+
+/**
+ * The terrain's mapped surface from the pack: each drawn layer's normal, height and roughness weighted like its colour
+ * (a layer without a map reads neutral), the normal perturbed then bumped over the tiling.
+ * @param pack the packed maps
+ * @param drawn the drawn layers
+ * @param weightOf a layer's weight
+ * @param tiled the terrain's tiling UV
+ * @returns the mapped view normal and the roughness, each when some layer has that map
+ */
+const packedTerrainSurface = (
+  pack: TerrainMapPack,
+  drawn: readonly { readonly layer: number }[],
+  weightOf: (layer: number) => Node<'float'>,
+  tiled: Node<'vec2'>
+) => {
+  let normalSum: Node<'vec3'> = vec3(0);
+  let heightSum: Node<'float'> = float(0);
+  let roughSum: Node<'float'> = float(0);
+  for (const { layer } of drawn) {
+    const weight = weightOf(layer);
+    normalSum = normalSum.add(
+      texture(pack.texture, tiled).depth(int(layer)).rgb.mul(weight)
+    );
+    const scalars = texture(pack.texture, tiled).depth(int(pack.count + layer));
+    heightSum = heightSum.add(scalars.r.mul(weight));
+    roughSum = roughSum.add(scalars.g.mul(weight));
+  }
+  const geometric = geometricNormalView();
+  const perturbed = pack.has.normal
+    ? perturbByNormalMap(geometric, tiled, normalSum)
+    : geometric;
+  return {
+    normal: pack.has.height
+      ? bumpByHeight(perturbed, heightSum)
+      : pack.has.normal
+        ? perturbed
+        : undefined,
+    roughness: pack.has.roughness ? roughSum : undefined
+  };
 };
 
 /** Every material of a mesh, whether it has one or several. */
@@ -210,14 +308,12 @@ export const createSceneLighting = (
   /** Materials whose shader depends on the model: rebuilt on a model change, forgotten when disposed. */
   const modelMaterials = new Set<Material>();
   const registered = new Map<Object3D, ShadowRole>();
-  const terrainMaterials = new Map<
-    Mesh,
-    {
-      alphas: DataTexture[];
-      baked: MeshStandardNodeMaterial;
-      dynamic: MeshStandardNodeMaterial;
-    }
-  >();
+  const terrainMaterials = new Map<Mesh, TerrainEntry>();
+  // The terrain's generated maps are packed on the GPU (`terrain-map-pack.ts`); none without a drawing renderer.
+  const packTerrainMaps = createTerrainMapPacker(renderer);
+  /** The lit world materials that can take generated maps, with their unbind from the current binder. */
+  const mapTargets = new Map<MaterialMapTarget, (() => void) | undefined>();
+  let mapBinder: MaterialMapBinder | undefined;
   let shadows = false;
   let disposed = false;
   /** The terrain's lightmap for the ground colour under dynamic shapes; set by `applyTerrainLightmap`. */
@@ -343,6 +439,19 @@ export const createSceneLighting = (
   const sunToLight = uniform(new Vector3(-x, -z, y).normalize());
   const sunColorNode = uniform(new Vector3(...desc.color));
   const ambientColorNode = uniform(new Vector3(...desc.ambient));
+  // The generated maps' sun (`material-map-nodes.ts`): built on first use, shared by every mapped material.
+  let mapSun: MaterialMapSun | undefined;
+  /** The sun as the mapped materials shade with it. */
+  const materialMapSun = (): MaterialMapSun => {
+    mapSun ??= {
+      radiance: uniform(sun.color).mul(
+        uniform(sun.intensity).onRenderUpdate(() => sun.intensity)
+      ),
+      view: cameraViewMatrix.mul(vec4(sunToLight, 0)).xyz.normalize()
+    };
+    return mapSun;
+  };
+
   // Vector lights are attenuated by one minus the mean ambient (`lightManager.cc`, `installGLLight`).
   const attenuationNode = uniform(
     1 - (desc.ambient[0] + desc.ambient[1] + desc.ambient[2]) / 3
@@ -478,6 +587,9 @@ export const createSceneLighting = (
   ) => {
     const previous = terrainMaterials.get(mesh);
     if (previous !== undefined) {
+      untrackMaterialMaps(previous.maps);
+      previous.pack?.dispose();
+      previous.weights?.dispose();
       if (mesh.material === previous.baked) mesh.material = previous.dynamic;
       previous.baked.dispose();
       for (const alpha of previous.alphas) alpha.dispose();
@@ -523,7 +635,12 @@ export const createSceneLighting = (
     const tiled = uv()
       .sub(vec2(0.5 / 256))
       .mul(32);
-    let encoded: Node<'vec3'> = vec3(0);
+    /** Each drawn layer: its index, its weight map and that map's sampled weight, and its encoded colour. */
+    const drawn: {
+      readonly encoded: Node<'vec3'>;
+      readonly layer: number;
+      readonly weight: Node<'float'>;
+    }[] = [];
     for (const [index, alpha] of alphas.entries()) {
       const layer = layers[index];
       if (layer === undefined) continue;
@@ -544,27 +661,124 @@ export const createSceneLighting = (
         'isCompressedTexture' in layer && layer.isCompressedTexture === true
           ? tiled
           : vec2(tiled.x, float(1).sub(tiled.y));
-      const layerEncoded = sRGBTransferOETF(
-        texture(layer, layerUv).rgb
-      ) as Node<'vec3'>;
-      encoded = encoded.add(layerEncoded.mul(texture(alphaMap, uv()).r));
+      drawn.push({
+        encoded: sRGBTransferOETF(texture(layer, layerUv).rgb) as Node<'vec3'>,
+        layer: index,
+        weight: texture(alphaMap, uv()).r
+      });
     }
-    // The detail pass blends over the lit base colour, after its 8-bit clamp (`terrRender.cc`, T-099).
-    const lit = encoded
-      .mul(baked)
-      .mul(255 / 8)
-      .sub(0.5)
-      .clamp(0, 31)
-      .div(31);
     const factor =
       detail === undefined ? undefined : terrainDetailFactor(detail);
-    const detailed = factor === undefined ? lit : lit.mul(factor).clamp(0, 1);
+    /** The baked colour from the drawn layers, each weighted by `weightOf`. */
+    const bakedColourWith = (
+      weightOf: (layer: number, sampled: Node<'float'>) => Node<'float'>
+    ) => {
+      let encoded: Node<'vec3'> = vec3(0);
+      for (const { encoded: layerEncoded, layer, weight } of drawn)
+        encoded = encoded.add(layerEncoded.mul(weightOf(layer, weight)));
+      // The detail pass blends over the lit base colour, after its 8-bit clamp (`terrRender.cc`, T-099).
+      const lit = encoded
+        .mul(baked)
+        .mul(255 / 8)
+        .sub(0.5)
+        .clamp(0, 31)
+        .div(31);
+      const detailed = factor === undefined ? lit : lit.mul(factor).clamp(0, 1);
 
-    // The projected shadows draw after the terrain's passes and multiply the framebuffer, `GL_ZERO, GL_ONE_MINUS_SRC_COLOR`
-    // (`shadow.cc:Shadow::render`), so the factor `1 - shadow` scales the encoded colour (T-216).
-    material.colorNode = sRGBTransferEOTF(
-      projectedShadow === undefined ? detailed : detailed.mul(projectedShadow)
-    ) as Node<'vec3'>;
+      // The projected shadows draw after the terrain's passes and multiply the framebuffer, `GL_ZERO, GL_ONE_MINUS_SRC_COLOR`
+      // (`shadow.cc:Shadow::render`), so the factor `1 - shadow` scales the encoded colour (T-216).
+      return sRGBTransferEOTF(
+        projectedShadow === undefined ? detailed : detailed.mul(projectedShadow)
+      ) as Node<'vec3'>;
+    };
+    const bakedColour = bakedColourWith((_, sampled) => sampled);
+    material.colorNode = bakedColour;
+    const authoredNormal = source.normalNode;
+    const authoredRoughness = source.roughnessNode;
+    const authoredSpecular =
+      source instanceof TerrainMaterial ? source.sunSpecular : undefined;
+    const authored = authoredChannelsOf(source);
+    /** The weights as one array texture (built when maps first bind): one sampler, where each layer's map costs one. */
+    let weightArray: DataArrayTexture | undefined;
+    /** The dynamic material's own weight array (`terrain-material.ts`), else the baked one's. */
+    const dynamicWeights = () =>
+      (source.userData as { terrainWeights?: DataArrayTexture })
+        .terrainWeights ?? (weightArray ??= terrainWeightArray(alphas));
+    const entry: TerrainEntry = {
+      alphas: alphaTextures,
+      baked: material,
+      dynamic: source,
+      maps: {
+        /** Binds the generated maps (none: the authored materials); see `bindTerrainMaps`. */
+        applyMaterialMaps: (mapLayers) => {
+          entry.pack?.dispose();
+          entry.pack = undefined;
+          material.colorNode = bakedColour;
+          source.normalNode = authoredNormal;
+          source.roughnessNode = authoredRoughness;
+          if (source instanceof TerrainMaterial)
+            source.sunSpecular = authoredSpecular;
+          const pack =
+            mapLayers === undefined
+              ? undefined
+              : packTerrainMaps?.(mapLayers, layers.length);
+          if (pack !== undefined) {
+            entry.pack = pack;
+            weightArray ??= terrainWeightArray(alphas);
+            entry.weights = weightArray;
+            const bakedWeights = weightArray;
+            const dynamicArray = dynamicWeights();
+            /** A layer's weight read from an array texture. */
+            const fromArray = (array: DataArrayTexture) => (layer: number) =>
+              texture(array, uv()).depth(int(layer)).r;
+            const sunNodes = materialMapSun();
+            const geometric = geometricNormalView();
+            const bakedSurface = packedTerrainSurface(
+              pack,
+              drawn,
+              fromArray(bakedWeights),
+              tiled
+            );
+            let colour: Node<'vec3'> = bakedColourWith(fromArray(bakedWeights));
+            if (bakedSurface.normal !== undefined)
+              colour = colour.mul(
+                reliefFactor(bakedSurface.normal, geometric, sunNodes.view)
+              );
+            if (bakedSurface.roughness !== undefined)
+              colour = colour.add(
+                sunSpecular(
+                  bakedSurface.normal ?? geometric,
+                  bakedSurface.roughness,
+                  sunNodes.view,
+                  sunNodes.radiance
+                )
+              );
+            material.colorNode = colour;
+            const dynamicSurface = packedTerrainSurface(
+              pack,
+              drawn,
+              fromArray(dynamicArray),
+              tiled
+            );
+            if (dynamicSurface.normal !== undefined)
+              source.normalNode = dynamicSurface.normal;
+            if (dynamicSurface.roughness !== undefined) {
+              source.roughnessNode = dynamicSurface.roughness;
+              if (source instanceof TerrainMaterial)
+                source.sunSpecular = sunSpecular;
+            }
+          }
+          material.needsUpdate = true;
+          source.needsUpdate = true;
+        },
+        /** The channels the terrain material authored. */
+        authoredMapChannels: () => authored,
+        /** The terrain's colour layers, by material index. */
+        materialMapBases: () => layers
+      },
+      pack: undefined,
+      weights: undefined
+    };
     if (factor !== undefined) {
       // The dynamic material retains three.js lighting; detail modulates its diffuse input in the encoded domain.
       const sourceEncoded = sRGBTransferOETF(source.colorNode) as Node<'vec3'>;
@@ -572,12 +786,37 @@ export const createSceneLighting = (
         sourceEncoded.mul(factor).clamp(0, 1)
       ) as Node<'vec3'>;
     }
-    terrainMaterials.set(mesh, {
-      alphas: alphaTextures,
-      baked: material,
-      dynamic: source
-    });
+    terrainMaterials.set(mesh, entry);
     mesh.material = shadows || model === 'realtime' ? source : material;
+    trackMaterialMaps(entry.maps);
+  };
+
+  /**
+   * Registers a lit world material (or the terrain's layers) for generated maps: bound now when the scene has a binder,
+   * else when one is set. Unlit HUD, particle and effect materials never register.
+   */
+  // spec: docs/specs/game/engine/scene-levers.md#generated-material-maps
+  function trackMaterialMaps(target: MaterialMapTarget) {
+    if (disposed || mapTargets.has(target)) return;
+    mapTargets.set(target, mapBinder?.bind(target));
+  }
+
+  /** Forgets a target and frees the maps it held (its material was disposed or replaced). */
+  function untrackMaterialMaps(target: MaterialMapTarget) {
+    if (!mapTargets.has(target)) return;
+    const unbind = mapTargets.get(target);
+    mapTargets.delete(target);
+    unbind?.();
+  }
+
+  /** Sets the scene's binder (the scene's `WorldTextures.materialMaps`), or none; every target re-binds. */
+  const setMaterialMapBinder = (binder: MaterialMapBinder | undefined) => {
+    if (binder === mapBinder) return;
+    mapBinder = binder;
+    for (const [target, unbind] of mapTargets) {
+      unbind?.();
+      mapTargets.set(target, binder?.bind(target));
+    }
   };
 
   /** Sets the shadow flags of every mesh under `root`; off means no mesh casts or receives. */
@@ -692,11 +931,16 @@ export const createSceneLighting = (
     /** Releases the materials and alpha textures created by the lighting seam. */
     dispose: () => {
       if (disposed) return;
+      for (const unbind of mapTargets.values()) unbind?.();
+      mapTargets.clear();
+      mapBinder = undefined;
       disposed = true;
       for (const [mesh, entry] of terrainMaterials) {
         if (mesh.material === entry.baked) mesh.material = entry.dynamic;
         entry.baked.dispose();
         for (const alpha of entry.alphas) alpha.dispose();
+        entry.pack?.dispose();
+        entry.weights?.dispose();
       }
       terrainMaterials.clear();
       registered.clear();
@@ -732,6 +976,8 @@ export const createSceneLighting = (
 
       if (actor !== undefined) actor.dirty = true;
     },
+    /** The sun the generated maps shade with (`material-map-nodes.ts`). */
+    materialMapSun,
     /** The mission's ambient colour now (the `sky` levers move it): the level the Modern sky ambient anchors to (T-458). */
     missionAmbient: (): Readonly<Color> => ambient.color,
     /** The lighting model the materials build with now (`baked` until a setting asks for `realtime`). */
@@ -766,6 +1012,8 @@ export const createSceneLighting = (
       interiorProbe = probe;
       for (const actor of ambientActors.values()) actor.dirty = true;
     },
+    /** Sets the scene's generated-map binder (none: every target keeps or returns to its authored shader). */
+    setMaterialMapBinder,
     setModel,
     /**
      * T-458: whether the interim hemisphere lights the real-time model. The Modern sky ambient (`ambient.ts`) turns it
@@ -831,6 +1079,8 @@ export const createSceneLighting = (
         hemisphere.intensity = intensity;
       }
     },
+    /** Registers a lit world material for generated maps (`trackMaterialMaps`). */
+    trackMaterialMaps,
     /**
      * Registers a material whose shader reads {@link model} (a shape's, an interior's): a model change rebuilds it, and
      * its own `dispose` forgets it.
@@ -849,7 +1099,9 @@ export const createSceneLighting = (
     /** Forgets an ambient actor registered by `registerAmbientActor`. */
     unregisterAmbientActor: (holder: Object3D) => {
       ambientActors.delete(holder);
-    }
+    },
+    /** Forgets a material map target and frees its maps. */
+    untrackMaterialMaps
   };
 };
 

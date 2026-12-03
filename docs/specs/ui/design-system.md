@@ -400,3 +400,5 @@ The oracle of T-409: the colocated tests (`bun test` in the package), `lint` (ES
 
 - `packages/design-system/` the package: token tiers, Tailwind bridge, component map and references, atlas specs,
   font map, DESIGN.md and their tests
+
+The reviewed weapon atlas preserves the Classic logical crop and cell positions at four times the density. The reviewed manifest lists only approved cells. Selecting a higher texture quality uses that atlas for those cells, and the Classic atlas for every original-only cell. This applies independently to idle, mounted and crosshair pictures.

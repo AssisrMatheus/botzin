@@ -399,6 +399,8 @@ pub fn classify_selection(source: &str) -> SelectionClass {
 pub struct Selection {
     /// Original `source` path from the database (`game/base/data/...`).
     pub source: String,
+    /// The reviewer chose the original pixels at every quality.
+    pub original: bool,
     /// Absolute or resolved filesystem path to the chosen reviewed PNG.
     pub file: PathBuf,
 }
@@ -441,6 +443,9 @@ fn parse_selection_object(value: &Value, index: usize) -> Result<Selection, Stri
         .ok_or_else(|| format!("selection {index}: missing non-empty `file` string"))?;
     Ok(Selection {
         source: source.to_owned(),
+        original: value.get("recipe").and_then(Value::as_str) == Some("original_nearest")
+            || file.ends_with("__nearest-neighbour-reference.png")
+            || file.ends_with("__nearest-neighbor-reference.png"),
         file: PathBuf::from(file),
     })
 }
@@ -1402,6 +1407,65 @@ fn is_lightmap_stem(stem: &str) -> bool {
     lower.ends_with("_light") || lower.ends_with("_lm")
 }
 
+/// Supplies a Classic KTX2 for an original-only loose texture that had no prior converted route.
+#[cfg(not(target_arch = "wasm32"))]
+fn ensure_original_texture(
+    options: &BakeOptions,
+    selection: &Selection,
+    rel: &str,
+) -> Result<(), String> {
+    let path = os_path(&options.out, rel);
+    if path.is_file() || options.dry_run {
+        return Ok(());
+    }
+    let source = Path::new("originals").join(&selection.source);
+    let image = image::open(&source)
+        .map_err(|e| format!("{}: {e}", source.display()))?
+        .to_rgba8();
+    fs::create_dir_all(path.parent().ok_or("missing parent")?).map_err(|e| e.to_string())?;
+    let temporary = path.with_extension(format!("{}.png", std::process::id()));
+    image.save(&temporary).map_err(|e| e.to_string())?;
+    let raw = encode_ktx2::is_raw_texture(&selection.source);
+    let transfer = if raw { "linear" } else { "srgb" };
+    let format = if raw {
+        "R8G8B8A8_UNORM"
+    } else {
+        "R8G8B8A8_SRGB"
+    };
+    let built = path.with_extension(format!("{}.ktx2", std::process::id()));
+    let result = std::process::Command::new(&options.ktx)
+        .args([
+            "create",
+            "--format",
+            format,
+            "--assign-tf",
+            transfer,
+            "--assign-primaries",
+            if raw { "none" } else { "bt709" },
+            "--zstd",
+            "18",
+            "--generate-mipmap",
+            "--mipmap-filter",
+            "box",
+            "--mipmap-wrap",
+            if rel.contains("/skies/") {
+                "clamp"
+            } else {
+                "wrap"
+            },
+        ])
+        .arg(&temporary)
+        .arg(&built)
+        .output();
+    let _ = fs::remove_file(temporary);
+    let output = result.map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        let _ = fs::remove_file(built);
+        return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+    }
+    fs::rename(built, path).map_err(|e| e.to_string())
+}
+
 /// Reads and hashes a reviewed PNG file once, caching it in `metas`.
 #[cfg(not(target_arch = "wasm32"))]
 fn load_source_meta<'a>(
@@ -1566,7 +1630,7 @@ fn save_coverage(
             .map(|rel| {
                 json!({
                     "path": rel,
-                    "bytes": output_sizes.get(rel).copied().unwrap_or(0),
+                    "bytes": output_sizes.get(rel).copied().or_else(|| fs::metadata(os_path(out, rel)).ok().map(|f| f.len())).unwrap_or(0),
                 })
             })
             .collect();
@@ -1574,6 +1638,7 @@ fn save_coverage(
             sel.source.clone(),
             json!({
                 "selectedFile": variant,
+                "originalAtEveryTier": sel.original,
                 "width": meta.map_or(0, |m| m.width),
                 "height": meta.map_or(0, |m| m.height),
                 "sourceSha256": meta.map_or_default(|m| m.sha256.as_str()),
@@ -1700,7 +1765,35 @@ pub fn bake(options: &BakeOptions) -> Result<BakeReport, String> {
             continue;
         }
         report.glbs_matched += 1;
-        let glb_sha = sha256_hex(&glb_bytes);
+        // In mixed models begin with the shipped Classic model. A nearest-reference
+        // slot stays byte-for-byte intact while other image slots receive their reviewed tiers.
+        let mut base = glb_rel.clone();
+        let mut glb_sha = sha256_hex(&glb_bytes);
+        if resolved_images.values().any(|(sel, _, _)| sel.original) {
+            base = glb_rel.trim_end_matches(".glb").to_owned() + ".ktx2.glb";
+            let classic_bytes =
+                fs::read(os_path(&options.out, &base)).map_err(|e| format!("{base}: {e}"))?;
+            glb_sha = sha256_hex(&classic_bytes);
+            if glb_images(&classic_bytes)?
+                .iter()
+                .map(|(name, _)| name)
+                .ne(images.iter().map(|(name, _)| name))
+            {
+                return Err(format!(
+                    "{base}: Classic image ordering differs from {glb_rel}"
+                ));
+            }
+            for (sel, _, _) in resolved_images.values().filter(|(sel, _, _)| sel.original) {
+                let _ = outputs_by_source
+                    .entry(sel.source.clone())
+                    .or_default()
+                    .insert(base.clone());
+            }
+            resolved_images.retain(|_, (sel, _, _)| !sel.original);
+            if resolved_images.is_empty() {
+                continue;
+            }
+        }
         let mut previous_sig: Option<Vec<(usize, u32, u32, Codec)>> = None;
         for tier in Tier::ALL {
             let mut tier_images = BTreeMap::new();
@@ -1746,7 +1839,7 @@ pub fn bake(options: &BakeOptions) -> Result<BakeReport, String> {
                     .insert(output_rel.clone());
             }
             glb_plans.push(GlbPlan {
-                base_glb_rel: glb_rel.clone(),
+                base_glb_rel: base.clone(),
                 output_rel,
                 tier,
                 images: tier_images,
@@ -1761,6 +1854,15 @@ pub fn bake(options: &BakeOptions) -> Result<BakeReport, String> {
                                metas: &mut BTreeMap<PathBuf, SourceMeta>|
      -> Result<(), String> {
         let meta = load_source_meta(metas, &sel.file)?.clone();
+        if sel.original {
+            let rel = format!("{stem}.ktx2");
+            ensure_original_texture(options, sel, &rel)?;
+            let _ = outputs_by_source
+                .entry(sel.source.clone())
+                .or_default()
+                .insert(rel);
+            return Ok(());
+        }
         let raw = encode_ktx2::is_raw_texture(&sel.source);
         let repeat = !stem.to_ascii_lowercase().contains("/skies/");
         let tiers = distinct_tiers(meta.width, meta.height, raw, &options.tiers)
@@ -2054,6 +2156,23 @@ pub fn bake(options: &BakeOptions) -> Result<BakeReport, String> {
 mod tests {
     use super::*;
     use image::Rgba;
+
+    /// A nearest reference means the original at every tier for either supported selection export.
+    #[test]
+    fn nearest_reference_means_original_pixels() {
+        for row in [
+            json!({"source":"a","file":"relative.png","recipe":"original_nearest"}),
+            json!({"source":"a","file":"x__4x__nearest-neighbour-reference.png"}),
+            json!({"source":"a","file":"x__4x__nearest-neighbor-reference.png"}),
+        ] {
+            assert!(parse_selection_object(&row, 1).unwrap().original);
+        }
+        assert!(
+            !parse_selection_object(&json!({"source":"a","file":"x__4x__smoother.png"}), 1)
+                .unwrap()
+                .original
+        );
+    }
 
     /// Target dimension ladder preserves aspect ratios, stays power-of-two >= 4, and deduplicates higher tiers.
     #[test]

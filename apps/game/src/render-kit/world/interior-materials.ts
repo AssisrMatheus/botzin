@@ -30,6 +30,11 @@ import {
   type Texture
 } from 'three/webgpu';
 
+import type {
+  MaterialMapChannel,
+  MaterialMapLayer,
+  MaterialMapTarget
+} from '../../engine/textures/material-maps.ts';
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 import type { FogModel } from '../stack/world-fog.ts';
 
@@ -37,6 +42,12 @@ import {
   followTexture,
   isTextureSwapping
 } from '../../engine/textures/live-textures.ts';
+import {
+  type MappedSurface,
+  mappedSurface,
+  shadeMappedSurface
+} from '../shapes/node-materials.ts';
+import { authoredChannelsOf } from '../stack/material-map-nodes.ts';
 import {
   materialReflectionKey,
   trackReflectiveMaterial,
@@ -97,8 +108,21 @@ export const rawBaseTexture = (map: Texture) => {
   return raw;
 };
 
+/** The scene lighting an interior material follows: its model, and its generated maps' registration and sun. */
+export type InteriorLighting = Pick<
+  SceneLighting,
+  | 'materialMapSun'
+  | 'model'
+  | 'trackMaterialMaps'
+  | 'trackModelMaterial'
+  | 'untrackMaterialMaps'
+>;
+
 /** The base texture times the instance's lightmap page, in the encoded domain. */
-class LightmappedMaterial extends MeshBasicNodeMaterial {
+class LightmappedMaterial
+  extends MeshBasicNodeMaterial
+  implements MaterialMapTarget
+{
   /** The base texture's byte-domain copy, when the material has one. */
   base: Texture | undefined;
 
@@ -109,10 +133,13 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
   hazeOnly = false;
 
   /** The scene lighting whose model this material follows (T-453); without it the material is always baked. */
-  lighting: Pick<SceneLighting, 'model' | 'trackModelMaterial'> | undefined;
+  lighting: InteriorLighting | undefined;
 
   /** The instance's lightmap atlas (`TEXCOORD_1` of the converted model addresses it). */
   readonly lightmap: Texture;
+
+  /** The generated maps bound now (`material-maps.ts`); undefined builds the authored shader. */
+  mapSurface: MappedSurface | undefined;
 
   /**
    * The projected shadows' multiplier (`projected-shadow-view.ts` `receiver`), applied to the lit colour before the haze:
@@ -120,10 +147,31 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
    */
   shadow: Node<'vec3'> | undefined;
 
+  /** The glTF base texture the generated maps belong to (`base` is its byte-domain copy). */
+  sourceMap: null | Texture = null;
+
+  /** The channels the glTF material carried (read once). */
+  private authoredMaps: ReadonlySet<MaterialMapChannel> | undefined;
+
   /** Binds the atlas. */
   constructor(lightmap: Texture) {
     super();
     this.lightmap = lightmap;
+  }
+
+  /** Installs a bound layer (none: the authored shader again) and rebuilds the shader. */
+  applyMaterialMaps(
+    layers: readonly (MaterialMapLayer | undefined)[] | undefined
+  ) {
+    // The interior base shader explicitly samples raw UV0.
+    this.mapSurface = mappedSurface(layers?.[0], null);
+    this.needsUpdate = true;
+  }
+
+  /** The channels the glTF material carries itself. */
+  authoredMapChannels() {
+    this.authoredMaps ??= authoredChannelsOf(this);
+    return this.authoredMaps;
   }
 
   /**
@@ -133,10 +181,16 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
    * material, which this graph samples directly.
    */
   override customProgramCacheKey() {
-    const key = `interior-lightmap-${String(this.lightmap.id)}-${String(this.base?.id)}-${this.shadow === undefined ? 'plain' : 'shadow'}`;
+    // Generated maps add their textures' ids (none bound: the key is unchanged).
+    const key = `interior-lightmap-${String(this.lightmap.id)}-${String(this.base?.id)}-${this.shadow === undefined ? 'plain' : 'shadow'}${this.mapSurface?.key ?? ''}`;
 
     // T-459: a built Reflection quality level adds its key (empty in Classic, so the Classic key is unchanged).
     return `${this.realtime() ? `${key}:realtime` : key}${materialReflectionKey(this)}`;
+  }
+
+  /** The glTF base texture the generated maps belong to. */
+  materialMapBases() {
+    return [this.sourceMap ?? undefined];
   }
 
   /**
@@ -157,7 +211,8 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
       }
 
       return this.finish(
-        sRGBTransferOETF(super.setupLighting(builder)) as Node<'vec3'>
+        sRGBTransferOETF(super.setupLighting(builder)) as Node<'vec3'>,
+        true
       );
     }
 
@@ -173,7 +228,7 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
       .mul(SHAPE_TEXENV_RGB_SCALE)
       .clamp(0, 1);
 
-    return this.finish(litColour);
+    return this.finish(litColour, false);
   }
 
   /** The real-time model's Lambert; the basic model otherwise (never reached: the baked lighting returns first). */
@@ -183,8 +238,28 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
       : super.setupLightingModel();
   }
 
-  /** The projected shadow, then the per-vertex haze, over an encoded lit colour; decoded for the linear target. */
-  private finish(litColour: Node<'vec3'>) {
+  /** The mapped normal when maps are bound; the basic material's geometric normal otherwise. */
+  override setupNormal() {
+    return this.mapSurface?.normal ?? super.setupNormal();
+  }
+
+  /**
+   * The generated maps' shading (relief and the roughness lobe, `shadeMappedSurface`), the projected shadow, then the
+   * per-vertex haze, over an encoded lit colour; decoded for the linear target.
+   */
+  private finish(encodedLit: Node<'vec3'>, realtime: boolean) {
+    const surface = this.mapSurface;
+    const litColour =
+      surface === undefined || this.lighting === undefined
+        ? encodedLit
+        : (sRGBTransferOETF(
+            shadeMappedSurface(
+              sRGBTransferEOTF(encodedLit) as Node<'vec3'>,
+              surface,
+              this.lighting.materialMapSun(),
+              realtime
+            )
+          ) as Node<'vec3'>);
     // Dev only (`?interiorhazeonly`, T-287): black lit colour, so a pixel is the fog colour times the haze.
     const shaded = this.shadow ? litColour.mul(this.shadow) : litColour;
     const lit = this.hazeOnly ? (vec3(0) as Node<'vec3'>) : shaded;
@@ -242,7 +317,7 @@ export const convertLightmappedMaterials = (
     };
   },
   shadow?: Node<'vec3'>,
-  lighting?: Pick<SceneLighting, 'model' | 'trackModelMaterial'>
+  lighting?: InteriorLighting
 ) => {
   const interiorFog = fogging
     ? createInteriorFog(fogging.model, root, interiorBox(root), fogging.terrain)
@@ -282,6 +357,15 @@ export const convertLightmappedMaterials = (
       ) {
         node.base = rawBaseTexture(material.map);
         node.map = null;
+      }
+      node.sourceMap = material.map;
+      if (lighting !== undefined) {
+        // A lit interior surface takes generated maps (`material-maps.ts`); disposing the material frees them.
+        const target = node;
+        lighting.trackMaterialMaps(target);
+        target.addEventListener('dispose', () => {
+          lighting.untrackMaterialMaps(target);
+        });
       }
 
       converted.set(material, node);

@@ -103,29 +103,45 @@ jobs:
           tag="botzin-site-$BOTZIN_VERSION"
           existing=$(jq -c --arg tag "$tag" '.[] | select(.tag_name == $tag)' <<< "$releases")
           previous=$(jq -r '[.[] | select(.draft == false and (.tag_name | startswith("botzin-site-")))][0].tag_name // empty' <<< "$releases")
-          if [[ -n "$existing" ]] && jq -e '.draft' <<< "$existing" >/dev/null; then
-            test "$(jq -r .target_commitish <<< "$existing")" = "$RELEASE_SHA" || { echo "Draft $tag belongs to a different commit" >&2; exit 1; }
-            echo "draft=true" >> "$GITHUB_OUTPUT"
-            asset=$(jq -r '.assets[] | select(.name == "site.tar.zst" and .state == "uploaded" and .size > 0) | .id' <<< "$existing")
-            if [[ -n "$asset" ]]; then
-              gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/site.tar.zst"
-              mkdir -p work/cloudflare-site
-              tar --zstd -xf "$RUNNER_TEMP/site.tar.zst" -C work/cloudflare-site
+          # A split archive is complete only once its checksums have been uploaded.
+          restore_site() {
+            local metadata=$1 dest=$2 path="$RUNNER_TEMP/site-parts"
+            mkdir -p "$dest" "$path"
+            local whole sums
+            whole=$(jq -r '.assets[] | select(.name == "site.tar.zst" and .state == "uploaded" and .size > 0) | .id' <<< "$metadata")
+            sums=$(jq -r '.assets[] | select(.name == "site.parts.sha256" and .state == "uploaded") | .id' <<< "$metadata")
+            if [[ -n "$whole" ]]; then
+              gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$whole" | tar --zstd -xf - -C "$dest"
+            elif [[ -n "$sums" ]]; then
+              gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$sums" > "$path/site.parts.sha256"
+              while read -r hash name; do
+                [[ "$hash" =~ ^[0-9a-f]{64}$ && "$name" =~ ^site[.]tar[.]zst[.][0-9]{3}$ ]] || exit 1
+                id=$(jq -er --arg name "$name" '.assets[] | select(.name == $name and .state == "uploaded") | .id' <<< "$metadata")
+                gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$path/$name"
+              done < "$path/site.parts.sha256"
+              (cd "$path" && sha256sum --check --strict site.parts.sha256 && cat site.tar.zst.[0-9][0-9][0-9] | tar --zstd -xf - -C "$dest")
+              rm -r "$path"
+            else
+              echo "Archive has no complete upload" >&2
+              return 1
+            fi
+          }
+          if [[ -n "$existing" ]]; then
+            if jq -e '.draft' <<< "$existing" >/dev/null; then
+              test "$(jq -r .target_commitish <<< "$existing")" = "$RELEASE_SHA" || exit 1
+              echo "draft=true" >> "$GITHUB_OUTPUT"
+            else
+              test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$RELEASE_SHA" || exit 1
+            fi
+            if jq -e 'any(.assets[]; .state == "uploaded" and (.name == "site.tar.zst" or .name == "site.parts.sha256"))' <<< "$existing" >/dev/null; then
+              restore_site "$existing" "$PWD/work/cloudflare-site"
               echo "reuse=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-          elif [[ -n "$existing" ]]; then
-            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$RELEASE_SHA" || { echo "Existing $tag belongs to a different commit" >&2; exit 1; }
-            mkdir -p work/cloudflare-site
-            gh release download "$tag" -p site.tar.zst -D "$RUNNER_TEMP"
-            tar --zstd -xf "$RUNNER_TEMP/site.tar.zst" -C work/cloudflare-site
-            echo "reuse=true" >> "$GITHUB_OUTPUT"
-            exit 0
+            jq -e '.draft' <<< "$existing" >/dev/null
           fi
           if [[ -n "$previous" ]]; then
-            gh release download "$previous" -p site.tar.zst -D "$RUNNER_TEMP"
-            mkdir "$RUNNER_TEMP/previous"
-            tar --zstd -xf "$RUNNER_TEMP/site.tar.zst" -C "$RUNNER_TEMP/previous"
+            restore_site "$(jq -c --arg tag "$previous" '.[] | select(.tag_name == $tag)' <<< "$releases")" "$RUNNER_TEMP/previous"
           fi
       # spec: docs/specs/release/versions.md#static-release-staging
       # Retention (owner, 2026-12-01): the new client plus the older clients a room or match exists on right now. Fail
@@ -162,6 +178,19 @@ jobs:
           echo "$recipes  docs/upscaling/reviewed-textures.jsonl" | sha256sum --check --strict
           gh release download "texture-pack-$pin" --repo "$GITHUB_REPOSITORY" --pattern texture-pack.tar.zst --dir "$RUNNER_TEMP"
           echo "$pin  $RUNNER_TEMP/texture-pack.tar.zst" | sha256sum --check --strict
+      - name: Fetch generated material maps
+        if: steps.archives.outputs.reuse != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pin=$(jq -er '.sha256 | select(test("^[0-9a-f]{64}$"))' apps/game/material-pack.json)
+          recipes=$(jq -er '.recipesSha256 | select(test("^[0-9a-f]{64}$"))' apps/game/material-pack.json)
+          echo "$recipes  docs/upscaling/reviewed-material-maps.jsonl" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/material-pack"
+          gh release download "material-pack-$pin" --repo "$GITHUB_REPOSITORY" --pattern 'material-pack.tar.zst.*' --dir "$RUNNER_TEMP/material-pack"
+          cat "$RUNNER_TEMP"/material-pack/material-pack.tar.zst.* > "$RUNNER_TEMP/material-pack.tar.zst"
+          echo "$pin  $RUNNER_TEMP/material-pack.tar.zst" | sha256sum --check --strict
+          rm -r "$RUNNER_TEMP/material-pack"
       - name: Build the stamped release and retain immutable versions
         if: steps.archives.outputs.reuse != 'true'
         env:
@@ -174,6 +203,9 @@ jobs:
           cp -R originals/game/base work/assets
           tar --zstd -xf originals/release/browser-inputs.tar.zst
           tar --zstd -xf "$RUNNER_TEMP/texture-pack.tar.zst"
+          rm "$RUNNER_TEMP/texture-pack.tar.zst"
+          tar --zstd -xf "$RUNNER_TEMP/material-pack.tar.zst"
+          rm "$RUNNER_TEMP/material-pack.tar.zst"
           # Only the game and what it loads: its workspace dependencies and the sim module, built in parallel by
           # Turbo (the game's own Astro build runs inside stage:release with the release variables).
           pnpm exec turbo run generate --filter=@botzin/game
@@ -200,6 +232,7 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
           pnpm --filter @botzin/game run stage:release "$BOTZIN_VERSION" "${previous[@]}" "${retain[@]}"
+          rm -rf work/converted/material-maps "$RUNNER_TEMP/previous"
           pnpm --filter @botzin/pwa-stage start --root work/cloudflare-site
       - name: Verify stable pins and the sealed offline download
         run: |
@@ -235,7 +268,18 @@ jobs:
             # Keep aliases and retained copies of identical textures as hard links inside the recovery archive.
             hardlink --content work/cloudflare-site
             tar --zstd -cf "$RUNNER_TEMP/site.tar.zst" -C work/cloudflare-site .
-            gh release upload "$tag" "$RUNNER_TEMP/site.tar.zst" --clobber
+            if (( $(stat -c %s "$RUNNER_TEMP/site.tar.zst") < 2147483648 )); then
+              gh release upload "$tag" "$RUNNER_TEMP/site.tar.zst" --clobber
+            else
+              (
+                cd "$RUNNER_TEMP"
+                split -d -a 3 -b 1G site.tar.zst site.tar.zst.
+                rm site.tar.zst
+                sha256sum site.tar.zst.[0-9][0-9][0-9] > site.parts.sha256
+                gh release upload "$tag" site.tar.zst.[0-9][0-9][0-9] --clobber
+                gh release upload "$tag" site.parts.sha256 --clobber
+              )
+            fi
           fi
           gh release edit "$tag" --draft=false --latest=false
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$RELEASE_SHA"

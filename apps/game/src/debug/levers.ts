@@ -4,7 +4,7 @@ import { parseLeversParam } from '@botzin/levers/url';
 import { createLogger } from '@botzin/log/logger';
 
 // Installs the lever registry for a debug build opened with `?debug` (ADR 0019 Decisions 3-4; T-391): creates it, binds
-// the engine's own groups (the `test` group) and hands scenes a binder and the URL settings. The page mounts the
+// the engine's own groups and hands scenes a binder and the URL settings. The page mounts the
 // Inspector panel after activation when `?inspector` asks for it. It returns the
 // console commands for `window.botzin.levers`. The owner (`Game.tsx`) calls `dispose` on unmount. Reached only by
 // `await import()` behind `DEBUG_BUILD && ?debug`, so it and the registry never enter a production bundle.
@@ -13,6 +13,15 @@ import type { EngineLevers } from '../engine/engine.ts';
 
 import { cell } from '../engine/lever-cell.ts';
 import { setDebugTextureQuality } from '../engine/player-graphics.ts';
+import {
+  materialMapBindings,
+  materialMapLevers
+} from '../engine/textures/material-map-params.ts';
+import {
+  materialMapTuning,
+  readMaterialMapSettings,
+  setMaterialMapSettings
+} from '../engine/textures/material-map-settings.ts';
 import { attachDebugOptions, detachDebugOptions } from './option-bindings.ts';
 import { createTestState, testLevers } from './test-levers.ts';
 
@@ -57,7 +66,10 @@ export const installLevers = ({
     warn
   });
   const state = createTestState();
+  const previousTuning = { ...materialMapTuning };
+  const previousMaps = readMaterialMapSettings();
   const unbind = [
+    registry.bind(materialMapLevers, materialMapBindings),
     registry.bind(testLevers, {
       gain: cell(state, 'gain'),
       mode: cell(state, 'mode'),
@@ -84,6 +96,8 @@ export const installLevers = ({
     commands: registry.commands,
     /** Removes the panel's groups, unbinds every engine group and drops the registry. */
     dispose: () => {
+      Object.assign(materialMapTuning, previousTuning);
+      setMaterialMapSettings(previousMaps);
       setDebugTextureQuality(undefined);
       detachDebugOptions(registry.commands);
       unmount?.();

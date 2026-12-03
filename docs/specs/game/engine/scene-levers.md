@@ -31,7 +31,7 @@ contract, the registry and the console commands are on the levers page.
 - **No lever changes what the simulation reads in a networked match** (INV-LEVERS-001). Sim content levers exist only in a
   local debug match scene.
 - **As built (T-391).** The page (`shell/Game.tsx`) installs the registry in a debug session before the engine
-  (`debug/levers.ts` `installLevers`, which binds only the engine's own `test` group) and passes its binder to the
+  (`debug/levers.ts` `installLevers`, which binds the engine's `test` and `materialMaps` groups) and passes its binder to the
   engine as `debug.levers` (`EngineLevers`). A scene reads `context.debug?.levers`:
   with none (no debug session, or a production build, where the registry module is never imported) it binds nothing and
   throws nothing. The match (`scenes/match/scene.ts` `bindScopedLevers`) binds the groups of `scenes/match/match-params.ts`
@@ -56,7 +56,19 @@ contract, the registry and the console commands are on the levers page.
   `matchSceneOf` also exposes the `perf` probe and every seam a body names (`seams`), and re-exposes them on the first
   frame, as it does `graphics`.
 
+## Generated material maps
+
+The engine exposes internal controls for generated surface maps. `normal`, `roughness` and `height` independently enable generated maps.
+All three start off. `normalMethod` selects `learned` (NormalV3, the default) or `sobel` without enabling normals.
+The renderer reads the initial snapshot and subscribes to subsequent changes. An enabled channel uses the generated
+map only when the source material leaves that channel free. The renderer requests only the selected normal variant.
+The shading controls `bumpScale`, `normalStrength`, `relief` and `specular` default to 1. They adjust the appearance of enabled maps without triggering downloads.
+The debug registry exposes these parameters under `materialMaps` for the duration of the debug session.
+
 ## Covers
+
+- `apps/game/src/engine/textures/material-map-settings.ts` the internal renderer parameters
+- `apps/game/src/engine/textures/material-map-params.ts` the debug lever definitions and bindings
 
 - `apps/game/src/scenes/match/match-params.ts` the lever groups the match binds, and `bindMatchLevers`
 - `apps/game/src/engine/lever-cell.ts` the binding over one key of a params record

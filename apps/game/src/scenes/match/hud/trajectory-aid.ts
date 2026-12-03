@@ -17,7 +17,6 @@ import {
   positionGeometry,
   select,
   storage,
-  texture,
   uniform,
   uv,
   vec3,
@@ -35,10 +34,10 @@ import {
   SrcAlphaFactor,
   SRGBColorSpace,
   StorageBufferAttribute,
-  type Texture,
   ZeroFactor
 } from 'three/webgpu';
 
+import { createHudSampler, type HudImage } from './hud-sampler.ts';
 import { trajectoryAidParams } from './trajectory-aid-params.ts';
 
 /** The floats of the aid's end record: `hit, x, y, z, nx, ny, nz, 0` (`PATH_END_FLOATS` of `scenes/match/sim/sim-wasm.ts`). */
@@ -102,8 +101,8 @@ export const createTrajectoryAid = ({
   map,
   spotMap
 }: {
-  readonly map: Texture;
-  readonly spotMap?: Texture;
+  readonly map: HudImage;
+  readonly spotMap?: HudImage;
 }) => {
   const geometry = new InstancedBufferGeometry();
 
@@ -131,12 +130,15 @@ export const createTrajectoryAid = ({
   geometry.setAttribute('aidSamples', samplesBuffer);
   geometry.instanceCount = 0;
 
-  map.flipY = false;
   // The original modulates the texel with white in its 8-bit framebuffer (`glColor4f(1,1,1,1)`, `GL_MODULATE`, `bin:0x4e7310`,
   // `0x4e8389..0x4e839e`): the stored colour comes out unchanged. The pipeline encodes linear light to sRGB at the output, so the
   // texture is read as sRGB (decoded to linear) and the encode gives the stored bytes back (T-172: `(234, 18, 18)` came out
   // `(246, 75, 75)` with the raw read).
-  map.colorSpace = SRGBColorSpace;
+  const dot = createHudSampler(map, SRGBColorSpace);
+  const spot =
+    spotMap === undefined
+      ? undefined
+      : createHudSampler(spotMap, SRGBColorSpace);
 
   const halfSize = uniform(trajectoryAidParams.halfSize);
   /** The instance that is the end marker, or -1: its slot holds the lifted hit point and the surface normal (in the direction slots). */
@@ -180,8 +182,8 @@ export const createTrajectoryAid = ({
   const world = centre
     .add(right.mul(corner.x.mul(half)))
     .add(up.mul(corner.y.mul(half)));
-  const dotSample = texture(map, uv());
-  const spotSample = texture(spotMap ?? map, uv());
+  const dotSample = dot.node.sample(uv());
+  const spotSample = (spot ?? dot).node.sample(uv());
   const sample = select(isSpot, spotSample, dotSample);
 
   // Torque `(x, y, z)` to scene `(x, z, -y)`.
@@ -202,11 +204,6 @@ export const createTrajectoryAid = ({
   // The original framebuffer has no alpha (CreatePixelFormat, bin:0x5c9f30).
   material.blendSrcAlpha = ZeroFactor;
   material.blendDstAlpha = OneFactor;
-
-  if (spotMap !== undefined) {
-    spotMap.flipY = false;
-    spotMap.colorSpace = SRGBColorSpace;
-  }
 
   /** Whether the last path ended on a hit, the ceiling it was drawn for, and the marker's place (Torque axes). */
   let spotActive = false;
@@ -276,6 +273,10 @@ export const createTrajectoryAid = ({
     opacity.value = trajectoryAidParams.opacity;
     mesh.visible =
       visible && trajectoryAidParams.show && (drawn > 0 || spotActive);
+    if (mesh.visible) {
+      if (drawn > 0) dot.use();
+      if (spotActive) spot?.use();
+    }
   };
 
   /** The marker as drawn now, for the test seam: whether it shows and its centre and normal in Torque axes. */
@@ -304,8 +305,8 @@ export const createTrajectoryAid = ({
   const dispose = () => {
     geometry.dispose();
     material.dispose();
-    map.dispose();
-    spotMap?.dispose();
+    dot.dispose();
+    spot?.dispose();
   };
 
   return { count, dispose, mesh, positions, spotState, update, upload };

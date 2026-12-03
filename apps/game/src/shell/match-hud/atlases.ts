@@ -7,9 +7,11 @@
 // atlas draws no icon and takes no space, so nothing shifts when one arrives.
 import type { HudAtlases } from '@botzin/ui/atlases';
 
-import { createSignal, onSettled } from 'solid-js';
+import { createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
 
-import { pageUiBundle } from './ui-bundle.ts';
+import { gameFileUrl } from '../../engine/assets/game-files.ts';
+import { createTextureQuality } from '../hud/texture-quality.ts';
+import { isAtlasManifest, pageUiBundle } from './ui-bundle.ts';
 
 /**
  * The HUD's atlases: none at first, then the bundle's. A load that lands after the owner was disposed is
@@ -20,6 +22,59 @@ import { pageUiBundle } from './ui-bundle.ts';
  */
 export const createHudAtlases = (): HudAtlases => {
   const [atlases, setAtlases] = createSignal<HudAtlases>({});
+
+  const quality = createTextureQuality();
+  const [reviewed, setReviewed] = createSignal<ReadonlySet<string>>();
+  const [sheetReady, setSheetReady] = createSignal(false);
+  const sheetUrl = gameFileUrl('reviewed-hud/weapons.png');
+  let sheet: HTMLImageElement | undefined;
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+    sheet = undefined;
+  });
+  /** Starts the image on its first visible reviewed cell. Classic remains visible through decode. */
+  const reviewedCellUrl = (name: string, classicUrl: string) => {
+    if (!reviewed()?.has(name)) return classicUrl;
+    if (sheetReady()) return sheetUrl;
+    if (sheet === undefined && !disposed && typeof Image !== 'undefined') {
+      sheet = new Image();
+      sheet.src = sheetUrl;
+      void sheet.decode().then(
+        () => {
+          if (!disposed) setSheetReady(true);
+        },
+        () => {
+          sheet = undefined;
+        }
+      );
+    }
+    return classicUrl;
+  };
+  let load: Promise<ReadonlySet<string>> | undefined;
+  createEffect(
+    () => quality() !== 'classic',
+    (enabled) => {
+      if (!enabled) return;
+      load ??= fetch(gameFileUrl('reviewed-hud/weapons.json')).then(
+        async (response) => {
+          if (!response.ok) throw new Error(String(response.status));
+          const manifest: unknown = await response.json();
+          if (!isAtlasManifest(manifest))
+            throw new Error('Invalid reviewed weapon atlas');
+          return new Set(Object.keys(manifest.cells));
+        }
+      );
+      void load.then(
+        (cells) => {
+          if (!disposed) setReviewed(cells);
+        },
+        () => {
+          load = undefined;
+        }
+      );
+    }
+  );
 
   onSettled(() => {
     let cancelled = false;
@@ -50,7 +105,13 @@ export const createHudAtlases = (): HudAtlases => {
      * @returns the atlas
      */
     get weapons() {
-      return atlases().weapons;
+      const classic = atlases().weapons;
+      if (!classic || quality() === 'classic' || !reviewed()) return classic;
+      return {
+        ...classic,
+        /** Original-only cells stay on the native atlas at every setting. */
+        urlFor: (name: string) => reviewedCellUrl(name, classic.url)
+      };
     }
   };
 };

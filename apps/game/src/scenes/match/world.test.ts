@@ -231,6 +231,8 @@ const rig = (events: Events, failing?: Failing) => {
           objects: [group('light')],
           /** Fake: register. */
           register: () => undefined,
+          /** Fake: the scene's generated-map binder. */
+          setMaterialMapBinder: () => undefined,
           sunDirection: [0, 0, 1]
         },
         pipeline: {

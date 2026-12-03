@@ -61,10 +61,14 @@ for levers.
   declaration order and roll back the writes already made when one throws. They resolve after the next animation
   frame (or 250 ms).
 - `apps/game/src/debug/`: `debug-build.ts` (the gate), `levers.ts` (`installLevers`, called from `Game.tsx` behind
-  `DEBUG_BUILD && ?debug`), `lever-panel.ts` (the one Inspector adapter) and `test-levers.ts` (the `test` group, the
-  only group `installLevers` binds itself: a scene binds its own groups at `activate` through the binder the page passes
-  the engine, and `ready()` applies `?levers=` and mounts the panel after the first scene activated; T-391,
-  [scene-levers](../specs/game/engine/scene-levers.md#rules)). `?inspector` mounts the panel; without it only the console commands exist.
+  `DEBUG_BUILD && ?debug`), `lever-panel.ts` (the Inspector adapter) and `test-levers.ts` (the test group).
+  The engine binds `test` and `materialMaps` at installation. Scenes bind their own groups and apply the URL
+  settings during startup. `ready()` applies them for scenes without a startup settings step and mounts the panel
+  when `?inspector` is present. [Scene lever lifecycle](../specs/game/engine/scene-levers.md#rules).
+- The engine's `materialMaps` group exposes generated maps for developer evaluation. For example,
+  `window.botzin.levers.setMany({ 'materialMaps.normal': true, 'materialMaps.normalMethod': 'sobel' })`
+  selects Sobel normals. Set `materialMaps.roughness` and `materialMaps.height` independently. The same keys work
+  in the JSON passed to `?debug&levers=`. [Defaults and renderer behavior](../specs/game/engine/scene-levers.md#generated-material-maps).
 - The `cpu` group (T-521, scope `content`) is bound by the local match only, over the simulation's
   `botzin_sim_cpu_tuning_*` exports (`sim-wasm.ts` `cpuTuning`, `scene.ts` `bindScopedLevers`). A networked match has
   no local session, so a write throws a clear error (the simulation also refuses a rollback session, code 12).

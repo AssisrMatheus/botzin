@@ -9,3 +9,17 @@ The [release procedure](../architecture/cloudflare.md#reviewed-texture-pack) pin
 The bake covers all 352 reviewed world textures, including 217 image slots across 125 textured models. The release audit verified all 966 distinct reviewed outputs against the archive and staged site. A real NVIDIA Ampere browser match kept drawing for 113 frames with two replacements held. Across 296 replacements there were zero stale swaps, including when leaving a scene with requests in flight.
 
 The largest reviewed file is the High building D model (21.17 MiB), including 18 textures and about 3 MiB of geometry and metadata. The largest individual reviewed runtime texture is 4.78 MiB. On the selected 2048 × 2048 oldpaint1 wall, direct Ultra encoding produced a 4.76 MiB mipmapped KTX2 at 43.53 dB RGB PSNR against the reviewed master. Squoosh WebP quality 99 produced a 2.48 MiB browser image. Encoding that image with the same UASTC settings produced a 4.73 MiB KTX2 at 41.37 dB. The bake uses the reviewed master directly.
+
+The renderer now has independent internal switches for generated normal, roughness and height maps, all off by default.
+Developers can select learned or Sobel normals through the same debug registry. The
+[material map lever contract](../specs/game/engine/scene-levers.md#generated-material-maps) describes the settings.
+
+All 352 world sources have four generated companion PNGs: NormalV3, Sobel normal, roughness and height. The exporter records every source path and hash without reading review-board PBR choices. The game keeps the two normal methods independently addressable. The portable [recipes](../upscaling/reviewed-material-maps.jsonl) and [release inputs](../architecture/cloudflare.md#generated-material-map-pack) reproduce the pack from the original exports.
+
+The follow-up HUD pack includes the turn and damage font imagery, radar and compass, aiming reticles and selected weapon art. All 528 nearest-neighbor review decisions mean Classic at every texture quality. Of those, 28 are world textures. For models with mixed choices the bake preserves each affected image’s encoded Classic bytes. The weapon atlas has 58 reviewed states and 19 states that continue to use Classic. The sky and effect assets include 55 sky inputs, 24 particle inputs, 16 FX inputs and nine environment inputs. The generated Space World starfield has no standalone reviewed star texture.
+
+On the RTX 3070, a Classic lightning strike fetched no frames. A High strike requested the authored three-frame sequence and drew 478 segments. Switching from Classic to High while aiming kept all seven trajectory dots visible. The release staging audit matched all 4,128 optional KTX2 files to their local bake and confirmed that the offline download excludes the generated maps and their index.
+
+Both world_1 (Classic quality) and Dead Colony (High) passed all 46 material-map GPU checks. Packing the enabled terrain maps into an array keeps the combined shader within the WebGPU sampler limit. The debug registry also exposes bump scale, normal strength, baked relief and specular gain for in-game evaluation.
+
+With real-time lighting and High shadows, the terrain's roughness contribution uses the shadowed direct sun and clears when disabled. The RTX 3070 check passed six assertions. Shape maps follow the source texture's UV channel, repeat, offset and rotation.

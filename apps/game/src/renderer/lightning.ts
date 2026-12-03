@@ -30,6 +30,7 @@ import {
   mix,
   positionGeometry,
   sRGBTransferEOTF,
+  texture,
   uniform,
   vec3
 } from 'three/tsl';
@@ -46,11 +47,15 @@ import {
   OneFactor,
   type PerspectiveCamera,
   SrcAlphaFactor,
+  type Texture,
+  type TextureNode,
   Vector3
 } from 'three/webgpu';
 
+import type { WorldTextures } from '../engine/textures/world-textures.ts';
 import type { LightningDesc } from '../render-kit/world/map-environment.ts';
 
+import { gameFileUrl } from '../engine/assets/game-files.ts';
 import { flashEvents } from '../render-kit/stack/features/particles/flash-events.ts';
 import { lightningParams } from './lightning-params.ts';
 
@@ -177,6 +182,118 @@ export const ruleBlock = (rule: LightningDesc, target: Float32Array) => {
   return target;
 };
 
+/** The converted strike material list contains the frames in authored DML order. */
+const lightningFrameUrls = async (list: string) => {
+  const name = list.split('/').pop() ?? '';
+  const route = gameFileUrl(`environment/${name.replace(/\.dml$/iu, '.json')}`);
+  const response = await fetch(route);
+  if (!response.ok)
+    throw new Error(
+      `Lightning frame list ${route}: ${String(response.status)}`
+    );
+  const data: unknown = await response.json();
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    !('textures' in data) ||
+    !Array.isArray(data.textures) ||
+    data.textures.length === 0
+  ) {
+    throw new Error(`Invalid lightning frame list ${route}`);
+  }
+  return (data.textures as unknown[]).map((entry) => {
+    if (
+      !entry ||
+      typeof entry !== 'object' ||
+      !('file' in entry) ||
+      typeof entry.file !== 'string'
+    ) {
+      throw new Error(`Invalid lightning frame in ${route}`);
+    }
+    return gameFileUrl(`environment/${entry.file.split('/').pop() ?? ''}`);
+  });
+};
+
+/** Demand-loaded frames of a reviewed bolt. Classic uses the stock plain ribbon. */
+// spec: docs/specs/game/engine/asset-loading.md#required-and-deferred
+const strikeFrames = (
+  list: string,
+  textures: Pick<WorldTextures, 'loadTexture' | 'quality'>,
+  warn: (message: string) => void
+) => {
+  let frames: Texture[] = [];
+  let epoch = 0;
+  let requested = false;
+  let failed = false;
+
+  /** Releases finished frames and prevents outstanding requests from attaching. */
+  const clear = () => {
+    epoch += 1;
+    requested = false;
+    failed = false;
+    for (const frame of frames) frame.dispose();
+    frames = [];
+  };
+
+  /** Preserves the plain ribbon while the list and frames are loading. */
+  const load = async (generation: number) => {
+    const urls = await lightningFrameUrls(list);
+    if (generation !== epoch) return;
+    if (textures.quality() === 'classic') {
+      clear();
+      return;
+    }
+    const loaded = await Promise.allSettled(
+      urls.map((url) => textures.loadTexture(url))
+    );
+    const ready: Texture[] = [];
+    for (const result of loaded) {
+      if (result.status === 'fulfilled') ready.push(result.value);
+    }
+    if (
+      generation !== epoch ||
+      textures.quality() === 'classic' ||
+      ready.length !== urls.length
+    ) {
+      for (const frame of ready) frame.dispose();
+      if (generation !== epoch) return;
+      if (textures.quality() === 'classic') {
+        clear();
+        return;
+      }
+      throw new Error(`Could not load the frames of ${list}`);
+      return;
+    }
+    frames = ready;
+  };
+
+  return {
+    clear,
+    /** Picks a frame over the lifetime of the youngest visible strike. */
+    frame: (visible: boolean, phase: number) => {
+      if (!visible && failed) clear();
+      if (!visible && !requested) return undefined;
+      if (textures.quality() === 'classic') {
+        if (requested) clear();
+        return undefined;
+      }
+      if (!requested && visible) {
+        requested = true;
+        const generation = epoch;
+        void load(generation).catch((error: unknown) => {
+          if (generation === epoch) {
+            failed = true;
+            warn(String(error));
+          }
+        });
+      }
+      return frames[
+        Math.min(frames.length - 1, Math.floor(phase * frames.length))
+      ];
+    }
+  };
+};
+
 /**
  * Builds the map's `Lightning`. `seed` is the match seed, `groundAt(x, y, top, bottom)` the `z` of the first static
  * collision or water surface on the vertical segment (`processEvent`'s `castRay`, mask static collision plus water), with
@@ -186,9 +303,11 @@ export const createLightning = ({
   bridge,
   groundAt,
   onThunder,
+  onUnavailable,
   rule,
   seed,
-  target
+  target,
+  textures
 }: {
   readonly bridge: LightningBridge;
   readonly groundAt: (
@@ -198,6 +317,8 @@ export const createLightning = ({
     bottom: number
   ) => number;
   readonly onThunder: (cue: ThunderCue) => void;
+  /** Reports a failed optional frame load while the plain bolt stays visible. */
+  readonly onUnavailable?: (message: string) => void;
   readonly rule: LightningDesc;
   readonly seed: readonly [number, number];
   /**
@@ -205,6 +326,8 @@ export const createLightning = ({
    * session's state, T-235), or returns false for no target; asked once per strike, on the sim tick that fires it.
    */
   readonly target?: (index: number, out: Float32Array) => boolean;
+  /** The scene loader for reviewed strike frames. */
+  readonly textures?: Pick<WorldTextures, 'loadTexture' | 'quality'>;
 }) => {
   const block = new Float32Array(PARAM_FLOATS);
   const geometry = new InstancedBufferGeometry();
@@ -218,6 +341,10 @@ export const createLightning = ({
       new Float32Array([0, -1, 0, 0, 1, 0, 1, -1, 0, 1, 1, 0]),
       3
     )
+  );
+  geometry.setAttribute(
+    'uv',
+    new BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), 2)
   );
   geometry.setIndex([0, 1, 2, 2, 1, 3]);
   geometry.setAttribute('segA', new InterleavedBufferAttribute(buffer, 4, 0));
@@ -258,7 +385,13 @@ export const createLightning = ({
   const linear = sRGBTransferEOTF(colour.rgb) as Node<'vec3'>;
   const material = new MeshBasicNodeMaterial();
 
-  material.colorNode = mix(colour.rgb, linear, decode).mul(intensity);
+  const plain = mix(colour.rgb, linear, decode).mul(intensity);
+  const animation =
+    textures && onUnavailable && rule.strikeTexture
+      ? strikeFrames(rule.strikeTexture, textures, onUnavailable)
+      : undefined;
+  let sample: TextureNode | undefined;
+  material.colorNode = plain;
   material.opacityNode = colour.a;
   material.positionNode = vec3(vertex.x, vertex.z, vertex.y.negate());
   material.transparent = true;
@@ -407,6 +540,7 @@ export const createLightning = ({
     }
 
     let offset = 0;
+    let youngest = deathAge;
 
     for (const slot of slots) {
       if (!slot.active) {
@@ -419,6 +553,7 @@ export const createLightning = ({
         slot.records = 0;
         continue;
       }
+      youngest = Math.min(youngest, age);
       const room = (CAPACITY - offset) * RECORD_FLOATS;
       const count = Math.min(
         bridge.emit(seed, slot.index, age, slot.end),
@@ -438,6 +573,21 @@ export const createLightning = ({
     geometry.instanceCount = drawn;
     buffer.needsUpdate = drawn > 0;
     mesh.visible = drawn > 0;
+    const frame = animation?.frame(
+      mesh.visible,
+      Math.max(0, youngest / deathAge)
+    );
+    if (frame && !sample) {
+      sample = texture(frame);
+      material.colorNode = plain.mul(sample.rgb);
+      material.needsUpdate = true;
+    } else if (sample && frame) {
+      sample.value = frame;
+    } else if (sample) {
+      sample = undefined;
+      material.colorNode = plain;
+      material.needsUpdate = true;
+    }
   };
 
   /**
@@ -497,6 +647,7 @@ export const createLightning = ({
 
   /** Frees the geometry (with its instance buffer), the material and the module's scratch buffers. */
   const dispose = () => {
+    animation?.clear();
     geometry.dispose();
     material.dispose();
     bridge.dispose();

@@ -149,8 +149,29 @@ export const difficultyChecks = async (
     await waitFor(browser, READY, `the ${room.name} match`);
     const reading = await charge(browser);
 
-    readings.set(room.name, reading);
     await browser.run(['screenshot', `${shotDir}/difficulty-${room.name}.png`]);
+    if (room.name === 'novice') {
+      await browser.evaluate(
+        "performance.clearResourceTimings(); performance.setResourceTimingBufferSize(4096); window.botzin.graphics.set('textureQuality', 'high')"
+      );
+      await waitFor(
+        browser,
+        `['compass','radar_base','reticle','reticlespot'].every(stem =>
+        performance.getEntriesByType('resource').some(entry => entry.responseStatus === 200 && entry.name.endsWith('/reviewed-hud/' + stem + '.low.ktx2')))`,
+        'the visible HUD KTX2 replacements'
+      );
+      const swapped = await browser.evaluate<Reading>(READ);
+      add(
+        'reviewed radar and trajectory textures arrive during a live shot preview',
+        swapped?.visible === true && swapped.dots === reading.dots,
+        JSON.stringify(swapped)
+      );
+      await browser.evaluate(
+        "window.botzin.graphics.set('textureQuality', 'classic')"
+      );
+    }
+
+    readings.set(room.name, reading);
     add(
       `${room.name}: the snapshot's trajectory ceiling is ${String(room.ceiling)} (Bot01, no account bonus)`,
       Math.abs(reading.ceiling - room.ceiling) < 1e-6,

@@ -1064,6 +1064,7 @@ export const composeMatch = async (
     /** The session a strike asks for its bot target (the local one, or the rollback one). */
     session: () => simLoop.session() ?? matchNet.session(),
     terrainCast,
+    textures,
     waters: mapEnvironment.waters
   });
   const matchEffects = modules.createMatchEffects({

@@ -12,7 +12,6 @@ import {
   length,
   Loop,
   select,
-  texture,
   textureLoad,
   trunc,
   uniform,
@@ -47,6 +46,7 @@ import type { CombatFeedbackAtlas } from './combat-feedback-font.ts';
 import { cameraViewInverse } from '../../../renderer/camera-view.ts';
 import { combatFeedbackLabel } from './combat-feedback-rules.ts';
 import { GLYPH_COLUMNS, packGlyphBuckets } from './glyph-buckets.ts';
+import { createHudSampler } from './hud-sampler.ts';
 import {
   CONE_SLACK,
   plateBoxOf,
@@ -176,6 +176,13 @@ export const createCombatFeedback = (
     .clamp(0, GLYPH_COLUMNS - 1)
     .toInt();
   const layer = varying(attribute('slot', 'float')).toInt();
+  const [damage, heal, item] = atlas.faces;
+  const maps = [
+    createHudSampler(damage.texture),
+    createHudSampler(heal.texture),
+    createHudSampler(item.texture)
+  ] as const;
+  const [damageMap, healMap, itemMap] = maps;
   const sample = Fn(() => {
     const range = textureLoad(table, ivec2(column, 0)).depth(layer);
     const result = vec4(0).toVar();
@@ -191,15 +198,30 @@ export const createCombatFeedback = (
             .and(xy.x.lessThan(rect.z))
             .and(xy.y.lessThan(rect.w)),
           () => {
-            const origin = textureLoad(table, ivec2(i, 2)).depth(layer).xy;
-            const pixel = origin.add(xy.floor()).add(0.5);
-            const ink = texture(
-              atlas.texture,
-              vec2(
-                pixel.x.div(atlas.width),
-                float(1).sub(pixel.y.div(atlas.height))
-              )
-            ).level(float(0));
+            const origin = textureLoad(table, ivec2(i, 2)).depth(layer);
+            const pixel = origin.xy.add(xy);
+            const ink = vec4(0).toVar();
+            If(origin.z.equal(0), () => {
+              ink.assign(
+                damageMap.node
+                  .sample(pixel.div(vec2(damage.width, damage.height)))
+                  .level(float(0))
+              );
+            })
+              .ElseIf(origin.z.equal(1), () => {
+                ink.assign(
+                  healMap.node
+                    .sample(pixel.div(vec2(heal.width, heal.height)))
+                    .level(float(0))
+                );
+              })
+              .Else(() => {
+                ink.assign(
+                  itemMap.node
+                    .sample(pixel.div(vec2(item.width, item.height)))
+                    .level(float(0))
+                );
+              });
             const a = ink.a.mul(opacity);
             result.assign(
               vec4(ink.rgb.mul(a), a).add(result.mul(float(1).sub(a)))
@@ -235,12 +257,14 @@ export const createCombatFeedback = (
   const push = (event: Extract<GameEvent, { kind: 'combatFeedback' }>) => {
     const label = combatFeedbackLabel(event.feedback, event.amount);
     const face = atlas.faces[label.face];
+    maps[label.face].use();
     const bounds = packGlyphBuckets(
       layout,
       next,
       face.metrics,
-      face.row,
-      label.text
+      0,
+      label.text,
+      label.face
     );
     table.addLayerUpdate(next);
     table.needsUpdate = true;
@@ -381,7 +405,7 @@ export const createCombatFeedback = (
       geometry.dispose();
       material.dispose();
       table.dispose();
-      atlas.texture.dispose();
+      for (const map of maps) map.dispose();
     },
     mesh,
     pushConfirmed,

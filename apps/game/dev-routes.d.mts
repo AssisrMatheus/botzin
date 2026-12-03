@@ -21,7 +21,9 @@ export declare const devShapes: () => unknown;
 export declare const devFeatureManifest: () => Record<string, unknown>;
 
 /** Every route a released page may request below its game files root, with the file that answers it. */
-export declare const listReleaseRoutes: () => Map<string, string>;
+export declare const listReleaseRoutes: (options?: {
+  readonly materialMaps?: boolean;
+}) => Map<string, string>;
 
 /** The texture index the renderer reads once (`/__dev/texture-variants.json`). */
 export declare const textureVariantIndex: () => {

@@ -19,9 +19,9 @@ export const menuArtRoot = (locale: string) =>
 export const inventoryArtUrl = (
   artRoot: string,
   id: number,
-  large: boolean
+  large: boolean,
+  quality = readTextureQuality()
 ) => {
-  const folder =
-    readTextureQuality() === 'classic' ? 'inventory' : 'reviewed/inventory';
+  const folder = quality === 'classic' ? 'inventory' : 'reviewed/inventory';
   return `${artRoot}/${folder}/${String(id)}${large ? '_big' : ''}.png`;
 };

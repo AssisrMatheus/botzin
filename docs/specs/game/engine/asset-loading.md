@@ -109,6 +109,8 @@ The plan names required bundles in `blocking` and upcoming bundles in `prefetch`
 
 The match reads individual files from the pinned game-files route. Its first-frame world and roster are required. Footprints and combat effects start on `scene:ready` and emit `asset:prefetch` followed by `asset:ready` or `asset:failed` on the scene bus. Field items and deployed shapes load when requested by an entity. Texture and model requests emit `asset:request` with their logical URL and scheduling lane, followed by `asset:ready` or `asset:failed` when decoding settles. The background lane never contributes bytes to the initial loading bar.
 
+A reviewed lightning strike requests its animation frames when its ribbon first becomes visible. The ribbon can draw while the frames decode. Generated material maps load on demand for materials with an enabled channel. When all channels are disabled, the scene and the offline installer skip the map index and its textures.
+
 ## Sync and async access
 
 | The scene needs a bundle that is…             | It calls                             | Example                                  |

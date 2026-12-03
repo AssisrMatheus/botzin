@@ -38,3 +38,9 @@ Run `pnpm --filter @botzin/game test:classic-teams <dated-client-url> 8` for eig
 `apps/game/texture-pack.json` pins the SHA-256 of an immutable private GitHub Release asset and of the [reviewed recipes](../upscaling/reviewed-textures.jsonl). The release is tagged `texture-pack-<sha256>` and contains `texture-pack.tar.zst`. The publish job verifies both digests and extracts the texture overlay after the original browser inputs. The normal release stager indexes the individual files under the client's pinned assets version and uploads them to Cloudflare. Players request files by scene, tier and use. The archive stays on the build side.
 
 For a fresh local checkout, download the asset with `gh release download "texture-pack-<sha256>" --pattern texture-pack.tar.zst --dir work`, verify its SHA-256 against the pin, and extract it at repository root after the browser inputs. Baking a replacement produces a new archive digest and tag. A rollback restores the earlier pin and its matching recipe list.
+
+## Generated material-map pack
+
+The deployment verifies the recipe digest in `apps/game/material-pack.json`, restores the private release tagged `material-pack-<sha256>` and verifies the joined archive before extracting it. The pack contains the generated channel index and independently addressable KTX2 files for the pinned game version. The client reads the index only when a channel is enabled. Each map is served separately, so enabling roughness never downloads the normal or height data. [Generated map recipes](../upscaling/index.md#generated-material-maps).
+
+When the recovery archive reaches GitHub’s 2 GiB release-asset limit, the workflow uploads ordered 1 GiB parts and publishes the checksums after every part succeeds. Restoring a release verifies each part before extracting the archive. Older single-file archives remain readable.

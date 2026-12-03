@@ -77,8 +77,12 @@ describe('a shape template over the GPU content cache (T-390)', () => {
       /** The fixture's `model`. */
       model: () => 'baked',
       name,
+      /** The fixture's generated-map registration (no binder: nothing binds). */
+      trackMaterialMaps: () => undefined,
       /** The fixture's material registration hook. */
-      trackModelMaterial: () => undefined
+      trackModelMaterial: () => undefined,
+      /** The fixture's generated-map release. */
+      untrackMaterialMaps: () => undefined
     }) as unknown as SceneLighting;
 
   /** A source of one textured, standard-material box, with its geometry's disposal recorded. */

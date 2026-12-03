@@ -122,3 +122,27 @@ test('the aid frees the two textures it was given with itself, so a match loaded
   aid.dispose();
   expect(freed.sort()).toEqual(['map', 'spot']);
 });
+
+// spec: docs/modern-rendering/quality-tiers.md#texture-quality
+test('a hidden path needs no images and a partial preview needs only the dot', () => {
+  const requests: string[] = [];
+  /** Records the first use of each sprite. */
+  const load = (name: string) => () => {
+    requests.push(name);
+    return Promise.resolve(new Texture());
+  };
+  const aid = createTrajectoryAid({ map: load('dot'), spotMap: load('end') });
+  const hit = new Float32Array([1, 0, 0, 0, 0, 0, 1, 0]);
+  const samples = path([0.2, 0.9]);
+  aid.upload(samples, 2, 0, hit);
+  aid.update(true);
+  aid.upload(samples, 2, 0.5, hit);
+  aid.update(false);
+  expect(requests).toEqual([]);
+  aid.update(true);
+  expect(requests).toEqual(['dot']);
+  aid.upload(samples, 2, 1, hit);
+  aid.update(true);
+  expect(requests).toEqual(['dot', 'end']);
+  aid.dispose();
+});

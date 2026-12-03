@@ -7,8 +7,9 @@ import type { EventView, RenderSnapshot } from '@botzin/snapshot/types';
 import type { Object3D, PerspectiveCamera, WebGPURenderer } from 'three/webgpu';
 
 import { createLogger } from '@botzin/log/logger';
-import { TextureLoader, Vector2 } from 'three/webgpu';
+import { SRGBColorSpace, Vector2 } from 'three/webgpu';
 
+import type { WorldTextures } from '../../engine/textures/world-textures.ts';
 import type { OverlayLayer } from '../../render-kit/stack/overlay-layers.ts';
 import type { GameBus, Viewport } from '../../shell/game-bus.ts';
 import type { createControls } from './controls.ts';
@@ -73,7 +74,7 @@ export type HudDeps = Readonly<{
   /** The map's `Sky.visibleDistance`. */
   visibleDistance: number;
   /** The scene's world shape loader the wind arrow's glTF loads through (KTX2 only, `world-textures.ts`). */
-  worldShapes?: WindArrowShapes;
+  worldShapes?: Pick<WorldTextures, 'loadTexture'> & WindArrowShapes;
 }>;
 
 /** The parts that need a GPU, a file or the dev server: the real ones by default, fakes in a test. */
@@ -85,7 +86,7 @@ export type HudParts = Readonly<{
   createWindArrow: typeof createWindArrow;
   createWorldLabels: typeof createWorldLabels;
   /** The trajectory aid with its textures, or `undefined` when its dot texture is unavailable. */
-  loadAid: () => Promise<HudAid | undefined>;
+  loadAid: (textures: HudDeps['worldShapes']) => Promise<HudAid | undefined>;
   /** Loads the combat label fonts when this HUD draws combat feedback. */
   loadCombatFeedbackAtlas?: typeof loadCombatFeedbackAtlas;
   loadGuiFont: typeof loadGuiFont;
@@ -122,24 +123,23 @@ export type HudWire = Readonly<{
  * The trajectory aid (`GuiTrajectoryHud`, T-156): the dots along the turn client's predicted shot, up to the room's
  * ceiling. Spectators also load these textures from the pinned release’s game files.
  */
-const loadAid = async () =>
-  new TextureLoader()
-    .loadAsync(gameFileUrl('hud/reticle.png'))
-    .then(async (map) => {
-      // The end marker's texture (`spotbitmap`, T-172); the aid still draws its dots without it.
-      const spotMap = await new TextureLoader()
-        .loadAsync(gameFileUrl('hud/reticleSpot.png'))
-        .catch(() => undefined);
-
-      return createTrajectoryAid({ map, spotMap });
+const loadAid = (textures: HudDeps['worldShapes']) => {
+  if (!textures) return Promise.resolve(undefined);
+  return Promise.resolve(
+    createTrajectoryAid({
+      /** The dots first become visible when the room permits part of the path. */
+      map: () =>
+        textures.loadTexture(gameFileUrl('reviewed-hud/reticle.ktx2'), {
+          colorSpace: SRGBColorSpace
+        }),
+      /** Only a visible hit marker needs the endpoint sprite. */
+      spotMap: () =>
+        textures.loadTexture(gameFileUrl('reviewed-hud/reticlespot.ktx2'), {
+          colorSpace: SRGBColorSpace
+        })
     })
-    .catch((error: unknown) => {
-      log.warn('trajectory aid not loaded', {
-        message: error instanceof Error ? error.message : String(error)
-      });
-
-      return undefined;
-    });
+  );
+};
 
 /** The real parts. */
 const REAL_PARTS: HudParts = {
@@ -241,7 +241,7 @@ export const createHud = async (
 
   // The radar (T-160): `GuiRadarCtrl` drawn at the HUD's control rectangle from the original's bitmaps (dev only). A
   // missing bitmap leaves the HUD without it; it never stops the match.
-  const radarBitmaps = await parts.createRadar();
+  const radarBitmaps = await parts.createRadar(deps.worldShapes);
   const radar = radarBitmaps instanceof Error ? undefined : radarBitmaps;
 
   if (radarBitmaps instanceof Error) {
@@ -266,7 +266,7 @@ export const createHud = async (
     plates.dispose();
   });
 
-  const feedbackAtlas = await parts.loadCombatFeedbackAtlas?.();
+  const feedbackAtlas = await parts.loadCombatFeedbackAtlas?.(deps.worldShapes);
   const feedback =
     feedbackAtlas === undefined
       ? undefined
@@ -366,7 +366,7 @@ export const createHud = async (
     labels,
     /** Loads the aid and puts its mesh in the scene. */
     loadAid: async () => {
-      aid = await parts.loadAid();
+      aid = await parts.loadAid(deps.worldShapes);
 
       if (aid !== undefined) {
         const loaded = aid;

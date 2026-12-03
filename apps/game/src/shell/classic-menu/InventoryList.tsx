@@ -7,6 +7,7 @@ import {
 import { createMemo } from 'solid-js';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import { createTextureQuality } from '../hud/texture-quality.ts';
 import { inventoryArtUrl } from './menu-assets.ts';
 import { weaponManual } from './weapon-manual.ts';
 
@@ -74,6 +75,7 @@ export function InventoryList(props: {
   readonly selected: (id: number) => boolean;
   readonly shop: boolean;
 }) {
+  const quality = createTextureQuality();
   const mode = createMemo<InventoryMode>(
     () => props.mode ?? (props.shop ? 'shop' : 'avatar')
   );
@@ -125,7 +127,8 @@ export function InventoryList(props: {
         iconSrc: inventoryArtUrl(
           props.artRoot,
           item.id,
-          currentMode === 'shop'
+          currentMode === 'shop',
+          quality()
         ),
         id: item.id,
         iq: item.iq,

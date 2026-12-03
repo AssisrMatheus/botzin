@@ -27,16 +27,18 @@ import {
   RenderTarget,
   Scene,
   SrcAlphaFactor,
-  Texture,
+  type Texture,
   UnsignedByteType,
   Vector2,
   Vector4,
   type WebGPURenderer
 } from 'three/webgpu';
 
+import type { WorldTextures } from '../../../engine/textures/world-textures.ts';
 import type { OverlayLayer } from '../../../render-kit/stack/overlay-layers.ts';
 
 import { gameFileUrl } from '../../../engine/assets/game-files.ts';
+import { onTexturePixelsReplaced } from '../../../engine/textures/live-textures.ts';
 import {
   type ScalarNode,
   scalarUniform
@@ -56,8 +58,8 @@ import {
 import { radarParams } from './radar-params.ts';
 
 /** The dev routes of the two bitmaps (`apps/game/astro.config.mjs` `HUD_IMAGE_URL`; local only). */
-const BASE_ROUTE = gameFileUrl('hud/radar_base.png');
-const COMPASS_ROUTE = gameFileUrl('hud/compass.png');
+const BASE_ROUTE = gameFileUrl('reviewed-hud/radar_base.ktx2');
+const COMPASS_ROUTE = gameFileUrl('reviewed-hud/compass.ktx2');
 
 /** The most bots drawn at once (a match has far fewer ghosted bots; extra ones are dropped). */
 const MAX_BOTS = 64;
@@ -91,30 +93,17 @@ const BLEND = {
 } as const;
 
 /** Loads one bitmap as a raw, linearly filtered, clamped texture, or the error that stopped it. */
-const loadBitmap = async (url: string) => {
-  // Decoded as the file holds it: no colour conversion and no premultiplication (as `gui-font.ts` reads its sheet).
-  const bitmap = await fetch(url)
-    .then(async (response) => {
-      if (!response.ok) {
-        throw new Error(`${url}: ${String(response.status)}`);
-      }
-
-      return createImageBitmap(await response.blob(), {
-        colorSpaceConversion: 'none',
-        premultiplyAlpha: 'none'
-      });
-    })
+const loadBitmap = async (
+  textures: Pick<WorldTextures, 'loadTexture'>,
+  url: string
+) => {
+  const loaded = await textures
+    .loadTexture(url, { colorSpace: NoColorSpace })
     .catch((error: unknown) =>
       error instanceof Error ? error : new Error(String(error))
     );
+  if (loaded instanceof Error) return loaded;
 
-  if (bitmap instanceof Error) {
-    return bitmap;
-  }
-
-  const loaded = new Texture(bitmap);
-
-  // GL texture coordinates start at the bitmap's first row (Torque loads rows top first): no flip, no colour conversion.
   loaded.flipY = false;
   loaded.colorSpace = NoColorSpace;
   loaded.generateMipmaps = false;
@@ -128,10 +117,13 @@ const loadBitmap = async (url: string) => {
 };
 
 /** Creates the radar, or the error that stopped loading a bitmap. */
-export const createRadar = async () => {
+export const createRadar = async (
+  texturesLoader?: Pick<WorldTextures, 'loadTexture'>
+) => {
+  if (!texturesLoader) return new Error('radar needs the scene texture loader');
   const [base, compass] = await Promise.all([
-    loadBitmap(BASE_ROUTE),
-    loadBitmap(COMPASS_ROUTE)
+    loadBitmap(texturesLoader, BASE_ROUTE),
+    loadBitmap(texturesLoader, COMPASS_ROUTE)
   ]);
 
   if (base instanceof Error || compass instanceof Error) {
@@ -262,6 +254,13 @@ export const createRadar = async () => {
   let width = 0;
   /** Whether the target holds a drawing yet (the first call always draws). */
   let drawn = false;
+  /** Redraws the cached overlay on the next frame after either map changes. */
+  const invalidate = () => {
+    drawn = false;
+  };
+  const detach = textures.map((map) =>
+    onTexturePixelsReplaced(map, invalidate)
+  );
   let height = 0;
   let disposed = false;
 
@@ -621,6 +620,7 @@ export const createRadar = async () => {
   /** Frees the bitmaps, the geometry, the materials and the point pools. */
   const dispose = () => {
     disposed = true;
+    for (const remove of detach) remove();
     bots.mesh.dispose();
     targetPoint.mesh.dispose();
     target.dispose();

@@ -139,8 +139,12 @@ describe('createMatchInteriors', () => {
         lighting: {
           /** The fixture's `model`. */
           model: () => 'baked',
+          /** The fixture's generated-map registration (no binder: nothing binds). */
+          trackMaterialMaps: () => undefined,
           /** Baked-only fixtures have no dynamic materials to register. */
-          trackModelMaterial: () => undefined
+          trackModelMaterial: () => undefined,
+          /** The fixture's generated-map release. */
+          untrackMaterialMaps: () => undefined
         } as unknown as SceneLighting
       }
     );
@@ -180,8 +184,12 @@ describe('interior shadow receiver (T-324)', () => {
         lighting: {
           /** The fixture's `model`. */
           model: () => 'baked',
+          /** The fixture's generated-map registration (no binder: nothing binds). */
+          trackMaterialMaps: () => undefined,
           /** Baked-only fixtures have no dynamic materials to register. */
-          trackModelMaterial: () => undefined
+          trackModelMaterial: () => undefined,
+          /** The fixture's generated-map release. */
+          untrackMaterialMaps: () => undefined
         } as unknown as SceneLighting,
         shadow: receiver
       }

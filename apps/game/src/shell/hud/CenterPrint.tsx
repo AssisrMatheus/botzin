@@ -3,13 +3,21 @@
 // sheets carry their own yellow-to-orange colour (white modulation, `fontColor 255 255 255`). The font comes from the
 // build's game files, as the other HUD fonts do (`gui-text.tsx`), so released builds draw the glyphs too.
 // spec: docs/specs/game/shell.md#the-match-hud
-import { createMemo, createSignal, For, Show } from 'solid-js';
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+  untrack
+} from 'solid-js';
 
 import { gameFileUrl } from '../../engine/assets/game-files.ts';
 import { lineOrigin, type Print, printRect } from './center-print.ts';
 import { placeStyle, px } from './classic-layout.ts';
 import { type FnfFont, fnfSheetName, parseFnf } from './fnf-font.ts';
 import { glyphLayout, glyphOf } from './gui-font-metrics.ts';
+import { createTextureQuality } from './texture-quality.ts';
 
 /** The font file's stem (`customProfiles.cs:83`, `fontType = "Impact Bold Italic_80.fnf"`). */
 const FONT = 'Impact_Bold_Italic_80';
@@ -43,7 +51,7 @@ const createPrintFont = () => {
 };
 
 /** One dialog: a rectangle holding the message's lines, each centred in the text control (`<just:center>`). */
-const Dialog = (props: {
+export const PrintDialog = (props: {
   readonly box: { readonly height: number; readonly width: number };
   readonly font: FnfFont | undefined;
   readonly kind: 'bottom' | 'center';
@@ -81,6 +89,48 @@ const Dialog = (props: {
     });
   });
 
+  const quality = createTextureQuality();
+  const [ready, setReady] = createSignal<ReadonlyMap<string, string>>(
+    new Map()
+  );
+  createEffect(
+    () => ({
+      reviewed: quality() !== 'classic',
+      sheets: new Set(glyphs().map(({ sheet }) => sheet))
+    }),
+    ({ reviewed, sheets }) => {
+      let active = true;
+      for (const sheet of sheets) {
+        const url = gameFileUrl(
+          reviewed ? `reviewed-hud/${sheet.toLowerCase()}` : `gui-font/${sheet}`
+        );
+        if (untrack(ready).get(sheet) === url) continue;
+        const image = new Image();
+        image.src = url;
+        void image
+          .decode()
+          .then(() => {
+            if (active) setReady((current) => new Map(current).set(sheet, url));
+          })
+          .catch(() => {
+            if (active && !untrack(ready).has(sheet))
+              setReady((current) =>
+                new Map(current).set(sheet, gameFileUrl(`gui-font/${sheet}`))
+              );
+          });
+      }
+      return () => {
+        active = false;
+      };
+    }
+  );
+
+  /** CSS keeps each visible sheet until the replacement has decoded. */
+  const background = (sheet: string) => {
+    const url = ready().get(sheet);
+    return url === undefined ? undefined : `url(${url})`;
+  };
+
   return (
     <div
       data-testid={`hud-${props.kind}-print`}
@@ -107,8 +157,9 @@ const Dialog = (props: {
           <span
             aria-hidden="true"
             style={{
-              'background-image': `url(${gameFileUrl(`gui-font/${placed().sheet}`)})`,
+              'background-image': background(placed().sheet),
               'background-position': `-${String(placed().glyph.x)}px -${String(placed().glyph.y)}px`,
+              'background-size': '256px 256px',
               height: px(placed().glyph.height),
               'image-rendering': 'inherit',
               left: px(placed().left),
@@ -139,7 +190,7 @@ const ShownDialog = (props: {
 }) => (
   <Show when={props.print}>
     {(print) => (
-      <Dialog
+      <PrintDialog
         box={props.box}
         font={props.font}
         kind={props.kind}

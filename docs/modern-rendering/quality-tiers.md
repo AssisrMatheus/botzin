@@ -302,6 +302,8 @@ and fall back to the nearest lower available tier and then `classic`. A scene st
 a lever and console command (`window.botzin.graphics`, `?debug&levers=...`) that overrides the player setting for the
 session until cleared or replaced by an Options edit.
 
+A reviewed `original_nearest` decision locks that source image to Classic at every texture quality. For a model with mixed decisions the baker copies original-only embedded KTX2 slots from the Classic model and replaces only the approved slots. Generated material channels are independently approved and follow their own renderer toggles.
+
 ### Texture filtering and view distance as built (T-465)
 
 **Texture filtering.** `classic` touches no texture. A Modern level walks the scene's materials once (their texture

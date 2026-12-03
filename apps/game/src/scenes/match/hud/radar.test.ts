@@ -2,42 +2,19 @@
 // stand-in bitmaps and a renderer stand-in, and reads what it draws: the box it shows on its layer, the base quad's scale
 // and the centre point's side. At zoom 1 each is the 800x600 frame's value (ADR 0023); at 1.25 it is 1.25 times that
 // and the box keeps the 4:3 box's top-right corner.
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import {
   InstancedMesh,
   Matrix4,
   Mesh,
   type Object3D,
+  Texture,
   type Vector2
 } from 'three/webgpu';
 
 import { classicBox, relativeRect } from '../../../shell/hud/classic-layout.ts';
 import { RADAR_RECT } from '../../../shell/hud/radar-rule.ts';
 import { radarParams } from './radar-params.ts';
-
-const realFetch = globalThis.fetch;
-const realBitmap = (globalThis as { createImageBitmap?: unknown })
-  .createImageBitmap;
-
-beforeAll(() => {
-  // The two bitmaps: any response, decoded to a 1x1 stand-in (no network, no image decoder).
-  globalThis.fetch = (() =>
-    Promise.resolve(new Response(new Uint8Array(4)))) as never;
-  /** Decodes any bitmap to a 1x1 stand-in. */
-  (globalThis as { createImageBitmap?: unknown }).createImageBitmap = () =>
-    Promise.resolve({
-      /** Nothing to release. */
-      close: () => undefined,
-      height: 1,
-      width: 1
-    });
-});
-
-afterAll(() => {
-  globalThis.fetch = realFetch;
-  (globalThis as { createImageBitmap?: unknown }).createImageBitmap =
-    realBitmap;
-});
 
 /** A 1280x720 page at DPR 1: the 4:3 box is 960x720 at x 160, scale 1.2. */
 const STAGE = { cssHeight: 720, cssWidth: 1280 };
@@ -48,7 +25,19 @@ const IDENTITY = new Matrix4().elements;
 /** One frame of the radar at `zoom`: the box it shows, the base quad's scale and the centre point's side. */
 const drawn = async (zoom: number | undefined) => {
   const { createRadar } = await import('./radar.ts');
-  const radar = await createRadar();
+  const routes: string[] = [];
+  const radar = await createRadar({
+    /** Records the raw KTX2 maps the radar draws. */
+    loadTexture: (route, options) => {
+      expect(options?.colorSpace).toBe('');
+      routes.push(route);
+      return Promise.resolve(new Texture());
+    }
+  });
+  expect(routes.map((url) => url.split('/').pop())).toEqual([
+    'radar_base.ktx2',
+    'compass.ktx2'
+  ]);
 
   if (radar instanceof Error) throw radar;
 

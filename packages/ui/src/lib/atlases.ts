@@ -11,6 +11,8 @@ import { createContext } from 'solid-js';
 export type AtlasSource = {
   readonly manifest: AtlasManifest;
   readonly url: string;
+  /** Resolves a reviewed cell at the active texture quality, falling back to the original atlas. */
+  readonly urlFor?: (name: string) => string;
 };
 
 /** The atlases a screen of HUD elements uses, by context (`general`, `weapons`). */

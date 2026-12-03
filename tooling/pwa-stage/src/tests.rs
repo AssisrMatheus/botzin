@@ -209,6 +209,14 @@ mod tree {
                 fixture.write(&relative, &bytes)?;
             }
             fixture.write("__dev/manifest.json", b"{}")?;
+            fixture.write(
+                &format!("assets/{ASSETS}/game/files/material-maps.json"),
+                b"{}",
+            )?;
+            fixture.write(
+                &format!("assets/{ASSETS}/game/files/material-maps/normal/stone.ktx2"),
+                b"optional",
+            )?;
             fixture.write("_headers", b"/*\n")?;
             Ok(fixture)
         }
@@ -262,6 +270,7 @@ mod tree {
             .filter_map(|file| file["url"].as_str())
             .collect();
         assert!(urls.contains(&"/__dev/manifest.json"));
+        assert!(!urls.iter().any(|url| url.contains("/material-maps")));
         assert!(!urls.iter().any(|url| url.contains("2026-11-18-8.10.24")));
         assert!(!urls.contains(&"/_headers"));
         let find = |url: &str| {

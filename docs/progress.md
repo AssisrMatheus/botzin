@@ -6,6 +6,8 @@ Update this file whenever a task changes state. Figures come from `tasks/`, neve
 
 _Last updated: 2026-12-03_
 
+T-551 adds optional generated surface maps for the reviewed world textures. The developer levers control normal, roughness and height independently. [Material maps](specs/game/engine/scene-levers.md#generated-material-maps).
+
 T-550 integrates the December texture review with the renderer and versioned release assets. [Reviewed textures](handoff/2026-12-03-reviewed-textures.md).
 
 [Localized match chat](handoff/2026-12-02-match-chat.md) covers death announcements and flood warnings.

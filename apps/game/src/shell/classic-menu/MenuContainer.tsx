@@ -63,6 +63,7 @@ import {
 import { launchStandaloneMatch } from '../../pages/_match-navigation.ts';
 import { FeedbackButton } from '../FeedbackButton.tsx';
 import { Game } from '../Game.tsx';
+import { createTextureQuality } from '../hud/texture-quality.ts';
 import { useInputMode } from '../input/input-mode.ts';
 import { leaveTab } from '../leave-guard.ts';
 import { createMotd, MotdContext } from '../motd.ts';
@@ -103,6 +104,7 @@ import { optionLeverGroups, setOptionLever } from './option-levers.ts';
 import { RankContainer } from './RankContainer.tsx';
 import {
   CreateRoomSandboxToggle,
+  previewBot,
   renderRoomVisual,
   RoomModeFlag,
   RoomShareButton
@@ -179,6 +181,18 @@ export function MenuContainer(props: {
   if (untrack(() => props.startOnLogin))
     controller.dispatch(MenuAction.OpenLogin, 0, 0);
   const [state, setState] = createSignal(controller.snapshot());
+  const textureQuality = createTextureQuality();
+  /** The small profile portrait for the selected bot. Only visible profile controls request it. */
+  const portrait = () => {
+    const bot = data.module.catalog.find(
+      (item) => item.id === state().avatar.selectedBotId
+    );
+    const name = previewBot(bot?.shapeDir ?? '');
+    if (!name) return undefined;
+    const folder =
+      textureQuality() === 'classic' ? 'common/info' : 'reviewed/common/info';
+    return `${data.artRoot}/${folder}/${name}.png`;
+  };
   // spec: docs/specs/networking/accounts.md#progression
   // The account's committed points and level replace the local ones (ADR 0062). They only grey the room buttons and
   // fill InfoGui; the room directory enforces the gate from the account service's ticket.
@@ -1392,6 +1406,7 @@ export function MenuContainer(props: {
       <MenuControls
         artRoot={data.artRoot}
         bindings={bindings}
+        botPortrait={portrait()}
         layouts={data.layouts}
         file={file}
       />

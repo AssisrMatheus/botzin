@@ -32,6 +32,16 @@ import {
   isTextureSwapping,
   replaceTexturePixels
 } from './live-textures.ts';
+import {
+  createMaterialMaps,
+  fetchMaterialMapIndex,
+  MATERIAL_MAP_SETTINGS,
+  type MaterialMapIndex,
+  type MaterialMapScene,
+  type MaterialMapSettingsSource,
+  materialRouteKey,
+  tagMaterialSource
+} from './material-maps.ts';
 
 const log = createLogger().scope('textures');
 
@@ -309,6 +319,12 @@ export type WorldTextures = {
     options?: WorldTextureOptions
   ) => Promise<Texture>;
   /**
+   * A scene view's generated-map binder (`material-maps.ts`): the scene's lit world materials bind through it at the
+   * view's quality, a quality change re-binds them, and the view's `dispose` frees their maps. Absent on the renderer's
+   * view.
+   */
+  readonly materialMaps?: MaterialMapScene;
+  /**
    * The world files that were refused because they have no KTX2 form (or embed a non-KTX2 image), each once, in order.
    * The KTX2-only acceptance reads it (`window.botzin.textures`, e2e): it must stay empty.
    */
@@ -366,6 +382,43 @@ export const nonKtx2Textures = (json: unknown) => {
 export const imagesAreKtx2 = (gltf: GLTF) =>
   nonKtx2Textures(gltf.parser.json).length === 0;
 
+/** The glTF image a texture index samples: its KTX2 source first, then a WebP or plain one. */
+const imageOfTexture = (json: unknown, index: number) => {
+  const document = json as {
+    readonly images?: readonly { readonly name?: unknown }[];
+    readonly textures?: readonly {
+      readonly extensions?: Readonly<
+        Record<string, undefined | { readonly source?: unknown }>
+      >;
+      readonly source?: unknown;
+    }[];
+  };
+  const entry = document.textures?.[index];
+  const source =
+    entry?.extensions?.KHR_texture_basisu?.source ??
+    entry?.extensions?.EXT_texture_webp?.source ??
+    entry?.source;
+  const name =
+    typeof source === 'number' ? document.images?.[source]?.name : undefined;
+  return typeof name === 'string' ? name.toLowerCase() : undefined;
+};
+
+/**
+ * Tags every texture of a loaded glTF with its model route and glTF image name, so a material sampling it can find its
+ * generated maps (`material-maps.ts`).
+ * @param gltf the loaded asset
+ * @param classic the classic URL the consumer asked for
+ */
+export const tagGltfSources = (gltf: GLTF, classic: string) => {
+  const route = materialRouteKey(classic);
+  for (const [index, textures] of gltfTextureSlots(gltf)) {
+    const image = imageOfTexture(gltf.parser.json, index);
+    if (image === undefined) continue;
+    for (const texture of textures)
+      tagMaterialSource(texture, { image, route });
+  }
+};
+
 /** Whether a texture is raw (uncompressed) data from a KTX2 file. */
 const isRaw = (texture: Texture): texture is DataTexture =>
   (texture as Partial<DataTexture>).isDataTexture === true;
@@ -398,12 +451,16 @@ const sampleGltfImages = (gltf: GLTF) => {
 
 /** What `createWorldTextures` needs; the setting and index readers are injected so tests need no page. */
 export type WorldTexturesOptions = {
+  /** Reads the generated material map index (`material-maps.json`); only once a channel is on. */
+  readonly fetchMaterialMaps?: () => Promise<MaterialMapIndex>;
   readonly fetchVariants?: () => Promise<TextureVariants>;
   readonly ktx: KTX2Loader;
   /** Loads one glTF through the renderer's KTX2 loader; a fresh `GLTFLoader` by default. */
   readonly loadGltfFile?: (url: string) => Promise<GLTF>;
   /** Loads one KTX2 texture; `loadPackTexture` on the renderer's loader by default. */
   readonly loadKtx2?: (url: string) => Promise<Texture>;
+  /** The generated material map toggles; the internal settings module by default. */
+  readonly materialMapSettings?: MaterialMapSettingsSource;
   readonly readQuality?: ReadTextureQuality;
 };
 
@@ -488,13 +545,28 @@ const releaseGltf = (gltf: GLTF) => {
  * fallback.
  */
 export const createWorldTextures = ({
+  fetchMaterialMaps = fetchMaterialMapIndex,
   fetchVariants = fetchTextureVariants,
   ktx,
   loadGltfFile,
   loadKtx2 = (url) => loadPackTexture(ktx, url),
+  materialMapSettings = MATERIAL_MAP_SETTINGS,
   readQuality = CLASSIC_QUALITY
 }: WorldTexturesOptions): WorldTextures => {
   let variants: TextureVariants = NO_TEXTURE_VARIANTS;
+  // The generated maps share the KTX2 loader; nothing is fetched while every channel is off.
+  const materialMaps = createMaterialMaps({
+    fetchIndex: fetchMaterialMaps,
+    /** Decodes one map file, refusing anything but KTX2. */
+    loadKtx2: async (url) => {
+      if (!isKtx2TextureUrl(url))
+        throw new WorldTextureError(
+          `${url}: material maps load only from KTX2`
+        );
+      return loadKtx2(url);
+    },
+    settings: materialMapSettings
+  });
   let pending: Promise<void> | undefined;
   let disposed = false;
   const missing = new Set<string>();
@@ -624,6 +696,9 @@ export const createWorldTextures = ({
     const models = new Set<LiveModel>();
     /** The view's quality: the one `setQuality` set, else its reader. */
     const quality = () => fixed ?? readViewQuality();
+    /** The scene's generated-map binder, at the view's quality. */
+    const mapScene =
+      live === undefined ? undefined : materialMaps.scene(quality);
     /** The URL a classic game-file URL loads at this view's quality. */
     const url = (classic: string) =>
       resolveTextureUrl(classic, quality(), variants);
@@ -811,6 +886,7 @@ export const createWorldTextures = ({
       dispose: () => {
         if (live !== undefined && !closed) {
           closed = true;
+          mapScene?.dispose();
           queue.length = 0;
           for (const asset of [...textures, ...models])
             if (asset.owner === token) {
@@ -824,6 +900,7 @@ export const createWorldTextures = ({
         }
         if (!owner || disposed) return;
         disposed = true;
+        materialMaps.dispose();
         ktx.dispose();
       },
       gltfLoader,
@@ -861,6 +938,7 @@ export const createWorldTextures = ({
         await prepare();
         const resolved = url(classic);
         const gltf = checkGltf(await readGltf(resolved), classic, resolved);
+        tagGltfSources(gltf, classic);
         const model = registerModel(gltf, classic, resolved);
         if (live !== undefined && !closed) {
           models.add(model);
@@ -875,6 +953,7 @@ export const createWorldTextures = ({
         await prepare();
         const resolved = url(classic);
         const texture = await decodeTexture(classic, resolved, options);
+        tagMaterialSource(texture, { route: materialRouteKey(classic) });
         if (live !== undefined && !closed) {
           const entry: LiveTexture = {
             classic,
@@ -900,6 +979,7 @@ export const createWorldTextures = ({
         }
         return texture;
       },
+      ...(mapScene === undefined ? {} : { materialMaps: mapScene }),
       /** The world files refused so far. */
       missingKtx2: () => [...missing],
       /** Parses the bytes and refuses image-decoded textures. */
@@ -936,6 +1016,8 @@ export const createWorldTextures = ({
                 if (!closed) {
                   for (const entry of textures) want(entry);
                   for (const model of models) want(model);
+                  // The generated maps follow the quality; the previous maps stay bound until the new ones decode.
+                  mapScene?.refresh();
                 }
                 pump();
               });
