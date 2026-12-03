@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { FRAME_LAYOUT, INPUT_LAYOUT } from './abi.ts';
 import {
+  assetsBaseOf,
   baseMismatch,
   baseValue,
   buildRelease,
@@ -106,4 +107,14 @@ describe('the dev assets base', () => {
     expect(devAssetsBase({ DEV: true })).toBe('/__dev/assets');
     expect(devAssetsBase({ DEV: false })).toBeUndefined();
   });
+});
+
+// spec: docs/specs/release/versions.md#static-release-staging
+test('resolves assets under the configured CDN prefix and preserves explicit subtree overrides', () => {
+  const env = { PUBLIC_ASSETS_BASE_URL: 'https://example.test/game/' };
+  expect(assetsBaseOf(env)).toBe('https://example.test/game/assets');
+  expect(assetsBaseOf({ ...env, PUBLIC_BOTZIN_ASSETS_BASE: '/fixture' })).toBe(
+    '/fixture'
+  );
+  expect(assetsBaseOf({})).toBe('/assets');
 });

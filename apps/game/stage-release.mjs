@@ -490,6 +490,7 @@ const buildClient = (
     ['exec', 'astro', 'build', '--outDir', build],
     APP,
     {
+      PUBLIC_ASSETS_BASE_URL: origin ?? '',
       PUBLIC_BOTZIN_ASSETS_BASE: origin ? `${origin}/assets` : undefined,
       PUBLIC_BOTZIN_ASSETS_VERSION: assetsVersion,
       PUBLIC_BOTZIN_CLIENT_BASE: undefined,
@@ -545,7 +546,11 @@ if (shellOnly) {
   const pin = JSON.parse(
     readFileSync(join(APP, 'content-origin.json'), 'utf8')
   );
-  const source = new URL(pin.origin);
+  if (!process.env.PUBLIC_ASSETS_BASE_URL)
+    fail(
+      'set PUBLIC_ASSETS_BASE_URL to the HTTPS root of the exported content'
+    );
+  const source = new URL(process.env.PUBLIC_ASSETS_BASE_URL);
   if (
     source.protocol !== 'https:' ||
     source.username ||

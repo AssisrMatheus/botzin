@@ -85,6 +85,16 @@ export const baseMismatch = (
     : `client ${client} is built at ${baseUrl}, but is served at ${expected}`;
 };
 
+/** Resolves an exported subtree below the configured CDN base, or uses its local route. */
+const contentFolder = (
+  base: unknown,
+  folder: string,
+  fallback: string
+): string =>
+  typeof base === 'string' && base.trim() !== ''
+    ? `${base.trim().replace(/\/+$/u, '')}/${folder}`
+    : fallback;
+
 /**
  * The assets base a build configures: `PUBLIC_BOTZIN_ASSETS_BASE`, else `/assets`, which is both the app's own
  * git-ignored `public/assets/` folder that `asset-pack push` fills (T-427, ADR 0043) and the local CDN's layout
@@ -93,12 +103,18 @@ export const baseMismatch = (
 // spec: docs/specs/game/engine/asset-bundles.md#apps-public-assets-folder
 // spec: docs/specs/release/versions.md#serving
 export const assetsBaseOf = (env: {
+  readonly PUBLIC_ASSETS_BASE_URL?: unknown;
   readonly PUBLIC_BOTZIN_ASSETS_BASE?: unknown;
-}): string => baseValue(env.PUBLIC_BOTZIN_ASSETS_BASE, '/assets');
+}): string =>
+  baseValue(
+    env.PUBLIC_BOTZIN_ASSETS_BASE,
+    contentFolder(env.PUBLIC_ASSETS_BASE_URL, 'assets', '/assets')
+  );
 
 /** This build's assets base (`assetsBaseOf` of the build's environment). */
 // spec: docs/specs/release/versions.md#serving
 export const ASSETS_BASE = assetsBaseOf({
+  PUBLIC_ASSETS_BASE_URL: import.meta.env.PUBLIC_ASSETS_BASE_URL,
   PUBLIC_BOTZIN_ASSETS_BASE: import.meta.env.PUBLIC_BOTZIN_ASSETS_BASE
 });
 
@@ -126,7 +142,7 @@ export const SIM_BASE = baseValue(
 /** Origin for immutable sim payloads when the app hosts the version metadata separately. */
 export const SIM_PAYLOAD_BASE = baseValue(
   import.meta.env.PUBLIC_BOTZIN_SIM_PAYLOAD_BASE,
-  SIM_BASE
+  contentFolder(import.meta.env.PUBLIC_ASSETS_BASE_URL, 'sim', SIM_BASE)
 );
 
 /**

@@ -31,6 +31,7 @@ jobs:
       contents: write
     env:
       CARGO_BUILD_JOBS: 4
+      PUBLIC_ASSETS_BASE_URL: ${{ vars.PUBLIC_ASSETS_BASE_URL }}
       PUBLIC_BOTZIN_CLASSIC_RELAY: /classic-relay
       PUBLIC_BOTZIN_STUN_URLS: stun:stun.cloudflare.com:3478
       # spec: docs/specs/networking/accounts.md#bot-protection (public by design: the widget's site key)
@@ -102,8 +103,7 @@ jobs:
         env:
           SITE_URL: ${{ vars.BOTZIN_SITE_URL || 'https://botzin.assisr.com' }}
         run: |
-          root=$(jq -er '.origin' apps/game/content-origin.json)
-          echo "CONTENT_ORIGIN=${root%/}" >> "$GITHUB_ENV"
+          root=${PUBLIC_ASSETS_BASE_URL:?Set PUBLIC_ASSETS_BASE_URL in the production environment}
           mkdir -p "$RUNNER_TEMP/previous-shell"
           cd "$RUNNER_TEMP/previous-shell"
           base=${SITE_URL%/}
@@ -176,7 +176,7 @@ jobs:
           test -z "$(find . -type f \( -name '*.ktx2' -o -name '*.glb' -o -name '*.ter' -o -name '*.blob' \) -print -quit)"
           find client sim -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > shell-files.sha256
           sha256sum --quiet --check --strict shell-files.sha256
-          echo "App shell \`$BOTZIN_VERSION\`; game content origin \`$CONTENT_ORIGIN\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "App shell \`$BOTZIN_VERSION\`; game content origin \`$PUBLIC_ASSETS_BASE_URL\`" >> "$GITHUB_STEP_SUMMARY"
       # spec: docs/specs/release/versions.md#static-release-staging
       - name: Build the validator at the exported simulation revision
         if: steps.shell.outputs.deployed != 'true'
@@ -207,8 +207,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          pnpm --filter @botzin/match-validator exec wrangler deploy --var "VALIDATION_ROOT:$CONTENT_ORIGIN/validation/"
-          pnpm --filter @botzin/classic-directory-worker exec wrangler deploy --var "CONTENT_ORIGIN:$CONTENT_ORIGIN"
+          pnpm --filter @botzin/match-validator exec wrangler deploy --var "VALIDATION_ROOT:${PUBLIC_ASSETS_BASE_URL%/}/validation/"
+          pnpm --filter @botzin/classic-directory-worker exec wrangler deploy --var "PUBLIC_ASSETS_BASE_URL:$PUBLIC_ASSETS_BASE_URL"
       - name: Configure service authentication
         env:
           ACCOUNTS_SERVICE_SECRET: ${{ secrets.ACCOUNTS_SERVICE_SECRET }}
