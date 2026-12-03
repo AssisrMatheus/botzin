@@ -159,7 +159,7 @@ jobs:
           LIVE_CLIENTS: ${{ steps.live.outputs.clients }}
         run: |
           pnpm exec turbo run generate --filter=@botzin/game
-          pnpm exec turbo run build --filter=@botzin/game^... --filter=@botzin/sim --filter=@botzin/validator --filter=@botzin/progression-wasm
+          pnpm exec turbo run build --filter=@botzin/game^... --filter=@botzin/progression-wasm
           retain=()
           if [[ "$LIVE_KNOWN" == true ]]; then retain=(--retain-clients "$LIVE_CLIENTS"); fi
           pnpm --filter @botzin/game run stage:shell "$BOTZIN_VERSION" --previous "$RUNNER_TEMP/previous-shell" "${retain[@]}"
@@ -168,7 +168,7 @@ jobs:
           test "$(jq -er .sim sim/channels/stable.json)" = "$BOTZIN_VERSION"
           # The validator identifies itself by the byte hash of the sim built alongside it.
           sim_hash=$(jq -er '.files["botzin_sim.wasm"].sha256 | select(test("^[a-f0-9]{64}$"))' "sim/$BOTZIN_VERSION/release.json")
-          echo "$sim_hash  ../../packages/sim/dist/botzin_sim.wasm" | sha256sum --check --strict
+          echo "PINNED_SIM_HASH=$sim_hash" >> "$GITHUB_ENV"
           # Refuse a game-content payload in the worker's static root, regardless of the staging source.
           test -z "$(find . -mindepth 1 -maxdepth 1 -type d ! -name client ! -name sim -print -quit)"
           test -z "$(find client -type d \( -name assets -o -name maps -o -name material-maps -o -name textures \) -print -quit)"
@@ -177,6 +177,29 @@ jobs:
           find client sim -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > shell-files.sha256
           sha256sum --quiet --check --strict shell-files.sha256
           echo "App shell \`$BOTZIN_VERSION\`; game content origin \`$CONTENT_ORIGIN\`" >> "$GITHUB_STEP_SUMMARY"
+      # spec: docs/specs/release/versions.md#static-release-staging
+      - name: Build the validator at the exported simulation revision
+        if: steps.shell.outputs.deployed != 'true'
+        run: |
+          shell_source=$(git rev-parse HEAD)
+          sim_source=$(jq -er '.simSource | select(test("^[a-f0-9]{40}$"))' apps/game/content-origin.json)
+          git merge-base --is-ancestor "$sim_source" "$shell_source"
+          # Keep the sparse checkout and the compiler path used to build the published WASM.
+          git switch --detach "$sim_source"
+          pnpm install --frozen-lockfile
+          pnpm --filter @botzin/sim run build
+          echo "$PINNED_SIM_HASH  packages/sim/dist/botzin_sim.wasm" | sha256sum --check --strict
+          pnpm --filter @botzin/validator run build
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+          const bytes = readFileSync('packages/validator/dist/botzin_validator.wasm');
+          const { instance } = await WebAssembly.instantiate(bytes);
+          const wasm = instance.exports;
+          const embedded = Buffer.from(wasm.memory.buffer, wasm.botzin_validator_build_ptr(), wasm.botzin_validator_build_len()).toString();
+          if (embedded !== process.env.PINNED_SIM_HASH) throw new Error('Validator targets a different simulation');
+          JS
+          git switch --detach "$shell_source"
+          pnpm install --frozen-lockfile
       # spec: docs/specs/networking/match-validator.md#deployment
       - name: Publish the validator and the application shell
         if: steps.shell.outputs.deployed != 'true'
