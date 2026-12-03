@@ -16,11 +16,10 @@ import {
 export type Experience = 'classic' | 'modern';
 
 const FIELD = 'onboarding';
-/** Keeps the choice for this page when the browser refuses storage, so the screen cannot open twice. */
-let chosenHere = false;
-
+/** A device-wide answer that seeds a new profile, as the other profile fields have; the browser harnesses set it. */
+const DEVICE_KEY = 'botzin.onboarding.v1';
 /** Whether this local player profile already chose a starting experience. */
-export const onboarded = () => chosenHere || readPlayerValue(FIELD) !== null;
+export const onboarded = () => readPlayerValue(FIELD, DEVICE_KEY) !== null;
 
 /**
  * Applies a starting experience to the saved graphics settings and marks the local profile as onboarded.
@@ -35,7 +34,10 @@ export const chooseExperience = (choice: Experience) => {
       : applyModernVideoSettings();
   const settings = readPlayerSettings();
   if (!settings.footIk) writePlayerSettings({ ...settings, footIk: true });
-  chosenHere = true;
-  writePlayerValue(FIELD, JSON.stringify({ experience: choice, version: 1 }));
+  writePlayerValue(
+    FIELD,
+    JSON.stringify({ experience: choice, version: 1 }),
+    DEVICE_KEY
+  );
   return applied;
 };

@@ -5,7 +5,8 @@ import { enterHarness } from './harness-lifecycle.ts';
 await enterHarness('offline-play', 600);
 const url = process.argv[2];
 if (!url) throw new Error('Pass the URL of a staged release.');
-const page = createBrowser({ realDisplay: true });
+// The released login and onboarding screens are part of this flow (T-549).
+const page = createBrowser({ onboarded: false, realDisplay: true });
 const ready = '[data-offline-action=solo]:not(:disabled)';
 /** A fresh tab enters through the released login screen before the solo controls appear. */
 const enterMenu = async () => {

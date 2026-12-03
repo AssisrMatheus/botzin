@@ -137,6 +137,12 @@ const ADAPTER_EXPRESSION = `(async () => {
   return [i.vendor, i.architecture, i.device, i.description].filter(Boolean).join('/') + (adapter.isFallbackAdapter ? ' (fallback)' : '');
 })()`;
 
+/** The device-wide key `onboarding/experience.ts` reads for a profile without its own answer. */
+const ONBOARDED_KEY = 'botzin.onboarding.v1';
+
+/** True for an http or https address. */
+const isHttp = (value: string) => /^https?:\/\//u.test(value);
+
 /**
  * Creates an isolated agent-browser session. `webgpu: false` launches the stock browser without the WebGPU
  * preset; `adapter: false` also keeps Chrome from finding a GPU adapter (Linux only), to test the refusal.
@@ -144,11 +150,14 @@ const ADAPTER_EXPRESSION = `(async () => {
 export const createBrowser = ({
   adapter = true,
   launchArgs = [],
+  onboarded = true,
   realDisplay = false,
   webgpu = true
 }: {
   adapter?: boolean;
   launchArgs?: string[];
+  /** `false` leaves the profile without a starting experience, so the onboarding screen opens (T-549). */
+  onboarded?: boolean;
   realDisplay?: boolean;
   webgpu?: boolean;
 } = {}) => {
@@ -160,6 +169,8 @@ export const createBrowser = ({
   let adapterLogged = false;
 
   let sessionTracked = false;
+  /** The origins whose storage already says the player chose a starting experience. */
+  const seeded = new Set<string>();
 
   /** Runs one CLI command and returns its output; a non-zero exit throws with both streams. */
   const run = async (args: string[]): Promise<string> => {
@@ -169,6 +180,22 @@ export const createBrowser = ({
       if (closing) return '';
       trackSession(session);
       sessionTracked = true;
+    }
+
+    // spec: docs/specs/ui/classic-menu.md#onboarding
+    // A harness plays as a player who already chose a starting experience: before the first page of an origin, its
+    // storage gets the device-wide answer from a page of that origin that runs none of the game.
+    const target = args[0] === 'open' ? args.find(isHttp) : undefined;
+    if (onboarded && target !== undefined) {
+      const { origin } = new URL(target);
+      if (!seeded.has(origin)) {
+        seeded.add(origin);
+        const logged = adapterLogged;
+        adapterLogged = true;
+        await run(['open', `${origin}/__onboarded`]);
+        await run(['eval', `localStorage.setItem('${ONBOARDED_KEY}', 'e2e')`]);
+        adapterLogged = logged;
+      }
     }
 
     const begin = performance.now();

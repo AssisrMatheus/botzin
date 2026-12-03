@@ -149,11 +149,10 @@ a logged-in player ([accounts](../networking/accounts.md)).
 
 ## Onboarding
 
-A player who enters through the login screen (LOGIN or GUEST) and whose local profile has not chosen a starting
-experience sees `OnboardingScreen` (`packages/ui/src/menu/onboarding/`) over the menu before anything else
-(owner, 2026-12-02, T-549). The menu behind it is inert until a choice is made. Only a page that opened on the login
-screen leads to it: a room link, a return from a match and a reload after GUEST never open it, and the next visit
-that starts on the login screen does. The screen is drawn in the Credits screen's place: the top bar stays (inert), and the locale's
+A player whose local profile has not chosen a starting experience sees `OnboardingScreen`
+(`packages/ui/src/menu/onboarding/`) over the menu before anything else: after LOGIN or GUEST on the login screen, and
+also on a page that skips the login screen, such as a room link (owner, 2026-12-02, T-549). The menu behind it is inert
+until a choice is made. It never opens during a match or over the login screen, and a spectator never sees it. The screen is drawn in the Credits screen's place: the top bar stays (inert), and the locale's
 `bg_credit` frame sits at 0,158 with its baked title covered by the frame's own metal and no Back button. One heading
 and two cards, Classic and Modern, are centred in the list's 740 × 358 slot at 21,199. Each card has a title, a
 thumbnail, a description, a list of starting settings and its own button; only the button chooses.
@@ -169,7 +168,8 @@ A debug page (`?debug`) keeps the renderer's Classic start.
 
 Both choices leave Foot IK on. A choice is one settings transaction (`applyPlayerGraphicsSettings`), then the profile
 field `onboarding` records it, and the screen never opens again for that profile. When the browser refuses storage,
-the choice holds for the page. Camera settings are not changed.
+the choice holds for the page. A profile without the field takes the device-wide key `botzin.onboarding.v1` as its
+answer; the browser harnesses set it, so they play as a player who already chose. Camera settings are not changed.
 
 The two thumbnails (`apps/game/src/shell/classic-menu/onboarding/classic.webp`, `modern.webp`) are frames of the port
 itself, without the HUD: one posed scene on the world_1 bridge (Bot1 with the double cannon and a shield and a

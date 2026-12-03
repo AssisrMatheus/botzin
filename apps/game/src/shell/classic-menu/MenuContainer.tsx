@@ -321,12 +321,9 @@ export function MenuContainer(props: {
     return status === 0;
   };
   const [experienceChosen, setExperienceChosen] = createSignal(false);
-  /** Only a page that opened on the login screen leads to onboarding: a room link or a match return never does. */
-  const openedOnLogin = untrack(() => props.startOnLogin) === true;
   // spec: docs/specs/ui/classic-menu.md#onboarding
-  /** A player who came through the login screen picks a starting experience once, before the menu. */
+  /** A player whose profile has not chosen picks a starting experience once, before any menu screen. */
   const onboarding = () =>
-    openedOnLogin &&
     !experienceChosen() &&
     !match() &&
     state().screen !== MenuScreen.Login &&
@@ -1459,7 +1456,13 @@ export function MenuContainer(props: {
                   verifyToken={untrack(() => props.verifyToken)}
                 />
               </Show>
-              <Show when={!match() && state().screen === MenuScreen.GameLobby}>
+              <Show
+                when={
+                  !match() &&
+                  state().screen === MenuScreen.GameLobby &&
+                  !onboarding()
+                }
+              >
                 <RoomModeFlag mode={session.room()?.mode} />
               </Show>
               {/* spec: docs/specs/release/offline.md#readiness */}

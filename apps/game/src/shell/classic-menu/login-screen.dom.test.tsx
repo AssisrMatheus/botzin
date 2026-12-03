@@ -19,7 +19,6 @@ import content from '../../../../../packages/game-schema/fixtures/content.mvp.js
 import { setLocale } from '../../../__generated__/paraglide/runtime.js';
 import { readPageParams } from '../../pages/_page-params.ts';
 import { MenuContainer } from './MenuContainer.tsx';
-import { onboarded } from './onboarding/experience.ts';
 
 let fetchSpy: ReturnType<typeof spyFetch> | undefined;
 const originalResizeObserver = globalThis.ResizeObserver;
@@ -317,7 +316,39 @@ const fakeAccount = (user: string | undefined, online: boolean) => {
   return { account, calls };
 };
 
+/** Makes the profile one that never chose a starting experience (the preload seeds the opposite). */
+const forgetOnboarding = () => {
+  for (const key of Object.keys(localStorage))
+    if (key.includes('onboarding')) localStorage.removeItem(key);
+};
+
+// spec: docs/specs/ui/classic-menu.md#onboarding
+test('a profile that never chose gets the onboarding screen on a page that skips the login screen, and one that chose does not', async () => {
+  forgetOnboarding();
+  const first = await mount({});
+  try {
+    await first.ui.findByRole('button', { name: 'Choose Modern' });
+    expect(first.ui.queryByRole('button', { name: /NOVICE/i })).toBeNull();
+    await first.user.click(
+      first.ui.getByRole('button', { name: 'Choose Modern' })
+    );
+    await first.ui.findByRole('button', { name: /NOVICE/i });
+  } finally {
+    first.ui.unmount();
+  }
+  const second = await mount({});
+  try {
+    await second.ui.findByRole('button', { name: /NOVICE/i });
+    expect(
+      second.ui.queryByRole('button', { name: 'Choose Modern' })
+    ).toBeNull();
+  } finally {
+    second.ui.unmount();
+  }
+});
+
 test('the game opens on the login screen; without the service LOGIN stays disabled, no OFFLINE is drawn, and GUEST reaches the main menu, once per tab', async () => {
+  forgetOnboarding();
   const { ui, user } = await mount({ startOnLogin: true });
   try {
     await ui.findByRole('button', { name: 'GUEST' });
@@ -328,17 +359,11 @@ test('the game opens on the login screen; without the service LOGIN stays disabl
       'disabled',
       true
     );
-    const chosen = onboarded();
     await user.click(ui.getByRole('button', { name: 'GUEST' }));
     // spec: docs/specs/ui/classic-menu.md#onboarding
-    // A profile that has not chosen a starting experience picks one before the menu (T-549). Another test file in
-    // this run may already have chosen for the shared profile: then the menu opens at once.
-    if (!chosen) {
-      expect(ui.queryByRole('button', { name: /NOVICE/i })).toBeNull();
-      await user.click(
-        await ui.findByRole('button', { name: 'Choose Classic' })
-      );
-    }
+    // A profile that has not chosen a starting experience picks one before the menu (T-549).
+    expect(ui.queryByRole('button', { name: /NOVICE/i })).toBeNull();
+    await user.click(await ui.findByRole('button', { name: 'Choose Classic' }));
     await ui.findByRole('button', { name: /NOVICE/i });
     expect(ui.queryByRole('button', { name: 'Choose Classic' })).toBeNull();
     expect(window.sessionStorage.getItem('botzin.account.v1.guest')).toBe('1');
