@@ -4,6 +4,7 @@
 // it sets the messages' locale for this render and the page's `<html lang>`, which the browser half
 // (`_page-locale.ts`, Astro's `before-hydration` script, ADR 0041) reads back before the shell hydrates.
 import Favicon from '../../_Favicon.astro';
+import socialIconUrl from '../../../assets/botzin-social-icon.png?no-inline';
 import { m } from '../../../../__generated__/paraglide/messages.js';
 import { setLocale } from '../../../../__generated__/paraglide/runtime.js';
 import { GameIsland } from '../../_GameIsland.tsx';
@@ -92,13 +93,16 @@ const heading = m.port_page_heading({}, { locale });
     <meta property="og:locale" content={locale === 'en' ? 'en_US' : 'pt_BR'} />
     {
       OFFLINE_BUILD && Astro.site && (
-        <meta
-          property="og:image"
-          content={
-            new URL(`${import.meta.env.BASE_URL}icons/icon-512.png`, Astro.site)
-              .href
-          }
-        />
+        <>
+          <meta
+            property="og:image"
+            content={new URL(socialIconUrl, Astro.site).href}
+          />
+          <meta
+            name="twitter:image"
+            content={new URL(socialIconUrl, Astro.site).href}
+          />
+        </>
       )
     }
     <meta name="twitter:card" content="summary" />
