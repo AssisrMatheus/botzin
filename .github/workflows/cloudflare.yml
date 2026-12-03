@@ -101,9 +101,14 @@ jobs:
       - name: Restore the published app shells
         id: shell
         env:
+          BOTZIN_CONTENT_METADATA_TOKEN: ${{ secrets.BOTZIN_CONTENT_METADATA_TOKEN }}
           SITE_URL: ${{ vars.BOTZIN_SITE_URL || 'https://botzin.assisr.com' }}
         run: |
-          root=${PUBLIC_ASSETS_BASE_URL:?Set PUBLIC_ASSETS_BASE_URL in the production environment}
+          asset_base=${PUBLIC_ASSETS_BASE_URL:?Set PUBLIC_ASSETS_BASE_URL in the production environment}
+          asset_base=${asset_base%/}
+          [[ "$asset_base" == https://*/assets ]] || { echo "Expected the exported HTTPS assets directory" >&2; exit 1; }
+          root=${asset_base%/assets}
+          echo "CONTENT_ROOT=$root" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/previous-shell"
           cd "$RUNNER_TEMP/previous-shell"
           base=${SITE_URL%/}
@@ -111,7 +116,8 @@ jobs:
           status=$(curl -sSL --retry 2 -o "$inventory" -w '%{http_code}' "$base/shell-files.sha256")
           if [[ "$status" == 404 ]]; then
             # First external-content migration: the previous app did not publish its shell inventory.
-            curl -fsSL --retry 2 "${root%/}/bootstrap-clients.sha256" -o "$inventory"
+            printf 'Authorization: Bearer %s\n' "${BOTZIN_CONTENT_METADATA_TOKEN:?Missing release metadata token}" |
+              curl --proto '=https' --location --max-redirs 0 -fsS --retry 2 --header @- "${root%/}/bootstrap-clients.sha256" -o "$inventory"
             echo "11211e85d181a9fae3cb352acb5974108007a82ddf2ca4dbf3fcbadeb39e07fd  $inventory" | sha256sum --check --strict
           elif [[ "$status" != 200 ]]; then
             echo "Cannot read the published shell inventory: HTTP $status" >&2
@@ -151,15 +157,19 @@ jobs:
           dated='^[1-9][0-9]{3}-([1-9]|1[0-2])-([1-9]|[12][0-9]|3[01])-([0-9]|1[0-9]|2[0-3])\.([0-9]|[1-5][0-9])\.([0-9]|[1-5][0-9])$'
           echo "known=true" >> "$GITHUB_OUTPUT"
           echo "clients=$(jq -r --arg dated "$dated" '[.clients[] | select(type == "string" and test($dated))] | unique | join(",")' <<< "$answer")" >> "$GITHUB_OUTPUT"
+      - name: Build the application shell dependencies
+        if: steps.shell.outputs.deployed != 'true'
+        run: |
+          pnpm exec turbo run generate --filter=@botzin/game
+          pnpm exec turbo run build --filter=@botzin/game^... --filter=@botzin/progression-wasm
       - name: Build and check the versioned application shell
         if: steps.shell.outputs.deployed != 'true'
         env:
           BOTZIN_SITE_URL: ${{ vars.BOTZIN_SITE_URL }}
+          BOTZIN_CONTENT_METADATA_TOKEN: ${{ secrets.BOTZIN_CONTENT_METADATA_TOKEN }}
           LIVE_KNOWN: ${{ steps.live.outputs.known }}
           LIVE_CLIENTS: ${{ steps.live.outputs.clients }}
         run: |
-          pnpm exec turbo run generate --filter=@botzin/game
-          pnpm exec turbo run build --filter=@botzin/game^... --filter=@botzin/progression-wasm
           retain=()
           if [[ "$LIVE_KNOWN" == true ]]; then retain=(--retain-clients "$LIVE_CLIENTS"); fi
           pnpm --filter @botzin/game run stage:shell "$BOTZIN_VERSION" --previous "$RUNNER_TEMP/previous-shell" "${retain[@]}"
@@ -209,8 +219,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          pnpm --filter @botzin/match-validator exec wrangler deploy --var "VALIDATION_ROOT:${PUBLIC_ASSETS_BASE_URL%/}/validation/"
-          pnpm --filter @botzin/classic-directory-worker exec wrangler deploy --var "PUBLIC_ASSETS_BASE_URL:$PUBLIC_ASSETS_BASE_URL"
+          pnpm --filter @botzin/match-validator exec wrangler deploy
+          pnpm --filter @botzin/classic-directory-worker exec wrangler deploy --var "CONTENT_ROOT:$CONTENT_ROOT"
       - name: Configure service authentication
         env:
           ACCOUNTS_SERVICE_SECRET: ${{ secrets.ACCOUNTS_SERVICE_SECRET }}

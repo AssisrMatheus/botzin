@@ -203,6 +203,7 @@ const run = (what, command, args, cwd, env = {}) => {
   for (const [name, value] of Object.entries({ ...process.env, ...env })) {
     if (value !== undefined) merged[name] = value;
   }
+  delete merged.BOTZIN_CONTENT_METADATA_TOKEN;
   console.log(`STEP ${what}`);
   const result = spawnSync(command, args, {
     cwd,
@@ -439,33 +440,6 @@ const headers = () =>
   ].join('\n');
 
 /**
- * Compares complete assets trees, ignoring only the release's own stamp in its root index.
- * @param {string} source the candidate assets tree
- * @param {string} prior the previously published tree
- * @param {string} [subdir] the relative folder being compared
- * @returns {boolean} whether both releases serve identical content
- */
-const sameAssets = (source, prior, subdir = '') => {
-  const entries = readdirSync(join(source, subdir)).toSorted();
-  if (!isDeepStrictEqual(entries, readdirSync(join(prior, subdir)).toSorted()))
-    return false;
-  return entries.every((entry) => {
-    const name = join(subdir, entry);
-    const left = join(source, name);
-    const right = join(prior, name);
-    if (statSync(left).isDirectory())
-      return statSync(right).isDirectory() && sameAssets(source, prior, name);
-    if (!statSync(right).isFile()) return false;
-    if (name === 'index.json') {
-      const a = readJson(left);
-      const b = readJson(right);
-      return isDeepStrictEqual({ ...a, assets: null }, { ...b, assets: null });
-    }
-    return readFileSync(left).equals(readFileSync(right));
-  });
-};
-
-/**
  * Builds the dated browser shell and publishes its declared ABI and assets pin.
  * @param {string} stage the staging root
  * @param {string} version client id
@@ -490,8 +464,8 @@ const buildClient = (
     ['exec', 'astro', 'build', '--outDir', build],
     APP,
     {
-      PUBLIC_ASSETS_BASE_URL: origin ?? '',
-      PUBLIC_BOTZIN_ASSETS_BASE: origin ? `${origin}/assets` : undefined,
+      PUBLIC_ASSETS_BASE_URL: origin ? `${origin}/assets` : '',
+      PUBLIC_BOTZIN_ASSETS_BASE: undefined,
       PUBLIC_BOTZIN_ASSETS_VERSION: assetsVersion,
       PUBLIC_BOTZIN_CLIENT_BASE: undefined,
       PUBLIC_BOTZIN_CLIENT_VERSION: version,
@@ -548,11 +522,12 @@ if (shellOnly) {
   );
   if (!process.env.PUBLIC_ASSETS_BASE_URL)
     fail(
-      'set PUBLIC_ASSETS_BASE_URL to the HTTPS root of the exported content'
+      'set PUBLIC_ASSETS_BASE_URL to the HTTPS directory containing the dated asset releases'
     );
   const source = new URL(process.env.PUBLIC_ASSETS_BASE_URL);
   if (
     source.protocol !== 'https:' ||
+    !/\/assets\/?$/u.test(source.pathname) ||
     source.username ||
     source.password ||
     source.search ||
@@ -561,7 +536,14 @@ if (shellOnly) {
     !DATED.test(pin.sim)
   )
     fail('invalid external content pin');
-  origin = source.href.replace(/\/+$/u, '');
+  origin = new URL('.', source.href.replace(/\/+$/u, '')).href.replace(
+    /\/+$/u,
+    ''
+  );
+  const token = process.env.BOTZIN_CONTENT_METADATA_TOKEN;
+  delete process.env.BOTZIN_CONTENT_METADATA_TOKEN;
+  if (!token)
+    fail('set BOTZIN_CONTENT_METADATA_TOKEN for private release metadata');
   const metadata = mkdtempSync(join(WORK, 'content-metadata-'));
   process.on('exit', () => rmSync(metadata, { force: true, recursive: true }));
   /**
@@ -570,7 +552,10 @@ if (shellOnly) {
    * @returns {Promise<object>} the JSON metadata document
    */
   const document = async (path) => {
-    const result = await globalThis.fetch(`${origin}/${path}`);
+    const result = await globalThis.fetch(`${origin}/${path}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      redirect: 'error'
+    });
     if (!result.ok) fail(`content descriptor ${path}: HTTP ${result.status}`);
     return result.json();
   };
@@ -582,6 +567,7 @@ if (shellOnly) {
   if (
     index.assets !== pin.assets ||
     manifest.sim !== pin.sim ||
+    (manifest.assets !== undefined && manifest.assets !== pin.assets) ||
     !Array.isArray(manifest.clients) ||
     manifest.abi?.frame !== FRAME_LAYOUT ||
     !WRITABLE_INPUT_LAYOUTS.includes(manifest.abi?.input)
@@ -627,6 +613,7 @@ if (shellOnly) {
     fail('sim version is already published');
   writeJson(join(stage, 'sim', version, 'release.json'), {
     ...manifest,
+    assets: pin.assets,
     clients: [version],
     payloadVersion: pin.sim,
     sim: version
@@ -674,7 +661,6 @@ if (shellOnly) {
     fail(`no released assets version under ${baseAssets} (asset-pack push)`);
 
   // The assets version: the base version's bundles, the lobby's world pack and the game files, all in one folder.
-  let assetsVersion = requestedAssets || version;
   const assetsFolder = join(stage, 'candidate-assets');
   let priorSim;
   let priorAssets;
@@ -722,6 +708,14 @@ if (shellOnly) {
         fail(`client ${name} pins an invalid assets version`);
       return pin;
     });
+    for (const name of presentIn('sim')) {
+      const pin = readJson(join(previous, 'sim', name, 'release.json')).assets;
+      if (pin !== undefined) {
+        if (!DATED.test(pin))
+          fail(`sim ${name} pins an invalid assets version`);
+        pinnedAssets.push(pin);
+      }
+    }
     for (const kind of ['client', 'sim', 'assets']) {
       for (const name of foldersToCarry(
         kind,
@@ -782,40 +776,26 @@ if (shellOnly) {
     `GAME FILES ${String(game.files)} files, ${(game.bytes / 1e6).toFixed(1)} MB`
   );
   writeJson(join(assetsFolder, 'index.json'), {
-    assets: assetsVersion,
     bundles: Object.fromEntries(
       Object.entries(bundles).toSorted(([a], [b]) => a.localeCompare(b))
     )
   });
 
-  // An explicit assets pin must match the candidate exactly. Otherwise reuse the stable client's pin when possible.
-  const compareAssets = requestedAssets || priorAssets;
-  // The prior stable's folder is read from `--previous` when pruning left it out of the stage, and copied in if reused.
-  const compareSource = compareAssets
-    ? [
-        join(stage, 'assets', compareAssets),
-        join(previous || stage, 'assets', compareAssets)
-      ].find((path) => existsSync(path))
-    : undefined;
-  if (
-    compareAssets &&
-    compareSource !== undefined &&
-    sameAssets(assetsFolder, compareSource)
-  ) {
-    assetsVersion = compareAssets;
-    if (!existsSync(join(stage, 'assets', compareAssets)))
-      cpSync(compareSource, join(stage, 'assets', compareAssets), {
-        recursive: true
-      });
-    rmSync(assetsFolder, { recursive: true });
-  } else {
-    const target = join(stage, 'assets', assetsVersion);
-    if (existsSync(target))
-      fail(
-        'assets ' +
-          assetsVersion +
-          ' is already published with different content'
-      );
+  // Resolve the asset pin against the workstation export even for a stage without --previous.
+  release(join(WORK, 'cdn-upload/botzin'), [
+    'snapshot-assets',
+    '--baseline',
+    priorAssets || readJson(join(APP, 'content-origin.json')).assets,
+    '--candidate',
+    assetsFolder,
+    ...(previous ? ['--prior', join(previous, 'assets')] : []),
+    ...(requestedAssets ? ['--version', requestedAssets] : [])
+  ]);
+  const assetsVersion = readJson(join(assetsFolder, 'index.json')).assets;
+  if (!DATED.test(assetsVersion)) fail('invalid snapshot assets pin');
+  const target = join(stage, 'assets', assetsVersion);
+  if (existsSync(target)) rmSync(assetsFolder, { recursive: true });
+  else {
     mkdirSync(dirname(target), { recursive: true });
     renameSync(assetsFolder, target);
   }
@@ -835,6 +815,8 @@ if (shellOnly) {
     simVersion,
     '--clients',
     version,
+    '--assets',
+    assetsVersion,
     '--frame',
     String(FRAME_LAYOUT),
     '--input',
@@ -852,6 +834,7 @@ if (shellOnly) {
     const manifest = join(stage, 'sim', simVersion, 'release.json');
     const current = readJson(manifest);
     if (
+      earlier.assets === assetsVersion &&
       isDeepStrictEqual(earlier.files, current.files) &&
       isDeepStrictEqual(earlier.abi, current.abi)
     )

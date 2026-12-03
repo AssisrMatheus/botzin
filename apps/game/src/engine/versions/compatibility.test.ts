@@ -42,6 +42,15 @@ describe('a sim and a client', () => {
     expect(simFits(sim([OLD, FIXED]), client(OLD))).toBeUndefined();
   });
 
+  test('requires the same immutable asset release for the client and simulation', () => {
+    const build = client(FIXED);
+    const release = { ...sim([FIXED]), assets: build.assets };
+    expect(simFits(release, build)).toBeUndefined();
+    expect(simFits({ ...release, assets: OLD }, build)?.message).toContain(
+      'requires assets'
+    );
+  });
+
   test('do not fit when the sim does not list the client, even a later one', () => {
     const refused = simFits(sim([OLD]), client(LATER));
 

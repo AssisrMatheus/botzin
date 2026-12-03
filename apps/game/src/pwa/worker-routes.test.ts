@@ -57,12 +57,12 @@ test('release files are cached, mutable ones network-first, the manifest is the 
   expect(route('/offline.json')).toEqual({ kind: 'manifest' });
 });
 
-test('other methods, ranges, queries, origins and unlisted files go to the network', () => {
+test('only release files can answer ranges, other methods and unlisted targets go to the network', () => {
   expect(route('/sim/s/botzin_sim.wasm', 'cors', 'POST')).toEqual({
     kind: 'network'
   });
-  expect(route('/sim/s/botzin_sim.wasm', 'cors', 'GET', true)).toEqual({
-    kind: 'network'
+  expect(route('/sim/s/botzin_sim.wasm', 'cors', 'GET', true)).toMatchObject({
+    kind: 'range'
   });
   expect(route('/sim/s/botzin_sim.wasm?v=2')).toEqual({ kind: 'network' });
   expect(route('/classic-directory')).toEqual({ kind: 'network' });
@@ -108,4 +108,44 @@ test('only exact external content entries are served from the offline cache', ()
   ])
     expect(get(other).kind).toBe('network');
   expect(get(url, 'navigate').kind).toBe('network');
+});
+
+test('only optional generated files in the exact pinned game bundle use its catalog', () => {
+  const contentBase = 'https://cdn.test/botzin';
+  const base = contentBase + '/assets/' + manifest.assets + '/game/';
+  const catalog = {
+    bytes: 1,
+    mutable: false,
+    sha256: 'a'.repeat(64),
+    shell: true,
+    url: base + 'manifest.json'
+  };
+  const indexed = indexRelease(
+    { ...manifest, contentBase, files: [...manifest.files, catalog] },
+    '/offline.json'
+  );
+  /** Routes a request from the controlled shell. */
+  const get = (url: string, mode = 'cors') =>
+    routeRequest(indexed, { method: 'GET', mode, ranged: false, url }, ORIGIN);
+  for (const key of [
+    'files/material-maps.json',
+    'files/material-maps/xyz/abc.ktx2'
+  ])
+    expect(get(base + key)).toEqual({
+      catalog,
+      key,
+      kind: 'material',
+      url: base + key
+    });
+  for (const other of [
+    base + 'files/other/abc.ktx2',
+    base + 'files/material-maps/abc.ktx2?x',
+    base.replace('cdn.test', 'outside.test') + 'files/material-maps.json',
+    base.replace('/game/', '/maps/') + 'files/material-maps.json',
+    base + 'files/material-maps/../outside.ktx2'
+  ])
+    expect(get(other).kind).toBe('network');
+  expect(get(base + 'files/material-maps.json', 'navigate').kind).toBe(
+    'network'
+  );
 });

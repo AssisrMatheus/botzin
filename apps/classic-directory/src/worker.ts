@@ -416,11 +416,11 @@ export default {
       /** The account worker (`apps/accounts`); without it the routes answer 404 and the game plays as a guest. */
       ACCOUNTS?: AssetsBinding;
       ASSETS?: AssetsBinding;
+      /** Public base for the immutable game content. */
+      CONTENT_ROOT?: string;
       DIRECTORY: Namespace;
       /** The owner's admin token (`wrangler secret put DIRECTORY_ADMIN_TOKEN`); unset disables admin routes. */
       DIRECTORY_ADMIN_TOKEN?: string;
-      /** Public base for the immutable game content. */
-      PUBLIC_ASSETS_BASE_URL?: string;
       RELAY: Namespace;
       SIGNALING: Namespace;
     }
@@ -456,14 +456,10 @@ export default {
       return env.RELAY.get(env.RELAY.idFromName('classic')).fetch(request);
     }
     if (
-      env.PUBLIC_ASSETS_BASE_URL &&
+      env.CONTENT_ROOT &&
       (pathname.startsWith('/assets/') || pathname.startsWith('/sim/'))
     ) {
-      const result = await legacyContent(
-        request,
-        env.PUBLIC_ASSETS_BASE_URL,
-        env.ASSETS
-      );
+      const result = await legacyContent(request, env.CONTENT_ROOT, env.ASSETS);
       if (result) return result;
     }
     if (env.ASSETS) {

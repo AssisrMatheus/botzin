@@ -11,15 +11,17 @@ import type { Documents } from './resimulator.ts';
 // spec: docs/specs/networking/match-validator.md#documents
 // INV-NET-010
 
-/** Transport for the hash-addressed validation documents on the content server. */
-export type DocumentFetch = (request: Request) => Promise<Response>;
-
 /** The hashes a replay names: its sim build and its three documents. */
 export type ReplayBuild = {
   content: string;
   shapes: string;
   sim: string;
   terrain: string;
+};
+
+/** The read capability the validator uses on its private R2 binding. */
+export type ValidationBucket = {
+  get(key: string): Promise<null | Pick<Blob, 'arrayBuffer' | 'text'>>;
 };
 
 /** A document hash: 64 lower-case hex characters. */
@@ -57,43 +59,28 @@ const unavailable = (cause: unknown): never => {
   throw new DocumentsUnavailableError('Asset transport interrupted', { cause });
 };
 
-/** Fetches one asset path, or throws `DocumentsUnavailableError`. */
-const get = async (root: URL, request: DocumentFetch, path: string) => {
-  const response = await request(new Request(new URL(path, root))).catch(
-    unavailable
-  );
-  if (!response.ok)
-    throw new DocumentsUnavailableError(`${path}: ${String(response.status)}`);
-  return new Uint8Array(await response.arrayBuffer().catch(unavailable));
-};
-
 /**
  * The manifest and documents for `build`. A document the assets do not hold (404) leaves that kind empty with an entry
  * the replay cannot match, so the validator answers `UnknownDocument`; any other failure throws
  * `DocumentsUnavailableError`.
  */
 export const fetchDocuments = async (
-  root: URL,
-  build: ReplayBuild,
-  request: DocumentFetch = fetch
+  bucket: ValidationBucket,
+  build: ReplayBuild
 ): Promise<Documents> => {
   const kinds = ['content', 'terrain', 'shapes'] as const;
   const entries: Record<string, { sha256: string; sourceSha256: string }> = {};
   const bytes: Record<string, Uint8Array> = {};
   for (const kind of kinds) {
-    const response = await request(
-      new Request(new URL(`${kind}/${build[kind]}.json`, root))
-    ).catch(unavailable);
-    if (response.status === 404) {
+    const record = await bucket
+      .get(`botzin/validation/${kind}/${build[kind]}.json`)
+      .catch(unavailable);
+    if (record === null) {
       entries[kind] = { sha256: '0'.repeat(64), sourceSha256: '0'.repeat(64) };
       bytes[kind] = new Uint8Array(0);
       continue;
     }
-    if (!response.ok)
-      throw new DocumentsUnavailableError(
-        `${kind}: ${String(response.status)}`
-      );
-    const entry = JSON.parse(await response.text().catch(unavailable)) as {
+    const entry = JSON.parse(await record.text().catch(unavailable)) as {
       sha256?: unknown;
       sourceSha256?: unknown;
     };
@@ -104,7 +91,12 @@ export const fetchDocuments = async (
     )
       throw new DocumentsUnavailableError(`${kind}: bad manifest entry`);
     entries[kind] = { sha256: entry.sha256, sourceSha256: build[kind] };
-    bytes[kind] = await get(root, request, `blobs/${entry.sha256}`);
+    const blob = await bucket
+      .get(`botzin/validation/blobs/${entry.sha256}`)
+      .catch(unavailable);
+    if (blob === null)
+      throw new DocumentsUnavailableError(`${kind}: missing derived blob`);
+    bytes[kind] = new Uint8Array(await blob.arrayBuffer().catch(unavailable));
   }
   return {
     content: bytes.content ?? new Uint8Array(0),

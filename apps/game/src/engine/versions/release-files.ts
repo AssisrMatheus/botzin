@@ -31,6 +31,8 @@ export type ClientReleases = {
 // spec: docs/specs/release/versions.md#release-files
 export type SimRelease = {
   readonly abi: { readonly frame: number; readonly input: number };
+  /** Immutable asset release required by this simulation. Historical descriptors omit this field. */
+  readonly assets?: string;
   readonly clients: readonly string[];
   readonly contentVersion: string;
   readonly files: Readonly<
@@ -144,12 +146,22 @@ export const parseSimRelease = (value: unknown) =>
     check(isRecord(value), 'release.json');
     checkKeys(
       value,
-      ['abi', 'clients', 'contentVersion', 'files', 'payloadVersion', 'sim'],
+      [
+        'abi',
+        'assets',
+        'clients',
+        'contentVersion',
+        'files',
+        'payloadVersion',
+        'sim'
+      ],
       ['abi', 'clients', 'contentVersion', 'files', 'sim'],
       'release.json'
     );
     check(isVersionText(value.sim), 'release.json.sim');
 
+    if (value.assets !== undefined)
+      check(isReleased(value.assets), 'release.json.assets');
     if (value.payloadVersion !== undefined)
       check(isReleased(value.payloadVersion), 'release.json.payloadVersion');
     const { clients } = value;

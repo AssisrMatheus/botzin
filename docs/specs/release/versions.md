@@ -79,6 +79,7 @@ it serves the reasons above; a better split replaces it through a new ADR.
 match / room / replay ──pins exactly──▶ sim version
                       └─pins exactly──▶ client version ──pins exactly──▶ assets version
 sim version ──lists exactly──▶ the client versions   (which clients may start a match on it)
+            └─pins exactly──▶ assets version
 ```
 
 1. **A match pins one sim version** (INV-RELEASE-001). Every peer, host, dedicated server and the validator runs the
@@ -97,7 +98,7 @@ sim version ──lists exactly──▶ the client versions   (which clients ma
 4. **A client version pins exactly one assets version** (INV-RELEASE-002), baked into the build. Shipping new assets
    means shipping a client that pins them, even when its code did not change; a client never runs against an assets
    set it was not tested with, because a different texture or shape is a visual parity change. A match's assets are
-   therefore fixed too, through its client.
+   therefore fixed too. Each newly published sim records the same assets pin as its compatible clients.
 5. **Assets require nothing.** An assets set never names a sim or a client.
 
 Consequences for releases:
@@ -105,7 +106,7 @@ Consequences for releases:
 | Change                                                             | New sim                         | New client                                   | New assets |
 | ------------------------------------------------------------------ | ------------------------------- | -------------------------------------------- | ---------- |
 | A HUD or renderer bug fixed, no asset touched (new matches only)   | a release listing it, if wanted | yes                                          | no         |
-| Assets reconverted or a texture fixed                              | a release listing it, if wanted | yes (new pin)                                | yes        |
+| Asset export changes the published bytes                           | yes (new asset pin)             | yes (new pin)                                | yes        |
 | A rule, value or content-pack fix that changes an outcome          | yes                             | no, if the new list names an existing client | no         |
 | The sim's frame layout or input block changes (ADR 0024, ADR 0029) | yes                             | yes (reads the new layout)                   | no         |
 | A new map, bot or weapon                                           | yes                             | yes (presents it)                            | yes        |
@@ -150,6 +151,7 @@ All three are small JSON files, validated at the boundary like any delivered JSO
 // <sim base>/2026-11-17-22.4.9/release.json
 {
   "sim": "2026-11-17-22.4.9",
+  "assets": "2026-11-10-8.0.0",
   "clients": ["2026-11-17-22.5.0", "2026-11-17-22.6.0"],
   "abi": { "frame": 1, "input": 1 },
   "contentVersion": "mvp-1",
@@ -224,13 +226,13 @@ Dependency update entries link their seven-character commit label to the changes
 
 `pnpm --filter @botzin/game run stage:release <dated-client> [--previous <site>] [--sim-version <dated>] [--assets-version <dated>] [--out <dir>] [--base-assets <dir>]`
 writes a self-contained static site under `work/cloudflare-site/` by default. The positional date supplies the
-client ID and the default ID for new sim and asset releases. Staging builds beside the output and swaps it in after
+client ID and the default ID for new sim releases. Asset exports allocate an independent date when their contents change. Staging builds beside the output and swaps it in after
 validation. A successful run prints the selected triple and `PASS stage-release <dated-client>`.
 
 - **Local content export inputs.** `work/assets/`, `work/converted/`, `work/sim/dev/<map>/` (`sim-derive` output, every
   map), the released assets under `apps/game/public/assets/<dated>/` (`asset-pack push`; the newest by its numbers is
   the base), `originals/` (sounds and effect textures the dev routes fall back to) and the built
-  `packages/{sim,terrain,movie}/dist/*.wasm`. The asset workstation restores these inputs and builds the WASM packages before staging. Upload its immutable exports directly to the content origin. Set `PUBLIC_ASSETS_BASE_URL` to the HTTPS root of the export for local shell staging and in the GitHub `production` environment. The shell, legacy redirects and validator use that base. The shell build reads the published pin and manifests. Set `simSource` in `apps/game/content-origin.json` to the exact Git revision that produced the exported simulation. CI builds the validator at that revision and checks both the rebuilt simulation and the validator’s embedded build ID against the published simulation SHA-256.
+  `packages/{sim,terrain,movie}/dist/*.wasm`. The asset workstation restores these inputs and builds the WASM packages before staging. Upload its immutable exports directly to the content origin. Set `PUBLIC_ASSETS_BASE_URL` to the exported HTTPS assets directory for local shell staging and in the GitHub `production` environment. A client reads `<PUBLIC_ASSETS_BASE_URL>/<assets-version>/index.json`. The export stores `sim/`, `validation/` and `offline/` alongside `assets/`. Shell staging authenticates metadata reads with the private `BOTZIN_CONTENT_METADATA_TOKEN` environment secret and rejects redirects. The validator reads derived documents directly through its R2 binding. Each newly published client and simulation descriptor pins the chosen asset version. Match startup refuses different client and simulation pins. Historical simulation descriptors that omit the pin retain their explicit client compatibility list. The shell build reads the published pin and manifests. Set `simSource` in `apps/game/content-origin.json` to the exact Git revision that produced the exported simulation. CI builds the validator at that revision and checks both the rebuilt simulation and the validator’s embedded build ID against the published simulation SHA-256.
 - **Current content.** Before anything is built, staging hashes `packages/game-schema/fixtures/content.mvp.json` and
   fails with `FAIL stage-release: work/sim/dev predates the committed content` when any derived map's manifest records
   another source (`content.sourceSha256`, `engine/versions/release-content.ts`). The inputs archive is refreshed by
@@ -238,11 +240,11 @@ validation. A successful run prints the selected triple and `PASS stage-release 
   right; `release-content.test.ts` checks the committed archive the same way wherever LFS is hydrated.
 - **Assets.** `assets/<v>/` holds the base version's bundles copied in (sizes and hashes checked, no reference to an
   older folder), `lobby/world` (`asset-pack bundle-lobby`) and the
-  [game files bundle](../game/engine/asset-bundles.md#game-files-bundle). With a previous site, staging compares the
-  entire candidate tree against the stable client’s pinned tree. Identical file names and bytes (apart from the assets
-  stamp in the root index) keep the existing ID. A changed tree gets a new dated ID. An explicit existing assets ID
+  [game files bundle](../game/engine/asset-bundles.md#game-files-bundle). Staging compares the entire candidate tree against the
+  pinned snapshot and the retained local exports. Identical file names and bytes (apart from the assets stamp in the
+  root index) reuse the matching ID. A new tree gets a new dated ID. An explicit existing assets ID
   must match the candidate exactly.
-- **Sim.** `release sim --maps <every map> --derived work/sim/dev` publishes one sim version carrying every derived map
+- **Sim.** `release sim --assets <selected-assets-version> --maps <every map> --derived work/sim/dev` publishes one sim version carrying every derived map
   (one shared content pack; `--map` still publishes one), listing this client in `clients`; `sim/channels/stable.json`
   names it. When all sim file hashes and the ABI match the previous stable sim, the new manifest also carries forward
   its accepted client IDs. The old sim manifest keeps its original contents.

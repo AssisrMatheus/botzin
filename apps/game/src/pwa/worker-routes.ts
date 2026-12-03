@@ -7,6 +7,7 @@ import type { OfflineFile, OfflineManifest } from './offline-manifest.ts';
 export type ReleaseIndex = {
   readonly client: string;
   readonly files: ReadonlyMap<string, OfflineFile>;
+  readonly gameCatalog?: OfflineFile;
   readonly manifestPath: string;
   readonly pages: ReadonlyMap<string, OfflineFile>;
 };
@@ -14,6 +15,13 @@ export type ReleaseIndex = {
 /** How the worker answers one request. */
 // spec: docs/specs/release/offline.md#serving
 export type Route =
+  /** A generated channel resolved against the verified game bundle only when requested. */
+  | {
+      readonly catalog: OfflineFile;
+      readonly key: string;
+      readonly kind: 'material';
+      readonly url: string;
+    }
   /** Read the live stable entry first, with the installed entry available offline. */
   | {
       readonly file: OfflineFile;
@@ -24,6 +32,8 @@ export type Route =
   | { readonly file: OfflineFile; readonly kind: 'mutable' }
   /** A release page: the cached copy, else the network. */
   | { readonly file: OfflineFile; readonly kind: 'page' }
+  /** One media range of a cached release file. */
+  | { readonly file: OfflineFile; readonly kind: 'range' }
   /** An immutable file of the release: the verified cached copy, else the network. */
   | { readonly file: OfflineFile; readonly kind: 'release' }
   /** The worker's own release manifest, for the page. */
@@ -42,14 +52,23 @@ export const indexRelease = (
     const file = files.get(target);
     if (file !== undefined) pages.set(page, file);
   }
-  return { client: manifest.client, files, manifestPath, pages };
+  const gameCatalog = files.get(
+    `${manifest.contentBase ?? ''}/assets/${manifest.assets}/game/manifest.json`
+  );
+  return {
+    client: manifest.client,
+    files,
+    ...(gameCatalog && { gameCatalog }),
+    manifestPath,
+    pages
+  };
 };
 
 /** The part of a request a route reads. */
 export type RouteRequest = {
   readonly method: string;
   readonly mode: string;
-  /** Whether the request asks for a byte range (media), which the worker leaves to the network. */
+  /** Whether the request asks for a byte range (media), which can use a fully cached file. */
   readonly ranged: boolean;
   readonly url: string;
 };
@@ -58,7 +77,7 @@ export type RouteRequest = {
 const GAME_FOLDER = 'game/';
 
 /**
- * Routes a request: only same-origin `GET`s without a range are the worker's. A navigation is a page when its path
+ * Routes a request: only same-origin pages and exact pinned content paths are the worker's. A navigation is a page when its path
  * (without the query and fragment) is one of the release's pages or files; the query (`?match&…`) is the page's own.
  */
 // spec: docs/specs/release/offline.md#serving
@@ -68,7 +87,27 @@ export const routeRequest = (
   origin: string
 ): Route => {
   const url = new URL(request.url);
-  if (request.method !== 'GET' || request.ranged) return { kind: 'network' };
+  if (request.method !== 'GET') return { kind: 'network' };
+  const key = url.origin === origin ? url.pathname : url.href;
+  if (request.ranged) {
+    const file = index.files.get(key);
+    return file && !file.mutable && !url.search && request.mode !== 'navigate'
+      ? { file, kind: 'range' }
+      : { kind: 'network' };
+  }
+  const catalog = index.gameCatalog;
+  if (catalog && !url.search && request.mode !== 'navigate') {
+    const base = catalog.url.slice(0, -'manifest.json'.length);
+    if (key.startsWith(base)) {
+      const relative = key.slice(base.length);
+      if (
+        relative === 'files/material-maps.json' ||
+        (relative.startsWith('files/material-maps/') &&
+          relative.endsWith('.ktx2'))
+      )
+        return { catalog, key: relative, kind: 'material', url: key };
+    }
+  }
   if (url.origin !== origin) {
     const file = index.files.get(url.href);
     if (!file || request.mode === 'navigate') return { kind: 'network' };

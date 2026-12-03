@@ -1,7 +1,9 @@
 //! Exports the bytes a static game-content origin serves from an already staged local release.
 
-use super::{CHANNEL_SCHEMA, CLIENT_SCHEMA, SIM_SCHEMA, Stage};
-use super::{check_sim, copy_tree, dated, document, file_set, publish, read, read_under, string};
+use super::{CHANNEL_SCHEMA, CLIENT_SCHEMA, SIM_SCHEMA, export_stage};
+use super::{
+    check_published_sim, copy_tree, dated, document, file_set, publish, read, read_under, string,
+};
 use std::fs;
 use std::path::Path;
 
@@ -44,7 +46,7 @@ fn versions(root: &Path, out: &Path, kind: &str) -> Result<usize, String> {
         }
         dated(kind, &name)?;
         if kind == "sim" {
-            check_sim(&entry.path(), &name)?;
+            check_published_sim(root, &name)?;
         } else {
             let _ = asset_pack::bundles::check(&base, Some(&name))?;
         }
@@ -172,21 +174,20 @@ pub(super) fn export(root: &Path, out: &Path, derived: &Path) -> Result<String, 
     )?;
     let assets = string(&client_doc, "assets")?;
     dated("assets", assets)?;
+    let descriptor = document(&src.join("sim").join(&sim).join("release.json"), SIM_SCHEMA)?;
+    if let Some(pin) = descriptor.get("assets").and_then(serde_json::Value::as_str)
+        && pin != assets
+    {
+        return Err(format!(
+            "stable client assets {assets} differ from stable sim assets {pin}"
+        ));
+    }
     if !src.join("assets").join(assets).is_dir() {
         return Err(format!("missing pinned assets {assets}"));
     }
 
     // Serialize mutable pointer writes and keep half-written metadata outside the served paths.
-    let name = dest
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or("export needs a named directory")?;
-    let lock = dest.with_file_name(format!(".{name}.export.lock"));
-    fs::create_dir(&lock).map_err(|e| format!("cannot claim {}: {e}", lock.display()))?;
-    let guard = Stage {
-        stage: lock.join("validation"),
-        lock,
-    };
+    let guard = export_stage(&dest)?;
     let temp = guard.stage.join(".file.tmp");
 
     let offline = format!("offline/{assets}/{sim}.json");

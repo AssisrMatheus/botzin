@@ -112,9 +112,10 @@ describe('the dev assets base', () => {
 // spec: docs/specs/release/versions.md#static-release-staging
 test('resolves assets under the configured CDN prefix and preserves explicit subtree overrides', () => {
   const env = { PUBLIC_ASSETS_BASE_URL: 'https://example.test/game/' };
-  expect(assetsBaseOf(env)).toBe('https://example.test/game/assets');
+  expect(assetsBaseOf(env)).toBe('https://example.test/game');
   expect(assetsBaseOf({ ...env, PUBLIC_BOTZIN_ASSETS_BASE: '/fixture' })).toBe(
     '/fixture'
   );
   expect(assetsBaseOf({})).toBe('/assets');
+  expect(assetsBaseOf({ PUBLIC_BOTZIN_ASSETS_BASE: '/' })).toBe('/');
 });

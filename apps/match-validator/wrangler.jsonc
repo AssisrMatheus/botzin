@@ -2,8 +2,6 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   // spec: docs/specs/networking/match-validator.md#deployment
   "compatibility_date": "2026-11-01",
-  // Fetch replay documents through the public CDN route when it shares the shell zone.
-  "compatibility_flags": ["global_fetch_strictly_public"],
   "durable_objects": {
     "bindings": [{ "class_name": "MatchValidator", "name": "MATCH_VALIDATOR" }]
   },
@@ -11,6 +9,9 @@
   "migrations": [{ "new_sqlite_classes": ["MatchValidator"], "tag": "v1" }],
   "name": "botzin-match-validator",
   "observability": { "enabled": true },
+  "r2_buckets": [
+    { "binding": "VALIDATION_DOCUMENTS", "bucket_name": "botzin-game-content" }
+  ],
   // `wrangler secret put ACCOUNTS_SERVICE_SECRET` (the same value as on botzin-accounts and botzin-classic-directory).
   "services": [{ "binding": "ACCOUNTS", "service": "botzin-accounts" }],
   // Tunables (milliseconds, ticks); see docs/specs/networking/match-validator.md#tunables.

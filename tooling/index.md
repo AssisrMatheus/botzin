@@ -544,7 +544,7 @@ The local release server routes browser visits to dated game pages through the p
 
 `pnpm --filter @botzin/release start <sim|client|channel|check|serve> [options]`
 
-`sim` publishes the named sim version from `sim-derive` output and a sim WASM; it requires `--version` (dated: `year-month-day-hour.min.sec`, local time, no zero padding, e.g. `2026-11-17-22.4.9`), `--clients` (the exact client versions it accepts, comma separated, each dated, none twice; written to `release.json` as `clients`), `--frame`, `--input`, `--derived` and `--wasm`, and either `--map <id>` (`--derived` is that map's folder) or `--maps <id,id,...>` (`--derived` holds one folder per map, all derived with the same content pack; T-498). `client` publishes a build and updates `releases.json` (listed in numeric order); it requires `--version` (dated), `--assets` (dated), `--frame`, `--input` (each a comma-separated list of layouts in the build's order, e.g. `--input 1,2`) and `--build`. The build must contain a `client.json` with the same version, assets pin and ABI. `channel` changes a channel and requires `--kind <sim|client>`, `--name` and `--version` (dated). A version that is zero padded, semantic, `dev` or not a real date and time is refused. `check` validates releases, references, hashes and derived documents. `serve` runs the local static server.
+`sim` publishes the named sim version from `sim-derive` output and a sim WASM; it requires `--version` (dated: `year-month-day-hour.min.sec`, local time, no zero padding, e.g. `2026-11-17-22.4.9`), `--assets` (the exact asset snapshot this simulation accepts), `--clients` (the exact client versions it accepts, comma separated, each dated, none twice; written to `release.json` as `clients`), `--frame`, `--input`, `--derived` and `--wasm`, and either `--map <id>` (`--derived` is that map's folder) or `--maps <id,id,...>` (`--derived` holds one folder per map, all derived with the same content pack; T-498). `client` publishes a build and updates `releases.json` (listed in numeric order); it requires `--version` (dated), `--assets` (dated), `--frame`, `--input` (each a comma-separated list of layouts in the build's order, e.g. `--input 1,2`) and `--build`. The build must contain a `client.json` with the same version, assets pin and ABI. `channel` changes a channel and requires `--kind <sim|client>`, `--name` and `--version` (dated). A version that is zero padded, semantic, `dev` or not a real date and time is refused. `check` validates releases, references, hashes and derived documents. `serve` runs the local static server.
 
 | Option                | Default          | Meaning                             |
 | --------------------- | ---------------- | ----------------------------------- |
@@ -561,18 +561,20 @@ Gates: `pnpm --filter @botzin/release lint|typecheck|test`.
 
 Run the converters and stage the release on the workstation with the local game inputs. The Rust exporter keeps the dated asset bundles, simulation files, channel pointers and offline content manifest at the same paths as the staged release. It stages replay validation records from the derived inputs for the selected simulation. Each retained version passes its manifest and hash checks. Repeating an export checks previously exported immutable files.
 
+Full local staging runs `snapshot-assets` on the completed bundle tree. It checks the retained snapshots in `work/cdn-upload/botzin/assets/` and any `--previous` release. It compares paths and bytes including bundle metadata, excluding only the asset index’s own version label. Identical content reuses its existing version. On a fresh workstation, restore the current asset pin before staging so the exporter can compare against it. A change receives a new UTC `year-month-day-hour.min.sec` ID independent of the shell and simulation release dates. An interrupted upload can reuse the same snapshot. The stage prints `VERSIONS client …, assets …, sim …` and writes the selected asset version in both release descriptors.
+
 1. Stage the local game release. For its assets and simulation pins, run `pnpm --filter @botzin/pwa-stage start --root work/cloudflare-site --export-content work/cloudflare-site/offline/<assets-pin>/<sim-pin>.json`.
-2. Run `pnpm --filter @botzin/release start export-cdn --root work/cloudflare-site --derived work/sim/dev --out work/cdn-upload/botzin`. Always reuse this workstation’s complete export tree. Wrangler publishes a full snapshot, and older clients and replays still reference their dated files. Restore the retained export before publishing from a fresh machine.
-3. From the repository root, copy the response headers into the upload directory and deploy the dedicated Workers Static Assets project using the repository’s pinned Wrangler. The source directory contains the exported game files, including previously published pins and the bootstrap inventory.
+2. Run `pnpm --filter @botzin/release start export-cdn --root work/cloudflare-site --derived work/sim/dev --out work/cdn-upload/botzin`. Always reuse this workstation’s complete export tree. The R2 upload retains dated files for older clients and replays. Restore the retained export before publishing from a fresh machine.
+3. Upload the export from the workstation to the `botzin-game-content` R2 bucket under the `botzin/` prefix. See the [R2 upload and verification procedure](release/cdn/UPLOAD.md). Keep public object keys identical to the export's relative paths under that prefix. The public base `https://assets.assisr.com/botzin/assets` serves each asset release at `<base>/<assets-version>/`. The GitHub and Cloudflare build jobs publish no game objects.
+4. When changing the CDN route itself, publish its small read-only Worker separately with the pinned Wrangler CLI.
 
 ```sh
-bun -e "await Bun.write('work/cdn-upload/_headers', Bun.file('tooling/release/cdn/_headers'))"
-pnpm --filter @botzin/classic-directory-worker exec wrangler deploy --no-bundle --config ../../tooling/release/cdn/wrangler.jsonc
+pnpm --filter @botzin/classic-directory-worker exec wrangler deploy --config ../../tooling/release/cdn/wrangler.jsonc
 ```
 
-Check the live manifest under `PUBLIC_ASSETS_BASE_URL` against the local SHA-256. The response header `X-Botzin-Content-Host: cloudflare-static-assets` identifies the deployment. GitHub Actions and Cloudflare Builds do not run the content upload.
+Verify the live manifest from the game origin against the local SHA-256. The response header `X-Botzin-Content-Host: cloudflare-r2` identifies the R2-backed CDN route.
 
-Publish the client pinned to these assets after the upload completes. The browser reads the files by relative path below the deployment’s HTTPS content origin.
+Once the upload is verified, copy the staged `assets` and simulation payload IDs into `apps/game/content-origin.json` and set `simSource` to the source commit that built the exported simulation. Commit that pin change to publish the client. Application-only releases reuse the existing content pin. The browser reads the files by relative path below the deployment’s HTTPS content origin.
 
 ### pwa-stage
 

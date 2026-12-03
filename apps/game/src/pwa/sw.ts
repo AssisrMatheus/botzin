@@ -4,8 +4,13 @@
 // activates, and waits for the page's word before replacing a running release. Bundled by `build/integration.ts`
 // into `<client base>/<client>/pwa-sw.js`.
 
-import type { OfflineManifest } from './offline-manifest.ts';
+import type { OfflineFile, OfflineManifest } from './offline-manifest.ts';
 
+import {
+  type BundleManifest,
+  parseBundleManifest
+} from '../engine/assets/manifest.ts';
+import { cachedRange } from './cached-range.ts';
 import {
   fetchVerified,
   fillRelease,
@@ -170,6 +175,48 @@ scope.addEventListener('message', (event) => {
 const cached = async (url: string) =>
   (await caches.open(releaseCacheName(releaseId))).match(url);
 
+/** Reads a pinned file from cache or verifies its contents before writing it. */
+const serveFile = async (file: OfflineFile): Promise<Response> => {
+  const url = new URL(file.url, io.origin).href;
+  const copy = await cached(url);
+  if (copy !== undefined) return copy;
+  const response = await fetchVerified(io, file);
+  if (response instanceof OfflineFileError) {
+    if (response.reason === 'network') return Response.error();
+    // The site serves another release than this worker's: say so, never hand the page a file of another release.
+    await tell({
+      id: releaseId,
+      reason: response.message,
+      type: OFFLINE_MESSAGE.releaseChanged
+    });
+    return new Response(response.message, {
+      status: 503,
+      statusText: 'Release changed'
+    });
+  }
+  const cache = await caches.open(releaseCacheName(releaseId));
+  await cache.put(url, response.clone());
+  return response;
+};
+
+let catalog: Promise<BundleManifest> | undefined;
+
+/** Reads the verified game's catalog only when an enabled generated channel asks for data. */
+const materialCatalog = (file: OfflineFile) => {
+  catalog ??= serveFile(file)
+    .then(async (response) => {
+      if (!response.ok) throw new Error('Cannot read the pinned game bundle');
+      const parsed = parseBundleManifest(await response.json(), 'game/files');
+      if (parsed instanceof Error) throw parsed;
+      return parsed;
+    })
+    .catch((error: unknown) => {
+      catalog = undefined;
+      throw error;
+    });
+  return catalog;
+};
+
 /** Answers a request the route gave to the release. */
 const answer = async (event: FetchEvent): Promise<Response> => {
   const { index, manifest } = await current();
@@ -209,6 +256,18 @@ const answer = async (event: FetchEvent): Promise<Response> => {
         }
       });
     }
+    case 'material': {
+      const bundle = await materialCatalog(route.catalog);
+      const meta = bundle.files[route.key];
+      if (!meta) return Response.error();
+      return serveFile({
+        bytes: meta.bytes,
+        mutable: false,
+        sha256: meta.sha256,
+        shell: false,
+        url: route.url
+      });
+    }
     case 'mutable': {
       try {
         const response = await fetch(event.request);
@@ -229,27 +288,15 @@ const answer = async (event: FetchEvent): Promise<Response> => {
     case 'network': {
       return fetch(event.request);
     }
+    case 'range': {
+      const copy = await cached(new URL(route.file.url, io.origin).href);
+      if (!copy) return fetch(event.request);
+      return event.request.headers.has('if-range')
+        ? copy
+        : cachedRange(copy, event.request.headers.get('range') ?? '');
+    }
     case 'release': {
-      const url = new URL(route.file.url, io.origin).href;
-      const copy = await cached(url);
-      if (copy !== undefined) return copy;
-      const response = await fetchVerified(io, route.file);
-      if (response instanceof OfflineFileError) {
-        if (response.reason === 'network') return Response.error();
-        // The site serves another release than this worker's: say so, never hand the page a file of another release.
-        await tell({
-          id: releaseId,
-          reason: response.message,
-          type: OFFLINE_MESSAGE.releaseChanged
-        });
-        return new Response(response.message, {
-          status: 503,
-          statusText: 'Release changed'
-        });
-      }
-      const cache = await caches.open(releaseCacheName(releaseId));
-      await cache.put(url, response.clone());
-      return response;
+      return serveFile(route.file);
     }
   }
 };

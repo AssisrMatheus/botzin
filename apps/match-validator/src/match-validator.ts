@@ -10,10 +10,10 @@ import progressionWasm from '@botzin/progression-wasm/botzin_progression_wasm.wa
 import validatorWasm from '@botzin/validator/botzin_validator.wasm';
 
 import {
-  type DocumentFetch,
   DocumentsUnavailableError,
   fetchDocuments,
-  replayBuild
+  replayBuild,
+  type ValidationBucket
 } from './documents.ts';
 import { type Outcome, type Resimulator, resimulator } from './resimulator.ts';
 
@@ -48,8 +48,8 @@ export type ValidatorEnv = {
   STEP_TICKS?: string;
   /** Safety net for a stuck validation: past it the awards are rolled back (ms). */
   TIMEOUT_MS?: string;
-  /** Absolute HTTPS directory containing the content server's hash-addressed validation documents. */
-  VALIDATION_ROOT?: string;
+  /** Hash-addressed replay documents in the private content bucket. */
+  VALIDATION_DOCUMENTS?: ValidationBucket;
 };
 
 /** The defaults of the tunables. */
@@ -203,8 +203,6 @@ export class MatchValidator {
     private readonly state: { storage: Storage },
     private readonly env: ValidatorEnv = {},
     private readonly modules: {
-      /** Optional document transport for tests. */
-      fetchDocument?: DocumentFetch;
       progression: WebAssembly.Module;
       /** Makes the re-simulator over `validator`; the tests pass a fake one for the void rule. */
       resimulator?: (module: WebAssembly.Module) => Resimulator;
@@ -456,15 +454,13 @@ export class MatchValidator {
         report: 'INVALID tick=0 unknown sim build',
         tick: 0
       };
-    if (!this.env.VALIDATION_ROOT)
+    if (!this.env.VALIDATION_DOCUMENTS)
       throw new DocumentsUnavailableError(
-        'no validation content origin configured'
+        'validation document bucket unavailable'
       );
-    const root = new URL(this.env.VALIDATION_ROOT.replace(/\/?$/u, '/'));
     const documents = await fetchDocuments(
-      root,
-      build,
-      this.modules.fetchDocument
+      this.env.VALIDATION_DOCUMENTS,
+      build
     );
     let verdict = sim.open(documents, replay, meta.state);
     if (verdict === 'not-resumed') {

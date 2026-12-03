@@ -304,14 +304,14 @@ const createAssets = () => {
   const state = { down: false, reject: false };
   return {
     binding: {
-      /** Serves a staged file, 404 when absent. */
-      async fetch(request: Request) {
-        if (state.reject) throw new TypeError('asset fetch interrupted');
-        if (state.down) return new Response(null, { status: 503 });
-        const file = Bun.file(join(FIXTURES, new URL(request.url).pathname));
-        return (await file.exists())
-          ? new Response(await file.bytes())
-          : new Response(null, { status: 404 });
+      /** Mirrors the private bucket prefix and its missing-object response. */
+      async get(key: string) {
+        if (!key.startsWith('botzin/validation/'))
+          throw new Error('unexpected R2 key');
+        if (state.reject) throw new TypeError('bucket read interrupted');
+        if (state.down) throw new Error('bucket temporarily unavailable');
+        const file = Bun.file(join(FIXTURES, key.slice('botzin/'.length)));
+        return (await file.exists()) ? file : null;
       }
     },
     state
@@ -333,13 +333,11 @@ const createValidator = (
     {
       ACCOUNTS: accounts.binding,
       ACCOUNTS_SERVICE_SECRET: SECRET,
-      VALIDATION_ROOT: 'https://content.example/validation/',
+      VALIDATION_DOCUMENTS: assets.binding,
       ...vars
     } satisfies ValidatorEnv,
     {
       ...MODULES,
-      /** Serves the fixture from the requested content-origin path. */
-      fetchDocument: (request) => assets.binding.fetch(request),
       ...(simulate ? { resimulator: simulate } : {})
     }
   );

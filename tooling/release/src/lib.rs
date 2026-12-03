@@ -1,7 +1,10 @@
 //! Build, check and serve the local CDN release layout.
 
+mod asset_snapshot;
 #[cfg(not(target_arch = "wasm32"))]
 mod export_cdn;
+#[cfg(not(target_arch = "wasm32"))]
+mod upload_r2;
 mod workspaces;
 
 use serde_json::{Value, json};
@@ -209,6 +212,9 @@ fn check_sim(dir: &Path, version: &str) -> Result<(), String> {
     if string(&doc, "sim")? != version {
         return Err("sim folder/version mismatch".into());
     }
+    if let Some(assets) = doc.get("assets") {
+        dated("assets", assets.as_str().ok_or("invalid sim assets pin")?)?;
+    }
     let _ = listed_clients(&doc)?;
     let listed = doc
         .get("files")
@@ -283,6 +289,19 @@ impl Drop for Stage {
         let _ = fs::remove_dir_all(&self.stage);
         let _ = fs::remove_dir(&self.lock);
     }
+}
+/// Takes the workstation's content export claim. Staging stays outside the upload tree until verified.
+fn export_stage(root: &Path) -> Result<Stage, String> {
+    let name = root
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("export needs a named directory")?;
+    let lock = root.with_file_name(format!(".{name}.export.lock"));
+    fs::create_dir(&lock).map_err(|e| format!("cannot claim {}: {e}", lock.display()))?;
+    Ok(Stage {
+        stage: lock.join("stage"),
+        lock,
+    })
 }
 /// Atomically publishes a new immutable folder under an exclusive claim.
 // spec: docs/specs/release/versions.md#serving
@@ -414,6 +433,8 @@ fn sim(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
     let version = option(opt, "version")?;
     dated("sim", version)?;
     let clients = parse_clients(option(opt, "clients")?)?;
+    let assets = option(opt, "assets")?;
+    dated("assets", assets)?;
     let maps = derived_maps(opt)?;
     let content = maps.first().ok_or("no map")?.content.clone();
     let content_json: Value = serde_json::from_slice(&content).map_err(|e| e.to_string())?;
@@ -445,7 +466,7 @@ fn sim(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
         }
         write_json(
             &stage.join("release.json"),
-            &json!({"sim":version,"clients":clients,"abi":{"frame":number(opt,"frame")?,"input":number(opt,"input")?},"contentVersion":content_version,"files":metadata}),
+            &json!({"sim":version,"assets":assets,"clients":clients,"abi":{"frame":number(opt,"frame")?,"input":number(opt,"input")?},"contentVersion":content_version,"files":metadata}),
         )?;
         check_sim(stage, version)
     })
@@ -537,6 +558,33 @@ fn channel(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
         &Value::Object(doc),
     )
 }
+/// Checks the immutable simulation, its asset snapshot and each retained compatible client.
+/// Older immutable manifests convey the asset version through the client alone.
+fn check_published_sim(root: &Path, name: &str) -> Result<(), String> {
+    let folder = root.join("sim").join(name);
+    check_sim(&folder, name)?;
+    let manifest = document(&folder.join("release.json"), SIM_SCHEMA)?;
+    let Some(pin) = manifest.get("assets").and_then(Value::as_str) else {
+        return Ok(());
+    };
+    if !root.join("assets").join(pin).join("index.json").is_file() {
+        return Err(format!("sim {name} pins missing assets {pin}"));
+    }
+    for client in listed_clients(&manifest)? {
+        let path = root.join("client").join(client).join("client.json");
+        if path.exists() {
+            let doc = document(&path, CLIENT_SCHEMA)?;
+            let client_pin = string(&doc, "assets")?;
+            dated("assets", client_pin)?;
+            if client_pin != pin {
+                return Err(format!(
+                    "sim {name} pins assets {pin}, client {client} pins {client_pin}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
 /// Checks every local release and its references.
 // spec: docs/specs/release/versions.md#release-files
 fn check(root: &Path) -> Result<(), String> {
@@ -574,7 +622,7 @@ fn check(root: &Path) -> Result<(), String> {
                 continue;
             }
             if kind == "sim" {
-                check_sim(&entry.path(), &name)?;
+                check_published_sim(root, &name)?;
             } else {
                 dated("client", &name)?;
                 let doc = document(&entry.path().join("client.json"), CLIENT_SCHEMA)?;
@@ -910,7 +958,7 @@ fn run_in(cwd: &Path, args: &[String]) -> Result<String, String> {
         return workspaces::version(cwd);
     }
     if matches!(command.as_str(), "--help" | "-h" | "help") {
-        return Ok("# release\n\nsim --version <dated> --clients <dated,dated,...> --frame <n> --input <n> --map <id> --derived <directory> --wasm <file>\nclient --version <dated> --assets <dated> --frame <n> --input <n> --build <directory>\nchannel --kind <sim|client> --name <name> --version <version>\ncheck\nexport-cdn --out <directory> [--derived work/sim/dev]\nserve [--address 127.0.0.1:8765]\npreview-workspaces [--since <git ref>]\nversion-workspaces\n\nCDN commands accept --root <directory under work/>.\nPASS release help".into());
+        return Ok("# release\n\nsnapshot-assets --candidate <dir> [--baseline <dated>] [--prior <assets-dir>] [--version <dated>]\nsim --version <dated> --assets <dated> --clients <dated,dated,...> --frame <n> --input <n> --map <id> --derived <directory> --wasm <file>\nclient --version <dated> --assets <dated> --frame <n> --input <n> --build <directory>\nchannel --kind <sim|client> --name <name> --version <version>\ncheck\nexport-cdn --out <directory> [--derived work/sim/dev]\nupload-r2 --root work/cdn-upload/botzin\nserve [--address 127.0.0.1:8765]\npreview-workspaces [--since <git ref>]\nversion-workspaces\n\nCDN commands accept --root <directory under work/>.\nPASS release help".into());
     }
     let mut options = BTreeMap::new();
     for pair in rest.chunks(2) {
@@ -927,6 +975,9 @@ fn run_in(cwd: &Path, args: &[String]) -> Result<String, String> {
         Path::new(options.get("root").map_or("work/cdn", String::as_str)),
     )?;
     match command.as_str() {
+        "snapshot-assets" => {
+            return asset_snapshot::select(&root, &options, jiff::Timestamp::now());
+        }
         "sim" => sim(&root, &options)?,
         "client" => client(&root, &options)?,
         "channel" => channel(&root, &options)?,
@@ -948,6 +999,13 @@ fn run_in(cwd: &Path, args: &[String]) -> Result<String, String> {
                         .map_or("work/sim/dev", String::as_str),
                 ),
             );
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        "upload-r2" => {
+            if options.len() != 1 || !options.contains_key("root") {
+                return Err("upload-r2 requires --root <local export directory>".into());
+            }
+            return upload_r2::run(&root);
         }
         "serve" => serve(
             &root,
@@ -1160,6 +1218,7 @@ mod tests {
         let options = |version: &str, maps: (&str, &str)| {
             BTreeMap::from([
                 ("version".into(), version.to_owned()),
+                ("assets".into(), "2026-11-17-22.4.9".into()),
                 ("clients".into(), "2026-11-17-22.5.0".into()),
                 ("frame".into(), "1".into()),
                 ("input".into(), "1".into()),
@@ -1222,6 +1281,7 @@ mod tests {
         write(&wasm, b"\0asm\x01\0\0\0")?;
         let options = BTreeMap::from([
             ("version".into(), "2026-11-17-22.4.9".into()),
+            ("assets".into(), "2026-11-17-22.4.9".into()),
             ("clients".into(), "2026-11-17-22.5.0".into()),
             ("frame".into(), "1".into()),
             ("input".into(), "1".into()),

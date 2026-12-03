@@ -120,7 +120,7 @@ fn sync_crates(cwd: &Path) -> Result<(), String> {
 }
 
 /// Produces the canonical dated CDN identifier from a UTC instant.
-fn dated_id(instant: Timestamp) -> String {
+pub(super) fn dated_id(instant: Timestamp) -> String {
     instant
         .to_zoned(TimeZone::UTC)
         .strftime("%Y-%-m-%-d-%-H.%-M.%-S")

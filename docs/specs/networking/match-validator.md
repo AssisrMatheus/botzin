@@ -188,7 +188,7 @@ fresh instance that opens, steps and exports, 3.7 to 5.9 ms per step. Not measur
 
 ## Documents
 
-INV-NET-010: the validator holds only data derived for the simulation, never an original or converted file. The worker fetches the derived documents on demand from the external content origin set by `VALIDATION_ROOT`. The local publisher prepares this directory with `sim-derive stage`:
+INV-NET-010: the validator holds only data derived for the simulation, never an original or converted file. The Worker reads derived documents on demand through its private `VALIDATION_DOCUMENTS` R2 binding at `botzin/validation/`. The local publisher prepares this directory with `sim-derive stage`:
 
 - `<kind>/<sourceSha256>.json`: the manifest entry `{ sourceSha256, sha256 }` for the hash a replay names, kind
   `content`, `terrain` or `shapes`;

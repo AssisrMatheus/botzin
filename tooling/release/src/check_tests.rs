@@ -34,6 +34,7 @@ impl Fixture {
         write(&wasm, b"\0asm\x01\0\0\0")?;
         let opts = BTreeMap::from([
             ("version".into(), "2026-11-17-22.4.9".into()),
+            ("assets".into(), "2026-11-17-22.4.9".into()),
             ("clients".into(), "2026-11-17-22.5.0".into()),
             ("frame".into(), "1".into()),
             ("input".into(), "1".into()),
@@ -281,6 +282,7 @@ fn sim_writer_rejects_tampered_derived_documents() -> Result<(), String> {
     write(&input.join("content.json"), &content)?;
     let mut opts = BTreeMap::from([
         ("version".into(), "2026-11-18-9.0.0".into()),
+        ("assets".into(), "2026-11-17-22.4.9".into()),
         ("clients".into(), "2026-11-17-22.5.0".into()),
         ("frame".into(), "1".into()),
         ("input".into(), "1".into()),
@@ -491,6 +493,7 @@ fn sim_command_validates_names() -> Result<(), String> {
     let f = Fixture::new("sim-names")?;
     let mut opts = BTreeMap::from([
         ("version".into(), "bad".into()),
+        ("assets".into(), "2026-11-17-22.4.9".into()),
         ("clients".into(), "2026-11-17-22.5.0".into()),
         ("map".into(), "nested/map".into()),
     ]);
@@ -705,6 +708,7 @@ fn sim_command_lists_clients() -> Result<(), String> {
     let f = Fixture::new("sim-clients")?;
     let mut opts = BTreeMap::from([
         ("version".into(), "2026-11-18-9.0.0".into()),
+        ("assets".into(), "2026-11-17-22.4.9".into()),
         (
             "clients".into(),
             "2026-11-17-22.10.0,2026-11-17-22.9.0".into(),
@@ -763,6 +767,7 @@ fn publishers_stamp_without_an_order_check_and_never_overwrite() -> Result<(), S
     // The fixture's sim is 2026-11-17-22.4.9.
     let mut opts = BTreeMap::from([
         ("version".into(), "2026-11-17-22.4.9".into()),
+        ("assets".into(), "2026-11-17-22.4.9".into()),
         ("clients".into(), "2026-11-17-22.5.0".into()),
         ("frame".into(), "1".into()),
         ("input".into(), "1".into()),
@@ -991,4 +996,115 @@ fn content_export_preserves_bytes_and_rejects_version_rewrites() -> Result<(), S
         return Err("a published asset version could be overwritten".into());
     }
     Ok(())
+}
+
+/// Identical bytes (including retries and rollbacks) select the same retained asset snapshot; a changed file
+/// receives its own export second and cannot overwrite an earlier published ID.
+// spec: docs/specs/release/versions.md#static-release-staging
+#[test]
+fn asset_versions_belong_to_the_exported_bytes() -> Result<(), String> {
+    let f = Fixture::new("asset-snapshot")?;
+    let pin = "2026-11-17-22.4.9";
+    let source = f.root.join("candidate");
+    copy_tree(&f.root.join("assets").join(pin), &source)?;
+    let root = f.root.join("export");
+    let mut opts = BTreeMap::from([
+        ("candidate".into(), source.to_string_lossy().into_owned()),
+        (
+            "prior".into(),
+            f.root.join("assets").to_string_lossy().into_owned(),
+        ),
+    ]);
+    let now = "2026-12-03T12:00:00Z"
+        .parse::<jiff::Timestamp>()
+        .map_err(|e| e.to_string())?;
+    let _ = opts.insert("baseline".into(), "2026-12-4-12.0.0".into());
+    rejects(
+        asset_snapshot::select(&root, &opts, now).map(|_| ()),
+        "restore the published assets",
+    )?;
+    let _ = opts.insert("baseline".into(), pin.into());
+    let earlier = asset_snapshot::select(&root, &opts, now)?;
+    if !earlier.contains(pin) {
+        return Err(earlier);
+    }
+    let _ = opts.remove("prior");
+    let payload = source.join("maps/world_1/test.ogg");
+    let manifest = source.join("maps/world_1/manifest.json");
+    let original_manifest = read(&manifest)?;
+    let update = |bytes: &[u8]| -> Result<(), String> {
+        write(&payload, bytes)?;
+        let mut updated: Value =
+            serde_json::from_slice(&original_manifest).map_err(|e| e.to_string())?;
+        let checksum = updated
+            .pointer_mut("/files/test.ogg/sha256")
+            .ok_or("missing fixture hash")?;
+        *checksum = json!(hash(bytes));
+        write_json(&manifest, &updated)
+    };
+    update(b"next")?;
+    let changed = asset_snapshot::select(&root, &opts, now)?;
+    if !changed.contains("2026-12-3-12.0.0")
+        || changed != asset_snapshot::select(&root, &opts, now)?
+    {
+        return Err(format!("wrong new or retry pin: {changed}"));
+    }
+    update(b"more")?;
+    let concurrent = asset_snapshot::select(&root, &opts, now)?;
+    if !concurrent.contains("2026-12-3-12.0.1") {
+        return Err(concurrent);
+    }
+    write(&payload, b"test")?;
+    write(&manifest, &original_manifest)?;
+    if earlier != asset_snapshot::select(&root, &opts, now)? {
+        return Err("lost original asset pin".into());
+    }
+    let _ = opts.insert("version".into(), "2026-12-4-12.0.0".into());
+    rejects(
+        asset_snapshot::select(&root, &opts, now).map(|_| ()),
+        "identical",
+    )?;
+    let _ = opts.insert("version".into(), "2026-12-3-12.0.0".into());
+    rejects(
+        asset_snapshot::select(&root, &opts, now).map(|_| ()),
+        "different content",
+    )?;
+    Ok(())
+}
+
+/// The stable client and simulation must pin matching assets; retained legacy sim documents remain readable.
+// spec: docs/specs/release/versions.md#release-files
+#[test]
+fn sim_assets_agree_with_clients() -> Result<(), String> {
+    let f = Fixture::new("sim-assets")?;
+    let pin = "2026-11-17-22.4.9";
+    let manifest = f.root.join("sim").join(pin).join("release.json");
+    let doc = document(&manifest, SIM_SCHEMA)?;
+    if doc.get("assets") != Some(&json!(pin)) {
+        return Err("sim writer omitted its assets pin".into());
+    }
+    let other = "2026-11-17-22.4.10";
+    f.bad_json(
+        "sim/2026-11-17-22.4.9/release.json",
+        |v| put(v, "assets", json!(other)),
+        "pins missing assets",
+    )?;
+    let next = f.root.join("assets").join(other);
+    copy_tree(&f.root.join("assets").join(pin), &next)?;
+    let mut index: Value =
+        serde_json::from_slice(&read(&next.join("index.json"))?).map_err(|e| e.to_string())?;
+    put(&mut index, "assets", json!(other));
+    write_json(&next.join("index.json"), &index)?;
+    f.bad_json(
+        "sim/2026-11-17-22.4.9/release.json",
+        |v| put(v, "assets", json!(other)),
+        "client 2026-11-17-22.5.0 pins",
+    )?;
+    let mut legacy = doc;
+    let _ = legacy
+        .as_object_mut()
+        .ok_or("missing sim object")?
+        .remove("assets");
+    write_json(&manifest, &legacy)?;
+    check(&f.root)
 }

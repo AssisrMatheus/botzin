@@ -42,6 +42,11 @@ export const simFits = (
   }
 
   if (!clientDev) {
+    if (sim.assets !== undefined && sim.assets !== client.assets)
+      return new VersionFitError(
+        `sim ${sim.sim} requires assets ${sim.assets}; client ${client.client} pins ${client.assets}`
+      );
+
     const listed = listsClient(sim.clients, client.client);
 
     if (listed instanceof VersionError) return listed;

@@ -12,6 +12,7 @@ fn args(list: &[&str]) -> Vec<String> {
 fn sim_options(f: &Fixture, version: &str) -> BTreeMap<String, String> {
     BTreeMap::from([
         ("version".into(), version.into()),
+        ("assets".into(), "2026-11-17-22.4.9".into()),
         ("clients".into(), "2026-11-17-22.5.0".into()),
         ("frame".into(), "1".into()),
         ("input".into(), "1".into()),

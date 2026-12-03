@@ -108,6 +108,8 @@ describe('client.json', () => {
 describe('release.json', () => {
   test('a valid sim release parses unchanged', () => {
     expect(parseSimRelease(SIM)).toEqual(SIM);
+    const pinned = { ...SIM, assets: CLIENT.assets };
+    expect(parseSimRelease(pinned)).toEqual(pinned);
   });
 
   test('every rule of its schema refuses', () => {
@@ -116,6 +118,7 @@ describe('release.json', () => {
     for (const bad of [
       withField(SIM, ['extra'], 1),
       withField(SIM, ['sim'], '0.4.2'),
+      withField(SIM, ['assets'], 'dev'),
       withField(SIM, ['sim'], '2026-11-17-22.04.9'),
       withField(SIM, ['sim'], '2026.11.17.1'),
       withField(SIM, ['client'], '>=0.4.0 <0.5.0'),

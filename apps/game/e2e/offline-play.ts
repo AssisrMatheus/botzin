@@ -12,7 +12,7 @@ const ready = '[data-offline-action=solo]:not(:disabled)';
 const enterMenu = async () => {
   await page.run([
     'wait',
-    '[data-login-mode], [data-offline-action]',
+    '[data-login-mode], [data-onboarding-choice], [data-offline-action]',
     '--timeout',
     '380000'
   ]);
@@ -34,6 +34,12 @@ const enterMenu = async () => {
       '--exact'
     ]);
   }
+  await page.run([
+    'wait',
+    '[data-onboarding-choice], [data-offline-action]',
+    '--timeout',
+    '90000'
+  ]);
   // spec: docs/specs/ui/classic-menu.md#onboarding
   // A profile that has not chosen a starting experience gets the onboarding screen next (T-549).
   if (
@@ -60,6 +66,55 @@ const launchSolo = async () => {
     "document.querySelectorAll('[data-testid=hud-wind-unit] .gui-glyph').length === 4"
   ]);
 };
+/** Proves offline fetch, no-CORS image decoding and media seeking through the installed worker. */
+const verifyOfflineFiles = async (materialUrl: string) => {
+  const result = await page.evaluate<string[]>(`(async () => {
+    if (navigator.onLine) throw new Error('Expected offline network');
+    if (!navigator.serviceWorker.controller) throw new Error('Expected a controlling offline worker');
+    const manifest = await (await fetch('/offline.json')).json();
+    const files = manifest.files;
+    const chosen = ['.ktx2', '.ktx2.glb', '.wasm'].map(suffix => files.find(f => f.url.endsWith(suffix)));
+    for (const file of chosen) {
+      const response = await fetch(file.url);
+      const data = await response.arrayBuffer();
+      const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)), b=>b.toString(16).padStart(2,'0')).join('');
+      if (hash !== file.sha256) throw new Error('Offline integrity ' + file.url);
+    }
+    const image = new Image();
+    image.src = files.find(f => f.url.endsWith('/impact_bold_italic_80000.png')).url;
+    await image.decode();
+    if (!image.naturalWidth) throw new Error('Offline font atlas did not decode');
+    const media = files.find(f=>f.url.endsWith('.ogg'));
+    const range = await fetch(media.url, {headers:{Range:'bytes=0-3'}});
+    if (range.status !== 206 || await range.text() !== 'OggS') throw new Error('Offline media range failed');
+    const map = await fetch(${JSON.stringify(materialUrl)});
+    if (!map.ok || new Uint8Array(await map.arrayBuffer())[0] !== 0xab) throw new Error('Previously used material map missing offline');
+    return chosen.map(f=>f.url);
+  })()`);
+  console.log(
+    'OFFLINE cached KTX2, GLB, WASM, font atlas, Ogg range and used material map',
+    result
+  );
+};
+
+/** An explicit optional map request should populate only that file after normal installation. */
+const warmMaterial = async () => {
+  const result = await page.evaluate<string>(`(async () => {
+    const manifest = await (await fetch('/offline.json')).json();
+    const cache = await caches.open('botzin-offline-' + manifest.id);
+    if ((await cache.keys()).some(r=>r.url.includes('/files/material-maps'))) throw new Error('Cold install fetched optional generated maps');
+    const game = manifest.files.find(f=>f.url.endsWith('/game/manifest.json')).url;
+    const files = (await (await fetch(game)).json()).files;
+    const key = Object.keys(files).find(key=>key.startsWith('files/material-maps/') && key.endsWith('.ktx2'));
+    const material = new URL(key,new URL(game,location.href)).href;
+    const response = await fetch(material);
+    if (!response.ok || !(await cache.match(material))) throw new Error('Demanded material map was not cached');
+    return material;
+  })()`);
+  if (!result) throw new Error('Expected the demanded material URL');
+  return result;
+};
+
 try {
   await page.run(['open', url]);
   await enterMenu();
@@ -98,9 +153,11 @@ try {
   await page.run(['open', url]);
   await enterMenu();
   await page.run(['wait', ready]);
+  const material = await warmMaterial();
   await page.run(['set', 'offline', 'on']);
   await page.run(['reload']);
   await page.run(['wait', ready]);
+  await verifyOfflineFiles(material);
   await launchSolo();
   console.log(
     'PASS offline-play: complete download, tab takeover, advancing solo clock during a directory outage and after offline reload'
