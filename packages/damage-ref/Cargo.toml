@@ -1,6 +1,6 @@
 [package]
 name = "botzin-damage-ref"
-version = "2026.12.3-15.51.56"
+version = "2026.12.3-16.2.10"
 description = "Evidence-based reference calculations for Botzin explosion damage, splash falloff, coverage, push and the dead threshold (T-038)."
 edition.workspace = true
 publish.workspace = true

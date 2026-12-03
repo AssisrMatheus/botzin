@@ -1,5 +1,11 @@
 # @botzin/review-board
 
+## 2026.12.3-16.2.10
+
+### Patch Changes
+
+- Publish main commit `60e72b82d38c42951f7a19d2abf1bc27bbdbe0fa`.
+
 ## 2026.12.3-15.51.56
 
 ### Minor Changes
