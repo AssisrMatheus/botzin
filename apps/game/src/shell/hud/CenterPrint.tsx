@@ -13,6 +13,7 @@ import {
 } from 'solid-js';
 
 import { gameFileUrl } from '../../engine/assets/game-files.ts';
+import { readTextureQuality } from '../../engine/player-graphics.ts';
 import { lineOrigin, type Print, printRect } from './center-print.ts';
 import { placeStyle, px } from './classic-layout.ts';
 import { type FnfFont, fnfSheetName, parseFnf } from './fnf-font.ts';
@@ -24,6 +25,83 @@ const FONT = 'Impact_Bold_Italic_80';
 
 /** The font, requested once. */
 let loading: Promise<FnfFont | undefined> | undefined;
+
+/** One decoded sheet kept alive for the page: its `blob:` object URL and decoded image. */
+type CachedSheet = {
+  readonly image: HTMLImageElement;
+  readonly objectUrl: string;
+};
+
+/**
+ * Decoded sheet images kept alive for the page, keyed by source URL (T-552).
+ * WHY: Object URLs live for the page because the font has only a small fixed set of sheets (6 per tier); keeping
+ * them avoids re-fetching and re-decoding on every center/bottom print.
+ */
+const decodedSheets = new Map<string, CachedSheet>();
+
+/** In-flight decode promises, keyed by source URL, so concurrent dialogs share one request (T-552). */
+const pendingSheets = new Map<string, Promise<string | undefined>>();
+
+/** Sheet URL for one sheet name at the active quality tier. */
+const sheetUrl = (sheet: string, reviewed: boolean) =>
+  gameFileUrl(
+    reviewed ? `reviewed-hud/${sheet.toLowerCase()}` : `gui-font/${sheet}`
+  );
+
+/**
+ * Fetches one sheet URL once per page in anonymous CORS mode (matching commit 477a80d0), decodes it into an object
+ * URL, and caches it so CSS `background-image` uses the `blob:` URL and never issues a second `no-cors` request
+ * (T-552).
+ */
+const decodeSheet = (url: string): Promise<string | undefined> => {
+  const cached = decodedSheets.get(url);
+
+  if (cached !== undefined) {
+    return Promise.resolve(cached.objectUrl);
+  }
+  const pending = pendingSheets.get(url);
+
+  if (pending !== undefined) {
+    return pending;
+  }
+  const promise = (async () => {
+    let objectUrl: string | undefined;
+
+    try {
+      const response = await fetch(url, {
+        credentials: 'omit',
+        mode: 'cors'
+      });
+
+      if (!response.ok) {
+        return undefined;
+      }
+      const blob = await response.blob();
+
+      objectUrl = URL.createObjectURL(blob);
+      const image = new Image();
+
+      image.crossOrigin = 'anonymous';
+      image.src = objectUrl;
+      await image.decode();
+      decodedSheets.set(url, { image, objectUrl });
+
+      return objectUrl;
+    } catch {
+      if (objectUrl !== undefined) {
+        URL.revokeObjectURL(objectUrl);
+      }
+
+      return undefined;
+    } finally {
+      pendingSheets.delete(url);
+    }
+  })();
+
+  pendingSheets.set(url, promise);
+
+  return promise;
+};
 
 /** Fetches and parses the `.fnf` from the build's game files. */
 const loadFont = async () => {
@@ -37,12 +115,52 @@ const loadFont = async () => {
   return font instanceof Error ? undefined : font;
 };
 
+/** Returns the shared font promise, starting the fetch once. */
+const getPrintFont = () => {
+  loading ??= loadFont().catch(() => undefined);
+
+  return loading;
+};
+
+/**
+ * Preloads and decodes every sheet of the center-print font for the active texture quality so the first message does
+ * not stall on network or decode (T-552).
+ */
+export const preloadCenterPrintSheets = (font?: FnfFont) => {
+  /** Decodes every sheet of the loaded font for the active quality tier. */
+  const warm = (loaded: FnfFont | undefined) => {
+    if (loaded === undefined) {
+      return;
+    }
+    const reviewed = readTextureQuality() !== 'classic';
+
+    for (let index = 0; index < loaded.sheetCount; index++) {
+      void decodeSheet(sheetUrl(fnfSheetName(loaded.face, index), reviewed));
+    }
+  };
+
+  if (font !== undefined) {
+    warm(font);
+
+    return;
+  }
+  void getPrintFont().then(warm);
+};
+
+/** Releases cached object URLs and clears the module-level sheet decode cache (for unit tests). */
+export const resetCenterPrintSheetCache = () => {
+  for (const entry of decodedSheets.values()) {
+    URL.revokeObjectURL(entry.objectUrl);
+  }
+  decodedSheets.clear();
+  pendingSheets.clear();
+};
+
 /** The loaded font as a signal: undefined until it loads. */
 const createPrintFont = () => {
   const [font, setFont] = createSignal<FnfFont | undefined>();
 
-  loading ??= loadFont().catch(() => undefined);
-  void loading.then((loaded) => {
+  void getPrintFont().then((loaded) => {
     // A write after the HUD is gone changes a signal nothing reads any more.
     setFont(loaded);
   });
@@ -101,24 +219,26 @@ export const PrintDialog = (props: {
     ({ reviewed, sheets }) => {
       let active = true;
       for (const sheet of sheets) {
-        const url = gameFileUrl(
-          reviewed ? `reviewed-hud/${sheet.toLowerCase()}` : `gui-font/${sheet}`
-        );
-        if (untrack(ready).get(sheet) === url) continue;
-        const image = new Image();
-        image.crossOrigin = 'anonymous';
-        image.src = url;
-        void image
-          .decode()
-          .then(() => {
-            if (active) setReady((current) => new Map(current).set(sheet, url));
-          })
-          .catch(() => {
-            if (active && !untrack(ready).has(sheet))
-              setReady((current) =>
-                new Map(current).set(sheet, gameFileUrl(`gui-font/${sheet}`))
-              );
-          });
+        const url = sheetUrl(sheet, reviewed);
+        const cached = decodedSheets.get(url);
+        if (cached !== undefined) {
+          if (untrack(ready).get(sheet) !== cached.objectUrl) {
+            setReady((current) =>
+              new Map(current).set(sheet, cached.objectUrl)
+            );
+          }
+          continue;
+        }
+        void decodeSheet(url).then((objectUrl) => {
+          if (!active) return;
+          if (objectUrl !== undefined) {
+            setReady((current) => new Map(current).set(sheet, objectUrl));
+          } else if (!untrack(ready).has(sheet)) {
+            setReady((current) =>
+              new Map(current).set(sheet, gameFileUrl(`gui-font/${sheet}`))
+            );
+          }
+        });
       }
       return () => {
         active = false;
@@ -126,10 +246,16 @@ export const PrintDialog = (props: {
     }
   );
 
-  /** CSS keeps each visible sheet until the replacement has decoded. */
+  /** CSS keeps each visible sheet until the replacement has decoded, and uses already-cached object URLs immediately. */
   const background = (sheet: string) => {
     const url = ready().get(sheet);
-    return url === undefined ? undefined : `url(${url})`;
+
+    if (url !== undefined) {
+      return `url(${url})`;
+    }
+    const cached = decodedSheets.get(sheetUrl(sheet, quality() !== 'classic'));
+
+    return cached === undefined ? undefined : `url(${cached.objectUrl})`;
   };
 
   return (
