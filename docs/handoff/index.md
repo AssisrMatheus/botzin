@@ -154,3 +154,5 @@ Latest: [Room heartbeat expiry](2026-11-27-room-heartbeats.md). Previously: [Pub
 [Localized game search previews](game-search.md) records the public URLs and the source of both descriptions.
 
 [Reviewed textures](2026-12-03-reviewed-textures.md) records the review inputs, texture quality setting and release pack.
+
+[Match stutters](2026-12-04-match-stutters.md) records the stutter capture, the measured causes, what changed and what remains open.

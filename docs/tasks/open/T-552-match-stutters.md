@@ -169,3 +169,11 @@ restart` (`work/stutter/after/restart-*.log`). Unit tests beside every edited fi
   `loadScene` in one page (`reloadScene(search)`), and compares each visit with its match's first; `--plant` is the
   positive control.
 - Evidence, run records and frame pairs: `work/stutter/round2/result.md`.
+
+### Validation, second pass (2026-12-04, Codex re-architect) — FAIL
+
+- **Q3 FAIL.** Viewed all six Modern states in both base captures and both HEAD captures, plus the diff panels and teleport crop. Above eight levels, shot is 53 pixels versus 52 on the base repeat, underwater 17,741 versus 15,603. Almost all underwater differences lie in the top 100 rows. One repeat cannot establish the claimed noise bound. Teleport is bit-identical with the terrain visible through the fading bot and its shadow visible to the left.
+- **Q4 PASS for the branch changes.** Classic row 10 passed at committed HEAD. An independent row 1 run at the branch parent reproduced shot 22 LSB and tick zero 21 LSB. Pre-branch and final AO heap samples both fall under the accepted three.js updateBefore called by scenePass.updateBefore. The intermediate ambient closure changed attribution. The gate and allowances have no diff, and both copies of the goldens match.
+- **Q6 PASS.** Five in-page scene switches exercise driver disposal of kept and parked views. Across all 12 visits only cumulative GPU builds vary within a given path and map. Four return visits fail with the leak planted.
+- **WebGPU guard PASS on replay.** The historical console yields 1,000 WebGPU errors and the final 150-second run records zero. A failed console read can still be swallowed.
+- **Evidence.** Full report and log paths in `work/stutter/validator-2.md`. Fresh records under `work/runs/91891bdb-0249e69df4ec9b8c/` and the independent baseline checkout `work/validator-base-UJ0P1d/work/runs/`. Doc links passed with zero broken links.
