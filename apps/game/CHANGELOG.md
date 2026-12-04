@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.12.4-18.33.23
+
+### Patch Changes
+
+- Remove match stutters at the first weapon selection, shot, explosion, teleport, respawn and care package by compiling everything a match shows under the loading screen, which now takes a few seconds longer. On-screen messages no longer download their glyph sheets again.
+- Publish main commit `6065ebc5c5aee4121acc9c5ea9ea8b1e077704f2`.
+
 ## 2026.12.4-13.21.30
 
 ### Patch Changes
