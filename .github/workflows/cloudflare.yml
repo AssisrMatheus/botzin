@@ -267,12 +267,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          # The e-mail's pictures come from the content route's public e-mail keys, so that Worker deploys first and
-          # the account worker only goes live once all four pictures answer over HTTPS.
+          # The workstation publishes the CDN route and images before the account Worker uses their pin.
           # spec: docs/specs/networking/accounts.md#password-reset
           asset_base=${PUBLIC_ASSETS_BASE_URL%/}
           [[ "$asset_base" == https://*/assets ]] || { echo "Expected an HTTPS .../assets base in PUBLIC_ASSETS_BASE_URL" >&2; exit 1; }
-          pnpm --filter @botzin/classic-directory-worker exec wrangler deploy --config ../../tooling/release/cdn/wrangler.jsonc
           art_version=$(tr -d '[:space:]' < apps/accounts/email-art-version.txt)
           [[ "$art_version" =~ ^[0-9a-f]{16}$ ]] || { echo "apps/accounts/email-art-version.txt is not a 16-digit hash" >&2; exit 1; }
           for name in logo mascot backdrop steel; do
