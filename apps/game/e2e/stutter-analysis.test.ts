@@ -6,7 +6,8 @@ import {
   distributionOf,
   markdownOf,
   parseCapture,
-  pipelineAudit
+  pipelineAudit,
+  webgpuErrorsOf
 } from './stutter-analysis.ts';
 
 /** A capture of steady 16 ms frames with one 120 ms frame 100 ms after a shot, overlapping a pipeline creation. */
@@ -145,5 +146,29 @@ describe('the stutter analysis (T-552)', () => {
     expect(audit.again).toEqual([
       { cause: 'bot (M) on body in prePass', loadingPasses: ['canvas'], t: 150 }
     ]);
+  });
+});
+
+describe('webgpuErrorsOf', () => {
+  test('counts uncaptured validation errors and refused command buffers, and keeps the first', () => {
+    const result = webgpuErrorsOf([
+      { text: 'Match ready' },
+      {
+        text: 'THREE.WebGPURenderer: Uncaptured WebGPU GPUValidationError: [Texture "local-lights"] usage (TextureBinding|RenderAttachment) includes writable usage'
+      },
+      {
+        text: 'THREE.WebGPURenderer: Uncaptured WebGPU GPUValidationError: [Invalid CommandBuffer from CommandEncoder "renderContext_14"] is invalid.\n - While calling [Queue].Submit'
+      },
+      { text: 42 }
+    ]);
+
+    expect(result.count).toBe(2);
+    expect(result.first).toContain('local-lights');
+  });
+
+  test('a clean console has none', () => {
+    expect(
+      webgpuErrorsOf([{ text: 'THREE.WebGPURenderer: ready' }, {}])
+    ).toEqual({ count: 0, first: undefined });
   });
 });

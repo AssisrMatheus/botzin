@@ -882,7 +882,9 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
       return timing?.sampleCount(from) ?? 0;
     },
     /** The render pipeline's stages, target, output settings, fog and lighting (T-091; ADR 0015, decision 7). */
-    pipeline: () => pipeline.describe(true),
+    pipeline: () => pipeline.describe(),
+    /** How many times the output graph was rebuilt and when, kept apart from `pipeline()` (T-552). */
+    pipelineGraph: () => pipeline.graphHistory(),
     /**
      * Adds an identity stage in the `display` slot, turns it on and off again, and draws a frame each time (T-091):
      * proof that toggling a stage rebuilds the output node on the real renderer. Returns what `describe` said.

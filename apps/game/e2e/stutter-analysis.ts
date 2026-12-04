@@ -507,3 +507,29 @@ export const markdownOf = (analysis: CaptureAnalysis) => {
 
   return `${out.join('\n')}\n`;
 };
+
+/**
+ * What marks a WebGPU fault in a console line: a validation, out-of-memory or internal error the device did not
+ * capture, or a command buffer the queue refused. Any one fails the stutter run (T-552 round 2: a run passed with
+ * 1,000 `local-lights` usage conflicts and 2,000 invalid command buffers, frames dropped rather than slow).
+ */
+export const WEBGPU_ERROR =
+  /GPUValidationError|GPUOutOfMemoryError|GPUInternalError|Uncaptured WebGPU|Invalid CommandBuffer|Invalid (?:BindGroup|RenderPipeline|ComputePipeline|Texture|Buffer)\b/u;
+
+/** The WebGPU faults among console messages: how many, and the first one's text. */
+export const webgpuErrorsOf = (
+  messages: readonly { readonly text?: unknown }[]
+) => {
+  let count = 0;
+  let first: string | undefined;
+
+  for (const message of messages) {
+    const text = typeof message.text === 'string' ? message.text : '';
+
+    if (!WEBGPU_ERROR.test(text)) continue;
+    count += 1;
+    first ??= text;
+  }
+
+  return { count, first };
+};

@@ -26,6 +26,7 @@ import {
   readTextureQuality
 } from '../engine/player-graphics.ts';
 import { WebGpuUnavailableError } from '../engine/webgpu-error.ts';
+import { matchParamsFromUrl } from '../pages/_page-params.ts';
 import { createPage } from '../pages/_page.ts';
 import { playerAdmission } from '../pages/_spectator-link.ts';
 import { loadSceneDefinition } from '../scenes/registry.ts';
@@ -79,8 +80,11 @@ type DebugHandle = (
   levers?: LeverCommands;
   /** The live timer, frame and listener counts (T-220), read by the restart check. */
   live?: LiveRegistry;
-  /** On a match page: loads the match again through the engine's `loadScene` (T-379); resolves to how it ended. */
-  reloadScene?: () => Promise<string>;
+  /**
+   * On a match page: loads the match again through the engine's `loadScene` (T-379); resolves to how it ended. A setup
+   * query (`?match&map=…&roster=…`) loads that match instead, in the same page (T-552: the scene-to-scene memory check).
+   */
+  reloadScene?: (search?: string) => Promise<string>;
   /** Match operators while a local sandbox is active. */
   sandbox?: SandboxCommands;
   /** The scenario console command (T-164), on a match page. */
@@ -189,7 +193,7 @@ export const Game = (props: {
       }
     > = {};
     let matchBackend: null | string = null;
-    let reloadMatch: (() => Promise<string>) | undefined;
+    let reloadMatch: ((search?: string) => Promise<string>) | undefined;
     let demoEngine: Engine | undefined;
 
     /** Boots the renderer; a failure becomes a status, never an exception into the UI. */
@@ -350,9 +354,19 @@ export const Game = (props: {
           }
 
           matchBackend = engine.backend;
-          /** Debug only: loads the match again through the scene manager, with the params the page read. */
-          reloadMatch = async () =>
-            (await engine.loadScene('match', url.match)).kind;
+          /** Debug only: loads the match again through the scene manager, with the params the page read or `search`'s. */
+          reloadMatch = async (search?: string) => {
+            const outcome = await engine.loadScene(
+              'match',
+              search === undefined
+                ? url.match
+                : matchParamsFromUrl({ hash: '', search })
+            );
+
+            return outcome.kind === 'failed'
+              ? `failed: ${outcome.error.message}`
+              : outcome.kind;
+          };
         } else {
           const demo = await (
             await import('../renderer/engine.ts')

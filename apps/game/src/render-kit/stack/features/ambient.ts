@@ -1192,8 +1192,11 @@ export const createAmbient = (context: AmbientContext) => {
     const sample = texture(producer.getTextureNode().value, screenUV);
 
     sample.updateBeforeType = NodeUpdateType.FRAME;
-    /** Draws in the first lit reader's pass, with its actual node frame (also during offscreen captures). */
-    sample.updateBefore = (frame) => producer.updateBefore(frame);
+    // Draws in the first lit reader's pass, with its actual node frame (also during offscreen captures). The pass's own
+    // method, bound once: no port closure stands between the node frame and the pass on every frame, so the draw is
+    // the same engine render work it was when materials sampled `getTextureNode()` (T-552 round 2; the gate's
+    // `render` engine entry, e2e/allocation-sites.ts).
+    sample.updateBefore = producer.updateBefore.bind(producer);
     aoSample = sample.r;
     aoBuilt = next;
 

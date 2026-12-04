@@ -5,7 +5,9 @@
 
 /**
  * The keys of `window.botzin.match`, sorted. T-538 added `footGround`, `simGround`, `groundDrop` and `groundDropTimed`
- * (the foot-ground harness reads them); `mapGeometry` was in the seam before and is recorded here with them.
+ * (the foot-ground harness reads them); `mapGeometry` was in the seam before and is recorded here with them. T-552
+ * added `pipelineGraph`: the output graph's rebuild count and time, kept out of `pipeline()` so two page loads describe
+ * the same pipeline (Classic row 10).
  */
 export const MATCH_SEAM_KEYS: readonly string[] = [
   'advance',
@@ -34,6 +36,7 @@ export const MATCH_SEAM_KEYS: readonly string[] = [
   'performanceFrame',
   'performanceGpuCount',
   'pipeline',
+  'pipelineGraph',
   'pipelineProbe',
   'placeFootprint',
   'plateName',

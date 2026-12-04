@@ -12,6 +12,10 @@
 //
 // Then run `bun run e2e/stutter-analyse.ts <out>/capture.jsonl` for the per-event report.
 //
+// The run FAILs on any WebGPU validation, out-of-memory or internal error, uncaptured device error or refused command
+// buffer in the console or the page errors, and prints the first one (`webgpuErrorsOf`); it drains the bounded console
+// buffer at every look so none scrolls out.
+//
 //   bun run e2e/stutter.ts --out <dir> [--seconds 420] [--port N] [--timeout 1500] [--mode room|teleport]
 //
 // `--mode teleport` (T-552): no Pro CPU teleported in 420 s of a room match, and simulation debug commands exist only in
@@ -29,6 +33,7 @@ import { type Browser, createBrowser } from './browser.ts';
 import { devCache } from './dev-cache.ts';
 import { enterHarness, trackProcess } from './harness-lifecycle.ts';
 import { gamePageUrl } from './page-url.ts';
+import { webgpuErrorsOf } from './stutter-analysis.ts';
 
 await enterHarness('stutter', 1500);
 
@@ -281,6 +286,38 @@ const readCapture = async (page: Browser) => {
   return `${chunks.join('\n')}\n`;
 };
 
+/** The console lines kept for `console.json` (the run still counts every WebGPU fault past this many). */
+const KEPT_CONSOLE = 2000;
+/** Every console message drained so far (the first `KEPT_CONSOLE`), and the WebGPU faults among all of them. */
+const consoleSeen = {
+  first: undefined as string | undefined,
+  kept: [] as unknown[],
+  total: 0,
+  webgpu: 0
+};
+
+/**
+ * Reads and clears agent-browser's console buffer, which holds a bounded number of messages: drained at every look,
+ * no WebGPU fault scrolls out unseen (T-552 round 2).
+ */
+const drainConsole = async (page: Browser) => {
+  const raw = await page.run(['console', '--json']).catch(() => '{}');
+  const parsed = JSON.parse(raw) as {
+    data?: { messages?: { text?: unknown }[] };
+  };
+  const messages = parsed.data?.messages ?? [];
+  const faults = webgpuErrorsOf(messages);
+
+  await page.run(['console', '--clear']).catch(() => undefined);
+  consoleSeen.total += messages.length;
+  consoleSeen.webgpu += faults.count;
+  consoleSeen.first ??= faults.first;
+  for (const message of messages) {
+    if (consoleSeen.kept.length >= KEPT_CONSOLE) break;
+    consoleSeen.kept.push(message);
+  }
+};
+
 /** Counts the named game events in the JSON lines. */
 const countEvents = (jsonl: string) => {
   const counts: Record<string, number> = {};
@@ -331,6 +368,7 @@ try {
   })()`);
 
   say(`match ready: ${JSON.stringify(setup).slice(0, 600)}`);
+  await drainConsole(page);
   await page.evaluate("window.botzin.stutter.start('before')");
   say(`recording ${String(seconds)} s`);
 
@@ -357,6 +395,7 @@ try {
     })()`);
 
     say(`look ${JSON.stringify(look)}`);
+    await drainConsole(page);
   }
 
   // Events no seat caused in the timed window are caused once by debug command, each marked, with time to settle.
@@ -396,14 +435,25 @@ try {
     join(out, 'network.jsonl'),
     `${(network ?? []).map((entry) => JSON.stringify(entry)).join('\n')}\n`
   );
-  const consoleLog = await page.run(['console', '--json']).catch(() => '{}');
+  await drainConsole(page);
   const errors = await page.run(['errors', '--json']).catch(() => '{}');
+  const pageErrors = webgpuErrorsOf(
+    (
+      JSON.parse(errors) as {
+        data?: { errors?: { text?: unknown }[] };
+      }
+    ).data?.errors ?? []
+  );
 
   await writeFile(
     join(out, 'console.json'),
     JSON.stringify(
       {
-        console: JSON.parse(consoleLog) as unknown,
+        console: {
+          messages: consoleSeen.kept,
+          total: consoleSeen.total,
+          webgpuErrors: consoleSeen.webgpu
+        },
         errors: JSON.parse(errors) as unknown
       },
       null,
@@ -429,6 +479,17 @@ try {
   );
   say(`events ${JSON.stringify(counts)}`);
   if (missing.length > 0) say(`never happened: ${missing.join(', ')}`);
+  const webgpuErrors = consoleSeen.webgpu + pageErrors.count;
+
+  say(
+    `console ${String(consoleSeen.total)} messages, WebGPU errors ${String(webgpuErrors)}`
+  );
+  // A WebGPU validation error, a refused command buffer or an uncaptured device error fails the run: the frames it
+  // drops look like pacing, not like errors (T-552 round 2).
+  if (webgpuErrors > 0)
+    throw new Error(
+      `${String(webgpuErrors)} WebGPU errors in the console; the first: ${(consoleSeen.first ?? pageErrors.first ?? '').slice(0, 600)}`
+    );
   console.log(`PASS stutter ${out}`);
 } catch (error) {
   console.error(
