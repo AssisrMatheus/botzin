@@ -11,5 +11,20 @@ export const sample = {
 } as const satisfies RoomCardProps;
 export default {
   /** The initial appearance without client JavaScript. */
-  initial: () => <RoomCard {...sample} />
+  initial: () => <RoomCard {...sample} />,
+  /** A selected password-protected room from the localized directory. */
+  locked: () => (
+    <RoomCard
+      {...sample}
+      art={{
+        down: '/bs01_d.png',
+        hover: '/bs01_h.png',
+        lock: '/lock_n.png',
+        normal: '/bs01_n.png'
+      }}
+      lockedLabel="Password required"
+      preview="/world_1_sl.png"
+      selected
+    />
+  )
 };

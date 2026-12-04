@@ -13,5 +13,5 @@ test('renders the localized RoomCard on both client and server', async () => {
   ).toBeInTheDocument();
   expect(
     await checkServerRendering(new URL('RoomCard.cases.tsx', import.meta.url))
-  ).toEqual(['initial']);
+  ).toEqual(['initial', 'locked']);
 });

@@ -7,6 +7,12 @@ import { menuPart } from './menu.recipe.ts';
 
 /** One localized room listing supplied by the channel. */
 export type RoomCardProps = {
+  readonly art?: {
+    readonly down: string;
+    readonly hover: string;
+    readonly lock: string;
+    readonly normal: string;
+  };
   readonly bots: number;
   readonly capacity?: number;
   readonly count: number;
@@ -37,8 +43,18 @@ export function RoomCard(props: RoomCardProps) {
         .filter(Boolean)
         .join(' · ')}
       aria-pressed={props.selected ? 'true' : 'false'}
+      data-fallback={props.art ? undefined : ''}
       data-room-mode={props.sandboxLabel ? 'sandbox' : 'normal'}
-      class={menuPart({ class: menuPart({ part: 'row' }), part: 'server' })}
+      class={menuPart({ part: 'server' })}
+      style={
+        props.art
+          ? {
+              '--room-down': `url("${props.art.down}")`,
+              '--room-hover': `url("${props.art.hover}")`,
+              '--room-normal': `url("${props.art.normal}")`
+            }
+          : undefined
+      }
       onClick={props.onSelect}
       onDblClick={props.onJoin}
     >
@@ -51,13 +67,15 @@ export function RoomCard(props: RoomCardProps) {
         </span>
         <span class={menuPart({ part: 'serverMap' })}>{props.map}</span>
         <span class={menuPart({ part: 'serverTurn' })}>
-          ◷ {props.turnSeconds}
+          {props.art ? props.turnSeconds : `◷ ${String(props.turnSeconds)}`}
         </span>
-        <span class={menuPart({ part: 'serverBots' })}>×{props.bots}</span>
+        <span class={menuPart({ part: 'serverBots' })}>x{props.bots}</span>
         <Show when={props.preview}>
           {(src) => (
             <img
               class={menuPart({ part: 'serverPreview' })}
+              decoding="async"
+              loading="lazy"
               alt=""
               src={src()}
             />
@@ -78,7 +96,9 @@ export function RoomCard(props: RoomCardProps) {
         <Show when={props.lockedLabel}>
           {(label) => (
             <span class={menuPart({ part: 'serverLock' })} aria-label={label()}>
-              🔒
+              <Show when={props.art} fallback="🔒">
+                {(art) => <img alt="" src={art().lock} />}
+              </Show>
             </span>
           )}
         </Show>

@@ -20,6 +20,12 @@ export function ServerCard(props: {
 }) {
   return (
     <RoomCard
+      art={{
+        down: `${props.data.artRoot}/serverlist/bs01_d.png`,
+        hover: `${props.data.artRoot}/serverlist/bs01_h.png`,
+        lock: `${props.data.artRoot}/serverlist/lock_n.png`,
+        normal: `${props.data.artRoot}/serverlist/bs01_n.png`
+      }}
       bots={props.listing.settings.bots}
       capacity={props.listing.capacity}
       count={props.listing.count}

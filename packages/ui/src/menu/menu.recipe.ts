@@ -90,22 +90,24 @@ export const menuPart = cva({
       sandboxField: 'classic-sandbox-field grid gap-2',
       sandboxPanel:
         'classic-sandbox-panel pointer-events-auto absolute top-182 left-565 w-211 font-game-heading text-[12px] font-bold [&_form]:mt-4 [&_form]:grid [&_form]:gap-8 [&_form]:border-2 [&_form]:border-game-display-rim [&_form]:bg-game-display-face [&_form]:p-10 [&_form]:[border-style:ridge]',
+      // Match the advances in Tahoma_Bold_{12,16,20}.gft: “Training room” 71 px, “10/10” 40 px, “15” 20 px.
       server:
-        'classic-server relative inline-flex h-136 w-187 flex-col items-start overflow-hidden bg-linear-[112deg,var(--game-color-metal-lit),var(--game-color-metal-shadow)_49%,var(--game-color-metal-lit)] p-0 text-left align-top font-game-body text-[12px] text-game-fg-default before:absolute before:inset-x-7 before:top-6 before:h-52 before:border-2 before:border-game-display-rim before:[border-style:ridge] before:bg-linear-to-br before:from-game-display-face-bright before:to-game-display-face hover:before:from-game-display-face-light aria-pressed:before:from-game-display-face-light',
+        'classic-server pointer-events-auto relative inline-flex h-136 w-187 shrink-0 overflow-hidden bg-(image:--room-normal) bg-size-[100%_100%] bg-no-repeat p-0 text-left align-top font-game-heading text-[10px] leading-none font-bold text-game-fg-default shadow-none hover:bg-(image:--room-hover) hover:text-game-fg-default active:bg-(image:--room-down) aria-pressed:bg-(image:--room-down) data-fallback:aria-pressed:shadow-[inset_0_0_0_2px_currentColor] focus-visible:-outline-offset-2',
       serverBots:
-        'classic-server-bots absolute top-98 left-7 w-79 border-2 border-game-display-rim bg-game-display-face px-4 py-6 [border-style:ridge]',
-      serverCount: 'classic-server-count absolute top-36 left-16',
+        'classic-server-bots absolute top-105 left-33 h-20 text-[15.7px] leading-[20px]',
+      serverCount:
+        'classic-server-count absolute top-36 left-16 h-17 text-[12.8px] leading-[17px]',
       serverHeading:
-        'classic-server-heading absolute top-13 left-16 block w-154 truncate border-b border-current text-left',
-      serverLock: 'classic-server-lock absolute top-87 left-78',
+        'classic-server-heading absolute top-13 left-16 block h-13 w-154',
+      serverLock: 'classic-server-lock absolute top-85 left-82 h-25 w-23',
       serverMap:
-        'classic-server-map absolute top-40 left-74 max-w-101 overflow-hidden text-[10px]',
+        'classic-server-map absolute top-40 left-74 h-12 max-w-101 truncate',
       serverMode:
         'classic-server-mode absolute top-109 left-100 box-border w-76 truncate rounded-[2px] border border-game-metal-shadow bg-game-charge-mid px-3 py-2 text-center font-game-body text-[9px] leading-none font-bold tracking-[0.4px] text-game-fg-default uppercase',
       serverPreview:
         'classic-server-preview absolute top-67 left-98 block h-60 w-80',
       serverTurn:
-        'classic-server-turn absolute top-66 left-7 w-79 border-2 border-game-display-rim bg-game-display-face px-4 py-6 [border-style:ridge]',
+        'classic-server-turn absolute top-71 left-33 h-20 text-[15.7px] leading-[20px]',
       transcript: 'classic-transcript leading-[20px] whitespace-pre-line',
       value:
         'classic-value block w-full truncate font-game-body text-[14px] leading-none text-game-fg-default data-[profile^=GuiBotzin01]:font-game-heading data-[profile^=GuiBotzin01]:text-[11px] data-[profile^=GuiBotzin01]:font-bold data-[profile^=GuiBotzin01a]:text-[12px] data-[profile^=GuiBotzin01c]:text-[16px] data-[profile^=GuiBotzin01d]:text-[20px] data-[profile^=GuiBotzin01f]:text-[18px] data-[profile^=GuiBotzin01h]:text-[10px] data-[profile^=GuiBotzin02]:font-game-menu-value data-[profile^=GuiBotzin02]:text-[9px] data-[profile^=GuiBotzin02a]:not-data-compact:text-[12px] data-[profile^=GuiBotzin02name]:text-[14px] data-[profile^=GuiBotzin02b]:text-[18px] data-[profile^=GuiBotzin02c]:text-[26px] data-[profile^=GuiBotzin03]:font-game-hud-label data-[profile^=GuiBotzin03]:text-[8px] data-[profile=GuiBotzin03WhiteTextProfile]:text-game-fg-inverse data-[profile=GuiBotzin03BlackTextProfile]:text-right data-[profile^=GuiBotzin04]:text-right data-[profile^=GuiBotzin04]:font-game-hud-weapon-name data-[profile^=GuiBotzin04]:text-[12px] data-[profile^=GuiBotzin04Left]:text-left data-[profile^=GuiBotzin05]:text-right data-[profile^=GuiBotzin05]:font-game-body data-[profile*=Center]:text-center data-compact:leading-[14px]'
