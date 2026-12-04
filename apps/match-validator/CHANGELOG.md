@@ -1,5 +1,12 @@
 # @botzin/match-validator
 
+## 2026.12.4-19.39.17
+
+### Patch Changes
+
+- Updated dependencies
+  - @botzin/validator@2026.12.4-19.39.17
+
 ## 2026.12.4-18.33.23
 
 ### Patch Changes
