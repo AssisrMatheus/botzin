@@ -265,9 +265,9 @@ plan above, this section is the record.
   (measured on the feature scene, T-455). The Classic fog's own uniforms are object-group uniforms and have the same
   gap for such materials (not changed here).
 - **Underwater.** `createUnderwaterSync( host, medium )`: with the layers drawn and `fog.modernUnderwater` on (off by
-  default since T-517 Part H; `scenes/match/world.ts` passes it in `medium.active`), water's flat filter stage is not added
+  default since T-517 Part H; `scenes/match/world.ts` passes it in `medium.active`), the match's display stage sets its filter alpha to zero
   and the fog's list switches to the underwater medium on the frame the eye's liquid changes (no blend, so no frame
-  shows both: oracle 5); lava keeps its filter; Classic keeps the filter. The medium is the reference frame14486 layer
+  shows both: oracle 5); lava keeps its filter; Classic keeps the filter. The stage is installed before warm-up and reads one RGBA uniform for air, water and lava. The medium is the reference frame14486 layer
   (density 0.015 per metre, ambient (0.014, 0.134, 0.231), sun tint (0.16, 0.35, 0.47) at weight 3, `g` 0.6, growth
   written in metres, ceiling at the camera with falloff 0.01). The screen-edge wobble is not built.
 - **Not built (T-455 scope):** lightning in the fog, storm breathing and rain gain (T-465, weather), the water's

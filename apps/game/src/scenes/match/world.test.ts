@@ -236,6 +236,8 @@ const rig = (events: Events, failing?: Failing) => {
           sunDirection: [0, 0, 1]
         },
         pipeline: {
+          /** Accepts the match's persistent liquid filter. */
+          addStage: () => undefined,
           /** Fake: the liquids feature (T-461); attaching returns its detach. */
           liquids: {
             /** Fake: attach, returning its detach. */
@@ -266,6 +268,8 @@ const rig = (events: Events, failing?: Failing) => {
             /** Fake: attach, returning its detach. */
             attach: () => () => undefined
           },
+          /** Prepares the additive composite for the match. */
+          setExactAdditive: () => undefined,
           /** Fake: setFeatures. */
           setFeatures: (next: unknown) => {
             features.push(next);

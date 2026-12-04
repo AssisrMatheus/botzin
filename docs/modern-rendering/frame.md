@@ -175,6 +175,10 @@ ADR 0018 Decision 2 gives every feature one interface (`apps/game/src/render-kit
 seam. The Modern frame needs three things from that contract; ADR 0050 Decision 4 records the two amendments, built in
 T-451.
 
+The match prepares the additive composite and liquid filter before shader warm-up. Gameplay changes their uniforms.
+The debug pipeline description reports `graphRevision` and `lastRebuildAt` (milliseconds on the page clock).
+Compare the revision at readiness with the revision after play to count output-graph rebuilds.
+
 1. **Stages after the scene pass** (exists): a feature returns a stage `{ id, slot, build( previous ) }`. Light
    shafts, the resolve, bloom and sharpening are stages.
 2. **Inputs before the scene pass** (built, T-451): AO, GI, contact shadows and the fog volume are not
