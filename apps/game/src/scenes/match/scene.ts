@@ -1322,14 +1322,6 @@ export const composeMatch = async (
         };
       }
     },
-    /** Tells the shell the renderer is ready. */
-    dispatchReady: () => {
-      bus.dispatch({
-        backend: 'webgpu',
-        sceneTerrain: true,
-        type: 'renderer/ready'
-      });
-    },
     hud,
     /** The size the engine's viewport measured. */
     measure: () => context.viewport.current(),
@@ -1347,6 +1339,8 @@ export const composeMatch = async (
   });
   // Explicit `?benchmarkScene=1` local match iframe bridge: same-origin parent protocol, transient settings,
   // baking + shader warm-up and deterministic visible-only combat frame sampling.
+  let awaitingMatchFrame = true;
+  let warmingBenchmark = false;
   const benchmarkBridge = benchmark
     ? createBenchmarkBridge({
         /** Applies transient graphics settings without touching player storage. */
@@ -1379,7 +1373,12 @@ export const composeMatch = async (
           }
         },
         /** Compiles pipelines for the newly applied trial settings. */
-        warmUp: (signal) => warmMatch(signal)
+        warmUp: async (signal) => {
+          warmingBenchmark = true;
+          awaitingMatchFrame = true;
+          await warmMatch(signal);
+          if (!signal.aborted) warmingBenchmark = false;
+        }
       })
     : undefined;
 
@@ -1414,6 +1413,8 @@ export const composeMatch = async (
    * content has loaded (T-552).
    */
   const warmMatch = async (signal: AbortSignal) => {
+    if (bus.getState().status !== 'loading')
+      bus.dispatch({ status: 'loading', type: 'renderer/loading' });
     await loadCombat();
     if (signal.aborted) return;
     // The Modern particle feature dresses each marked layer material (soft fade, lit smoke) in a sweep every 60 frames;
@@ -1738,7 +1739,20 @@ export const composeMatch = async (
         releaseSandbox?.();
         dispose();
       },
-      frame,
+      // spec: docs/specs/game/engine/shader-warm-up.md#the-step
+      /** Uncovers the canvas once a live snapshot replaces the staged pixels. */
+      frame: (info) => {
+        if (warmingBenchmark) return;
+        if (frame(info) && awaitingMatchFrame) {
+          awaitingMatchFrame = false;
+          if (bus.getState().status === 'loading')
+            bus.dispatch({
+              backend: 'webgpu',
+              sceneTerrain: true,
+              type: 'renderer/ready'
+            });
+        }
+      },
       /** Compiles the match's pipelines before its first visible frame. */
       warmUp: warmMatch
     }

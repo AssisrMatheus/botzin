@@ -57,7 +57,7 @@ parser.
 
 ## Layers
 
-During startup the status overlay dims the stage and keeps its dialog readable. The MOTD is dimmed with the scoreboard and chat. Debug panels and wind indicators stay hidden until ready. Startup failures show the reported cause and an OK button that returns to the public site root for the latest release.
+During startup the status overlay covers the stage and HUD with an opaque background. It stays up through shader warm-up until the first live match frame has been drawn. Debug panels and wind indicators stay hidden until ready. Startup failures show the reported cause and an OK button that returns to the public site root for the latest release.
 
 ```text
 <main class="stage">            fixed, fills the window; measured by the viewport tracker

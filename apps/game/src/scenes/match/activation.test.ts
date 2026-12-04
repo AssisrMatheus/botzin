@@ -1,5 +1,5 @@
 // The match's activation and viewport sync (T-385, T-393): the cap is re-applied before the size is taken, `activate`
-// takes the size once more after the HUD activates, and the first UI state is published last.
+// takes the size once more after the HUD activates.
 // spec: docs/specs/game/engine/scene-management.md#the-scene-lifecycle
 import { describe, expect, test } from 'bun:test';
 
@@ -50,10 +50,6 @@ const make = (measured: Viewport = SIZED) => {
           calls.push('controls.detach');
         };
       }
-    },
-    /** Logs. */
-    dispatchReady: () => {
-      calls.push('ready');
     },
     hud: {
       /** Logs. */
@@ -129,7 +125,7 @@ describe('applyViewport', () => {
 });
 
 describe('activate', () => {
-  test('binds the bus, follows the viewport, attaches the controls, activates the HUD, takes the size again, then publishes ready', () => {
+  test('binds the bus, follows the viewport, attaches the controls, activates the HUD and takes the size again', () => {
     const { activation, calls } = make();
 
     activation.activate();
@@ -142,8 +138,7 @@ describe('activate', () => {
       'cap.apply',
       'measure',
       'rig.fit',
-      'dpr 1.5',
-      'ready'
+      'dpr 1.5'
     ]);
   });
 

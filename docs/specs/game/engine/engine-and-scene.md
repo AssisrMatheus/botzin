@@ -56,7 +56,7 @@ three.js stays out of the first chunk (as `engine.ts` is today).
 - **The handle is a facade**: `loadScene(name, params)`, `dispose()` and the backend's name. Everything else is
   reached through the bus or through a scene.
 - **The manager is wired to the page and the bus.** Loading and failures go to the shell bus; a scene publishes its
-  own ready state when it activates. An error after a scene activated is logged and never stops that scene. The first
+  own ready state once it can be shown. An error after a scene activated is logged and never stops that scene. The first
   scene of a page load is the one the URL named, so the URL is left as it is; later navigations ask the page to write
   theirs.
 - **Disposal order:** the active scene and any pending transition (the manager), the GPU content cache (T-390), the

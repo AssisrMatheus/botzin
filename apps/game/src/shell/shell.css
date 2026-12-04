@@ -101,6 +101,7 @@ body {
   z-index: calc(var(--game-touch-z-cover, 10) + 1);
 }
 
+.stage:has(> .hud[data-blocking]) > .canvas,
 .hud[data-blocking] ~ .classic-hud {
   visibility: hidden;
 }
@@ -127,7 +128,7 @@ body {
   display: grid;
   place-items: center;
   padding: calc(4 * var(--unit));
-  background: rgb(16 20 24 / 0.9);
+  background: #101418;
   text-align: center;
   pointer-events: auto;
 }

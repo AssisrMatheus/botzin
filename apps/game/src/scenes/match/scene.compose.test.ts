@@ -48,6 +48,7 @@ type Options = {
   readonly host?: boolean;
   readonly link?: boolean;
   readonly manualClock?: boolean;
+  readonly presented?: () => boolean;
   readonly replicas?: boolean;
   readonly startFails?: boolean;
   readonly waters?: readonly { position: number[]; scale: number[] }[];
@@ -112,6 +113,7 @@ const bed = (options: Options = {}) => {
     },
     /** The measured viewport. */
     getState: () => ({
+      status: 'loading',
       viewport: { deviceHeight: 1, deviceWidth: 1, dpr: 1 }
     })
   };
@@ -384,7 +386,7 @@ const bed = (options: Options = {}) => {
     }
   };
   /** The const handler of this fake or option. */
-  const frame = () => undefined;
+  const frame = () => options.presented?.() ?? true;
   /** The const handler of this fake or option. */
   const draw = () => undefined;
   /** Wraps a fake so the call is recorded with its first argument and the fake's value returned. */
@@ -950,6 +952,40 @@ describe('the HUD', () => {
 });
 
 describe('the scene the loop drives', () => {
+  // spec: docs/specs/game/engine/shader-warm-up.md#the-step
+  test('keeps loading through activation and empty frames until the first live draw', async () => {
+    let presented = false;
+    const { args, composed } = await compose({
+      /** Whether the fake frame submitted a snapshot. */
+      presented: () => presented
+    });
+    const info = {
+      deltaS: 0,
+      elapsedS: 0,
+      frame: 0,
+      time: new Float64Array(2)
+    };
+    const ready = {
+      backend: 'webgpu',
+      sceneTerrain: true,
+      type: 'renderer/ready'
+    };
+
+    await composed.scene.warmUp?.(new AbortController().signal);
+    composed.scene.activate();
+    composed.scene.frame(info);
+    expect(args['bus.dispatch'] ?? []).not.toContainEqual(ready);
+
+    presented = true;
+    composed.scene.frame(info);
+    composed.scene.frame(info);
+    expect(
+      args['bus.dispatch']?.filter(
+        (event) => (event as { type: string }).type === ready.type
+      )
+    ).toEqual([ready]);
+  });
+
   test('the activation, the frame and the dispose are the modules, and the scene has a warm-up', async () => {
     const { args, composed } = await compose();
 

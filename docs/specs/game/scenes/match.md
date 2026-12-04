@@ -36,7 +36,7 @@ returns the scene the manager drives:
   not play time); the animation clock under the real clock is the loop's elapsed time. Under the manual clock the body
   feeds its fixed loop through the seam's `advance`, as before.
 - `activate()`: attaches the bus bindings (reset, labels, pause), the viewport subscription, the key listeners and the
-  chat's gesture commands, then publishes `renderer/ready`. Nothing of the match listens or draws before it.
+  chat's gesture commands, then fits the viewport. The first loop frame that draws a live snapshot publishes `renderer/ready`.
 - Limit fps at Target fps (T-456): `create` attaches the body's graphics settings to the engine loop's frame cap
   (`loop.setFrameCap`) and detaches it with the scene, so the cap never outlives the match; all-classic leaves the
   loop uncapped ([`modern-rendering/dynamic-resolution.md`](../../../modern-rendering/dynamic-resolution.md#frame-cap-as-built-t-456)).

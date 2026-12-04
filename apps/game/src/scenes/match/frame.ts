@@ -102,8 +102,8 @@ export type MatchCells = {
 export type MatchFrame = Readonly<{
   /** Draws the latest snapshot; `present` false stops before the render (a read-back's capture renders into its own target). */
   draw: (snapshot: RenderSnapshot, present?: boolean) => void;
-  /** One frame of the engine's loop. */
-  frame: (info: FrameInfo) => void;
+  /** Whether this loop frame submitted a live snapshot to the canvas. */
+  frame: (info: FrameInfo) => boolean;
 }>;
 
 /**
@@ -268,7 +268,9 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
       draw(drawn);
       profile?.renderEnd(submitStart);
       deps.benchmark?.onFrameRendered();
+      return true;
     }
+    return false;
   };
 
   return { draw, frame };

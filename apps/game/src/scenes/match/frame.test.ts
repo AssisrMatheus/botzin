@@ -250,7 +250,7 @@ describe('frame', () => {
   test('eases the camera first, then steps the fixed loop, the entities and the effects, then draws', () => {
     const { built, calls } = make();
 
-    built.frame(info(16, 1000));
+    expect(built.frame(info(16, 1000))).toBe(true);
 
     expect(calls).toEqual([
       'rig.update',
@@ -344,7 +344,7 @@ describe('frame', () => {
   test('with no snapshot yet nothing is drawn', () => {
     const { built, calls } = make({ snapshot: false });
 
-    built.frame(info(16, 1000));
+    expect(built.frame(info(16, 1000))).toBe(false);
 
     expect(calls).toEqual([
       'rig.update',

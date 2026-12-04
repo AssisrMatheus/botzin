@@ -41,7 +41,7 @@ latest snapshot twice through the match's own `draw` (these two frames do presen
 render run, so they are frames of the match), then adds the plain ball and one clone of the weapon to the match's
 scene itself (culling off) and renders the stack once with the cannon effects' layers, the world emitters, the
 statics and the scene objects revealed for that frame, removes the ball and the weapon, and awaits the GPU queue.
-Nothing of it changes the match state, and `activate` follows only after the queue drained, so the first frame the
+An opaque loading screen covers every warm-up draw, including repeated benchmark trials, until a live snapshot replaces the last staged frame on the canvas. Nothing of it changes the match state, and `activate` follows only after the queue drained, so the first frame the
 player sees is unchanged. Whether the two presented frames should become one discarded offscreen frame is a change
 of behaviour, left to a task of its own. `warm-up.test.ts` pins the order of the calls, the reveal frame's single
 stack render and the removal of the ball and the weapon. T-503 adds the roster's stage after the reveal frame and before the final wait (see [The stage](#the-stage)); the

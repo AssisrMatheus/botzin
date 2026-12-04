@@ -9,7 +9,7 @@ import type { MatchCells } from './frame.ts';
 
 /** Activation. */
 export type Activation = Readonly<{
-  /** Attaches the bus bindings, the viewport subscription, the key listeners and the gestures; publishes the first UI state. */
+  /** Attaches the bus bindings, the viewport subscription, the key listeners and the gestures. */
   activate: () => void;
   /** Applies the cap, then takes the size the viewport measured. */
   applyViewport: () => void;
@@ -26,8 +26,6 @@ export type ActivationDeps = Readonly<{
   cells: MatchCells;
   /** Attaches the key and pointer listeners and returns the function that removes them. */
   controls: { attach: () => () => void };
-  /** Shows the first UI state. */
-  dispatchReady: () => void;
   hud: {
     activate: () => void;
     setLabelsVisible: (visible: boolean) => void;
@@ -74,7 +72,7 @@ export const createActivation = (deps: ActivationDeps): Activation => {
   return {
     /**
      * The scene becomes the one the loop draws: attach the bus bindings, the viewport subscription, the key listeners and
-     * the gestures, then publish the first UI state. Nothing of the match listens or draws before this.
+     * the gestures, then fit the active viewport.
      */
     activate: () => {
       detachBus = deps.bind({
@@ -99,7 +97,6 @@ export const createActivation = (deps: ActivationDeps): Activation => {
       hud.activate();
       // The size the viewport may have changed to between the warm-up and now, at the match's render-scale cap.
       applyViewport();
-      deps.dispatchReady();
     },
     applyViewport,
     /** Removes the key listeners, the viewport subscription and the bus bindings. */
