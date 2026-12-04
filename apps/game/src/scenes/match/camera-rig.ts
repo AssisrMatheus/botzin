@@ -976,6 +976,9 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     yaw: 0
   };
 
+  // Pending input already present on the first draw of a discontinuous camera move.
+  const cutLook = { pitch: 0, tick: -1, yaw: 0 };
+
   /** Mouse look of one tick: the head, the orbit angles, and what the simulation gets (`CameraRig.route`). */
   const routeLook = (
     snapshot: RenderSnapshot,
@@ -984,6 +987,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     // spec: docs/specs/game/engine/camera-rigs.md#the-ready-stage
     // The sim locks the bots until `startTurn` (`game.cs:227`); the camera takes no look, free look, blimp or first person.
     routed.tick = -1;
+    cutLook.tick = -1;
     if (readyStage(snapshot)) {
       release.tick = -1;
       return state.route(rigTarget(snapshot), NO_LOOK, false, false, false);
@@ -1137,20 +1141,23 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     }
 
     state.attach(target);
-    // The same bot can respawn in place in the entity list. TeleportGun moves it when
-    // its outgoing fade first reaches zero (engineering::step), including during point orbit.
-    // Give that whole tick to the normal camera, even if more mouse events arrive after its first draw.
+    // A point orbit keeps framing the impact even when the simulation starts following
+    // the invisible bot. Only a cut of the camera's own subject invalidates its look.
     const entity = target.entity;
     const cut =
       routed.tick === snapshot.tick &&
       entity?.kind === 'bot' &&
       entity.life === 'alive' &&
+      (target.mode === 'bot' || target.mode === 'botOrbit') &&
       ((routed.followed === entity.id && !routed.alive) ||
         (entity.opacity === 0 &&
-          (routed.followed !== entity.id || routed.visible)));
-    const pending =
+          (routed.followed !== entity.id || routed.visible))) &&
+      (routed.id !== target.id ||
+        entity.curr.position[0] !== entity.prev.position[0] ||
+        entity.curr.position[1] !== entity.prev.position[1] ||
+        entity.curr.position[2] !== entity.prev.position[2]);
+    const mouse =
       params.immediateLook &&
-      !cut &&
       !target.ready &&
       !waitingClient(snapshot) &&
       (deps.ownsLook?.(snapshot.hud.turnClient) ?? true) &&
@@ -1159,6 +1166,12 @@ export const createMatchRig = (deps: MatchRigDeps) => {
         target.mode === 'point')
         ? controls.pendingLook?.()
         : undefined;
+    const pending = cut ? undefined : mouse;
+    if (cut && mouse && cutLook.tick !== snapshot.tick) {
+      cutLook.tick = snapshot.tick;
+      cutLook.pitch = mouse.pitch;
+      cutLook.yaw = mouse.yaw;
+    }
     const sameMove =
       routed.tick === snapshot.tick &&
       routed.id === target.id &&
@@ -1265,6 +1278,25 @@ export const createMatchRig = (deps: MatchRigDeps) => {
           );
         }
       }
+      if (cut && mouse && snapshot.hud.phase === 'active') {
+        const yaw = mouse.yaw - cutLook.yaw;
+        const pitch = mouse.pitch - cutLook.pitch;
+        if (controls.view().freeLook) {
+          chaseInput.yaw =
+            holder.rotation.y +
+            clamp(chaseInput.yaw - holder.rotation.y - yaw, MAX_FREELOOK);
+          chaseInput.elevation = clamp(
+            chaseInput.elevation - pitch,
+            LOOK_LIMIT
+          );
+        } else {
+          chaseInput.yaw -= quantiseAngle(yaw);
+          chaseInput.elevation = clamp(
+            chaseInput.elevation - quantiseAngle(pitch),
+            LOOK_LIMIT
+          );
+        }
+      }
       pastVertical =
         chaseInput.pos !== 0 &&
         chaseInput.elevation - chaseInput.blimp * params.blimpPitch <
@@ -1302,17 +1334,19 @@ export const createMatchRig = (deps: MatchRigDeps) => {
         (cells[SAMPLE_ORBIT_ELEVATION] ?? 0) - blimp * params.blimpPitch;
       pastVertical = orbitInput.elevation < -Math.PI / 2;
       orbitInput.yaw = cells[SAMPLE_ORBIT_YAW] ?? 0;
-      if (pending) {
+      if (mouse) {
+        // Moving the centre does not rewind an orbit angle already accepted by the rig.
+        const pitch = mouse.pitch - (cut ? cutLook.pitch : 0);
+        const yaw = mouse.yaw - (cut ? cutLook.yaw : 0);
         const elevation =
           sameMove && routed.pitch !== 0
             ? state.orbit.elevation
             : (cells[SAMPLE_ORBIT_ELEVATION] ?? 0);
         orbitInput.elevation =
-          clamp(elevation - pending.pitch, ORBIT_MAX_PITCH) -
-          blimp * params.blimpPitch;
+          clamp(elevation - pitch, ORBIT_MAX_PITCH) - blimp * params.blimpPitch;
         orbitInput.yaw =
           (sameMove && routed.yaw !== 0 ? state.orbit.yaw : orbitInput.yaw) -
-          pending.yaw;
+          yaw;
         pastVertical = orbitInput.elevation < -Math.PI / 2;
       }
       // `max - min` of the orbited object's datablock: the bot (player.cs:586), an item (item.cs:182), the projectile.
