@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.12.4-13.7.46
+
+### Patch Changes
+
+- Restore menu audio streaming and use CORS for HUD image preloading from the private content CDN.
+- Publish main commit `477a80d0326361b55509c8a4ecdd69763387b6df`.
+
 ## 2026.12.3-22.7.24
 
 ### Patch Changes
