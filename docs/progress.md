@@ -4,7 +4,9 @@
 
 Update this file whenever a task changes state. Figures come from `tasks/`, never from estimates.
 
-_Last updated: 2026-12-03_
+_Last updated: 2026-12-04_
+
+T-552 removes the first-use shader compiles behind match stutters and adds a stutter capture and harness. It stays open on two residual compiles and the look check. [Match stutters](handoff/2026-12-04-match-stutters.md).
 
 T-551 adds optional generated surface maps for the reviewed world textures. The developer levers control normal, roughness and height independently. [Material maps](specs/game/engine/scene-levers.md#generated-material-maps).
 
