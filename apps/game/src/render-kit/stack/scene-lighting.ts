@@ -833,12 +833,22 @@ export const createSceneLighting = (
 
       // DTS glow cards (including NovaGun's lenz quad) add light across a textured rectangle.
       // Only geometry with a light-blocking material belongs in the sun's depth map.
-      mesh.castShadow =
+      const cast =
         shadows &&
         role.cast &&
         !shadowless &&
         materials.some((material) => material.blending !== AdditiveBlending);
-      mesh.receiveShadow = shadows && role.receive && !shadowless;
+      const receive = shadows && role.receive && !shadowless;
+
+      // T-552: a mesh whose flags already hold (a pooled view registered again, a shared material's other users) leaves
+      // its compiled materials alone: bumping a shared material's version on every registered shot, item and bot made the
+      // renderer re-check every render object that uses it.
+      if (mesh.castShadow === cast && mesh.receiveShadow === receive) {
+        return;
+      }
+
+      mesh.castShadow = cast;
+      mesh.receiveShadow = receive;
 
       for (const material of materials) {
         // The shadow nodes are part of the compiled pipeline, so a flag that flips at run time needs a rebuild.

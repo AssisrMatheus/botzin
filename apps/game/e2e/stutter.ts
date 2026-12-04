@@ -12,7 +12,13 @@
 //
 // Then run `bun run e2e/stutter-analyse.ts <out>/capture.jsonl` for the per-event report.
 //
-//   bun run e2e/stutter.ts --out <dir> [--seconds 420] [--port N] [--timeout 1500]
+//   bun run e2e/stutter.ts --out <dir> [--seconds 420] [--port N] [--timeout 1500] [--mode room|teleport]
+//
+// `--mode teleport` (T-552): no Pro CPU teleported in 420 s of a room match, and simulation debug commands exist only in
+// sandbox rooms, so this mode opens a sandbox match as the same Modern/Ultra guest instead. Every seat holds only the
+// TeleportGun and fires it by the scripted trigger, so each turn is a teleport (fade out, move, fade in, the teleport
+// burst). Every `KILL_EVERY_LOOKS` looks the harness kills the last living bot (`window.botzin.sim.kill`), so the run also
+// holds deaths, destroys and the respawns that follow them.
 // Dev server only (the match loads the original terrain from `work/`, spec: docs/specs/release/versions.md#static-release-staging).
 // spec: docs/specs/game/scenes/validation.md#measurement
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -67,6 +73,16 @@ const arg = (name: string) => {
 };
 
 const seconds = Number(arg('seconds') ?? 420);
+/** `room` (the owner's room match) or `teleport` (a sandbox match of TeleportGun seats with forced kills). */
+const mode = arg('mode') ?? 'room';
+
+if (mode !== 'room' && mode !== 'teleport')
+  throw new Error(`--mode must be room or teleport, not ${mode}`);
+/** In teleport mode, the harness kills the last living bot every this many looks. */
+const KILL_EVERY_LOOKS = 2;
+/** The teleport mode's sandbox match: two clients of two bots, TeleportGun only, every seat on the scripted trigger. */
+const TELEPORT_MATCH =
+  '?match&type=sandbox&debug&difficulty=novice&roster=Bot01Shape,Bot02Shape&bots=2&items=TeleportGun&script=fire&aim=enemy&shots=1000';
 const out = resolve(arg('out') ?? join(ROOT, 'work', 'stutter', 'before'));
 
 /** Reserves a free local port. */
@@ -292,7 +308,11 @@ try {
   await mkdir(out, { recursive: true });
   const graphics = await enterAsModernGuest(page, server.url);
 
-  await createAndStartRoom(page);
+  if (mode === 'teleport') {
+    await page.run(['open', `${server.url}${TELEPORT_MATCH}`]);
+  } else {
+    await createAndStartRoom(page);
+  }
   await until(
     page,
     'window.botzin?.match !== undefined && window.botzin?.stutter !== undefined',
@@ -315,9 +335,21 @@ try {
   say(`recording ${String(seconds)} s`);
 
   const endAt = Date.now() + seconds * 1000;
+  let looks = 0;
 
   while (Date.now() < endAt) {
     await Bun.sleep(Math.min(LOOK_EVERY_MS, endAt - Date.now()));
+    looks += 1;
+    if (mode === 'teleport' && looks % KILL_EVERY_LOOKS === 0) {
+      const killed = await page.evaluate<string>(`(() => {
+        const bot = window.botzin.sim?.bots().filter((found) => found.life === 'alive').at(-1);
+        if (bot === undefined) return 'no living bot';
+        window.botzin.stutter.mark('harness kill', { botId: bot.id });
+        return String(window.botzin.sim.kill(bot.id));
+      })()`);
+
+      say(`kill ${String(killed)}`);
+    }
     const look = await page.evaluate<Record<string, unknown>>(`(() => {
       window.botzin.stutter.mark('harness look');
       const hud = window.botzin.match.snapshot()?.hud;
@@ -386,6 +418,7 @@ try {
         endedAt: new Date().toISOString(),
         graphics,
         missing,
+        mode,
         seconds,
         setup,
         startedAt

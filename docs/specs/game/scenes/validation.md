@@ -229,8 +229,11 @@ attribution, else `longtask`), slow input events, network requests (`resource` t
 (pipeline and shader-module creation, a repeat creation with its JS stack, texture creation and uploads, buffer writes
 of 1 MB or more, audio and image decodes) with their synchronous duration. It never writes to the console while
 recording; `dump(from, max)` pages the JSON lines out after `stop`. `e2e/stutter.ts` plays a guest room of Pro CPU seats
-at the onboarding "Modern graphics" preset with Ultra textures on the real clock and saves the capture;
-`e2e/stutter-analyse.ts` lists the frames in the 500 ms after each event kind against the whole run's distribution.
+at the onboarding "Modern graphics" preset with Ultra textures on the real clock and saves the capture. Its
+`--mode teleport` opens a sandbox match as the same guest instead (two clients of two bots, `items=TeleportGun`, every
+seat on the scripted trigger), so every turn is a teleport, and kills the last living bot every second look
+(`window.botzin.sim.kill`), so the run also holds deaths and the respawns after them: Pro CPUs rarely teleport, and only a
+sandbox takes simulation debug commands. `e2e/stutter-analyse.ts` lists the frames in the 500 ms after each event kind against the whole run's distribution.
 
 ## The harness
 

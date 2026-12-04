@@ -490,17 +490,50 @@ describe('a dropped entity', () => {
   });
 
   test('its meshes are told they are gone, so the renderer frees their render objects', () => {
-    const { driver, holders } = setup();
+    const { driver } = setup();
     let disposed = 0;
 
-    driver.place(snapshotOf(1, [entityOf(1, 'bot')]));
-    holders[0]?.traverse((node) => {
+    driver.place(snapshotOf(1, [entityOf(1, 'projectile')]));
+    driver.entities.get(1)?.holder.traverse((node) => {
       node.addEventListener('dispose', () => {
         disposed += 1;
       });
     });
     driver.place(snapshotOf(2, []));
     expect(disposed).toBe(1);
+  });
+
+  // T-552: a dropped bot's view is parked: its meshes keep their render objects (and pipelines) until `clear`.
+  test('a bot is parked for the next bot of its definition, put back to rest, and freed by clear', () => {
+    const { driver, holders } = setup();
+    let disposed = 0;
+
+    driver.place(snapshotOf(1, [entityOf(1, 'bot')]));
+    const holder = holders[0];
+    const mesh = holder?.children[0];
+
+    holder?.traverse((node) => {
+      node.addEventListener('dispose', () => {
+        disposed += 1;
+      });
+    });
+    if (mesh !== undefined) {
+      mesh.position.set(1, 2, 3);
+      mesh.visible = false;
+    }
+    driver.place(snapshotOf(2, []));
+    expect(disposed).toBe(0);
+    expect(holder?.parent).toBeNull();
+    driver.place(snapshotOf(3, [entityOf(5, 'bot')]));
+    expect(holders).toHaveLength(1);
+    expect(driver.holderOf(5)).toBe(holder);
+    expect(mesh?.position.toArray()).toEqual([0, 0, 0]);
+    expect(mesh?.visible).toBe(true);
+    driver.place(snapshotOf(4, []));
+    driver.clear();
+    expect(disposed).toBe(1);
+    driver.place(snapshotOf(5, [entityOf(6, 'bot')]));
+    expect(holders).toHaveLength(2);
   });
 
   test('is not dropped while the snapshot holds it', () => {

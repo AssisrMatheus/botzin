@@ -197,20 +197,24 @@ describe('BotDrones', () => {
     rig.update(1, true, BOT);
 
     const shared = mesh().material as MeshBasicMaterial;
+    /** The faded twin drawn in the mesh's place while the bot fades (T-552). */
+    const twin = () => mesh().children[0] as Mesh;
 
     rig.update(1, true, BOT, 0.4);
     expect(mesh().material).not.toBe(shared);
-    expect((mesh().material as MeshBasicMaterial).opacity).toBeCloseTo(0.4);
+    expect((twin().material as MeshBasicMaterial).opacity).toBeCloseTo(0.4);
     expect(shared.opacity).toBe(1);
 
     rig.update(1, true, BOT, 0.8);
-    expect((mesh().material as MeshBasicMaterial).opacity).toBeCloseTo(0.8);
+    expect((twin().material as MeshBasicMaterial).opacity).toBeCloseTo(0.8);
 
     rig.update(1, true, BOT, 1);
     expect(mesh().material).toBe(shared);
+    expect(twin().visible).toBe(false);
   });
 
-  test('a drone switched off while fading is released and starts opaque when it comes back', async () => {
+  // T-552: the drone is parked, not released, and comes back as itself.
+  test('a drone switched off while fading is parked and starts opaque when it comes back', async () => {
     const { finish, made, rig } = rigOf([REPAIR]);
 
     rig.update(1, true, BOT, 0.5);
@@ -219,9 +223,11 @@ describe('BotDrones', () => {
     rig.update(0, true, BOT, 0.5);
     rig.update(1, true, BOT, 1);
 
-    const mesh = made[1]?.holder.children[0] as Mesh;
+    expect(made).toHaveLength(1);
+    const mesh = made[0]?.holder.children[0] as Mesh;
 
     expect((mesh.material as MeshBasicMaterial).opacity).toBe(1);
+    expect((mesh.material as MeshBasicMaterial).visible).toBe(true);
   });
 
   test('it then lags behind a moving bot instead of riding it', async () => {
@@ -240,7 +246,8 @@ describe('BotDrones', () => {
     expect(x).toBeLessThan(21);
   });
 
-  test('clearing a bit frees that drone only, and setting it again deploys from the bot', async () => {
+  // T-552: a cleared slot parks its drone (hidden, kept in the match); setting it again takes the same drone back.
+  test('clearing a bit parks that drone only, and setting it again deploys it from the bot', async () => {
     const { finish, made, placed, released, rig } = rigOf();
 
     rig.update(3, true, BOT);
@@ -252,14 +259,18 @@ describe('BotDrones', () => {
     expect(rig.present).toBe(3);
 
     rig.update(2, true, BOT);
-    expect(released).toHaveLength(1);
-    expect(released[0]).toBe(made[0]?.holder);
+    expect(released).toHaveLength(0);
+    expect(made[0]?.holder.visible).toBe(false);
     expect(rig.present).toBe(2);
 
     rig.update(3, true, Float64Array.of(50, 50, 50, 0));
-    expect(placed).toHaveLength(3);
+    expect(placed).toHaveLength(2);
+    expect(made).toHaveLength(2);
     rig.advance(1 / 60);
-    expect(made[2]?.holder.position.x).toBeCloseTo(50 + 1 / 30, 12);
+    expect(made[0]?.holder.position.x).toBeCloseTo(50 + 1 / 30, 12);
+
+    rig.dispose();
+    expect(released).toHaveLength(2);
   });
 
   test('the drone is drawn when the bot is and hidden with it', async () => {

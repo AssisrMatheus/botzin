@@ -15,6 +15,7 @@ import {
   NormalBlending,
   type Object3D,
   OneMinusSrcColorFactor,
+  SkinnedMesh,
   type Texture,
   ZeroFactor
 } from 'three/webgpu';
@@ -43,7 +44,7 @@ import {
   RealtimeLambertModel,
   sunVisibility
 } from '../stack/realtime-lambert.ts';
-import { maskDetailFade } from './detail-fade.ts';
+import { maskDetailFade, shareDetailFadeCell } from './detail-fade.ts';
 
 /** The nodes a bound generated-map layer adds to a material (`material-map-nodes.ts`). */
 export type MappedSurface = Readonly<{
@@ -401,13 +402,94 @@ export const convertNodeMaterials = (
 };
 
 /**
+ * The materials a faded actor's own mesh wears while its twin draws, one per source material: never drawn (`visible`
+ * false), so never compiled. Each keeps its source's blending, so the lighting's shadow flags read the same from it.
+ */
+const hiddenStandIns = new WeakMap<Material, Material>();
+
+/** The never-drawn stand-in of one source material. */
+const hiddenFor = (material: Material) => {
+  let hidden = hiddenStandIns.get(material);
+
+  if (hidden === undefined) {
+    hidden = new MeshBasicMaterial({
+      blending: material.blending,
+      visible: false
+    });
+    hiddenStandIns.set(material, hidden);
+  }
+
+  return hidden;
+};
+
+/** The `userData` key of an actor fade's twin: the mesh it draws for. */
+export const FADE_TWIN_OF = 'fadeTwinOf';
+
+/** A faded twin: the mesh it draws for, the materials that mesh wore when the fade began, and its hidden stand-ins. */
+type FadeTwin = {
+  hidden: Material | Material[];
+  readonly mesh: Mesh;
+  source: Material | Material[];
+  readonly twin: Mesh;
+};
+
+/** Makes the twin of `mesh`: the same geometry (and skeleton), drawn where the mesh is, as its child. */
+const makeTwin = (mesh: Mesh, material: Material | Material[]) => {
+  let twin: Mesh;
+
+  if (mesh instanceof SkinnedMesh) {
+    const skinned = new SkinnedMesh(mesh.geometry, material);
+
+    skinned.bindMode = mesh.bindMode;
+    skinned.bind(mesh.skeleton, mesh.bindMatrix);
+    twin = skinned;
+  } else {
+    twin = new Mesh(mesh.geometry, material);
+  }
+  twin.name = mesh.name;
+  twin.userData = { ...mesh.userData, [FADE_TWIN_OF]: mesh };
+  twin.castShadow = mesh.castShadow;
+  twin.receiveShadow = mesh.receiveShadow;
+  twin.frustumCulled = mesh.frustumCulled;
+  twin.renderOrder = mesh.renderOrder;
+  twin.morphTargetInfluences = mesh.morphTargetInfluences;
+  twin.morphTargetDictionary = mesh.morphTargetDictionary;
+  twin.visible = false;
+  shareDetailFadeCell(twin, mesh);
+  mesh.add(twin);
+
+  return twin;
+};
+
+/** Whether `node` is `root` or one of its descendants. */
+const isUnder = (node: Object3D, root: Object3D) => {
+  for (let at: null | Object3D = node; at !== null; at = at.parent) {
+    if (at === root) return true;
+  }
+
+  return false;
+};
+
+/**
  * Gives one fading actor its own opacity while its model and textures remain shared.
  * TeleportGun and DecoyProducer call startFade on individual players.
+ *
+ * T-552: each mesh of the actor gets a twin (same geometry, skeleton and place, a transparent copy of its material) that
+ * draws instead of it while the actor fades; the mesh itself then wears a never-drawn material. The twin is made at the
+ * actor's first fade and kept, shown or hidden, until `dispose`. So neither the mesh's opaque render objects nor the twin's
+ * transparent ones ever change state, and three.js keeps their pipelines (main, pre-pass, sun and volumetric shadow maps,
+ * projected shadow) instead of releasing and building them again at every teleport, death and spawn. Swapping the mesh's
+ * own material instead flipped the shadow passes' shared override material between opaque and transparent, which
+ * released the other variant's pipeline each time.
  */
+// spec: docs/specs/game/engine/render-kit.md#materials
 export const createActorFade = () => {
-  const meshes = new Map<Mesh, Material | Material[]>();
+  const twins = new Map<Mesh, FadeTwin>();
   const copies = new Map<Material, Material>();
-  let alpha = 1;
+  const alphaCell = new Float64Array([1]);
+  let shown = false;
+  /** The actor root of the last `update`. */
+  let lastRoot: Object3D | undefined;
   /** Preserve the shape lighting registration on each temporary material. */
   const copy = (material: Material) => {
     let local = copies.get(material);
@@ -417,38 +499,99 @@ export const createActorFade = () => {
           ? new ShapeMaterial(material.lighting, material.kind).copy(material)
           : material.clone();
       local.transparent = true;
-      local.opacity = alpha * material.opacity;
+      local.opacity = (alphaCell[0] ?? 1) * material.opacity;
       if (local instanceof ShapeMaterial) trackReflectiveMaterial(local);
       if (local instanceof NodeMaterial) maskDetailFade(local);
       copies.set(material, local);
     }
     return local;
   };
-  /** Picks up weapon meshes that finish loading during the fade. */
+  /** The never-drawn stand-in of a material or a material array. */
+  const hiddenOf = (material: Material | Material[]) =>
+    Array.isArray(material) ? material.map(hiddenFor) : hiddenFor(material);
+  /** The twin's materials for what its mesh wears now. */
+  const fadedOf = (material: Material | Material[]) =>
+    Array.isArray(material) ? material.map(copy) : copy(material);
+  /** Shows the twin in place of its mesh, taking up what the mesh wears now (an animated frame, a new weapon). */
+  const showTwin = (entry: FadeTwin) => {
+    const worn = entry.mesh.material;
+
+    if (worn !== entry.hidden) {
+      if (worn !== entry.source) {
+        entry.source = worn;
+        entry.hidden = hiddenOf(worn);
+        entry.twin.material = fadedOf(worn);
+      }
+      entry.mesh.material = entry.hidden;
+    }
+    entry.twin.castShadow = entry.mesh.castShadow;
+    entry.twin.receiveShadow = entry.mesh.receiveShadow;
+    entry.twin.visible = true;
+  };
+  /** Gives the mesh back its own materials and hides its twin. */
+  const hideTwin = (entry: FadeTwin) => {
+    if (entry.mesh.material === entry.hidden)
+      entry.mesh.material = entry.source;
+    entry.twin.visible = false;
+  };
+  /** Picks up meshes (weapon meshes that finish loading during the fade too), making each one's twin once. */
   const visit = (object: Object3D) => {
     if (!(object instanceof Mesh)) return;
     const mesh = object as Mesh;
-    if (meshes.has(mesh)) return;
-    meshes.set(mesh, mesh.material);
-    mesh.material = Array.isArray(mesh.material)
-      ? mesh.material.map(copy)
-      : copy(mesh.material);
+    if (mesh.userData[FADE_TWIN_OF] !== undefined) return;
+    const known = twins.get(mesh);
+    if (known !== undefined) {
+      showTwin(known);
+      return;
+    }
+    const source = mesh.material;
+    const entry: FadeTwin = {
+      hidden: hiddenOf(source),
+      mesh,
+      source,
+      twin: makeTwin(mesh, fadedOf(source))
+    };
+    twins.set(mesh, entry);
+    showTwin(entry);
   };
   /** Apply the snapshot opacity relative to the original material opacity. */
   const updateOpacity = (local: Material, source: Material) => {
-    local.opacity = alpha * source.opacity;
+    local.opacity = (alphaCell[0] ?? 1) * source.opacity;
   };
   return {
-    /** Restore the shared materials before releasing the actor or ending the fade. */
+    /** Frees the twins (their render objects) and the copies, and gives every mesh its own materials back. */
     dispose() {
-      for (const [mesh, material] of meshes) mesh.material = material;
+      for (const entry of twins.values()) {
+        hideTwin(entry);
+        entry.twin.removeFromParent();
+        entry.twin.dispatchEvent({ type: 'dispose' } as never);
+      }
       for (const local of copies.values()) local.dispose();
-      meshes.clear();
+      twins.clear();
       copies.clear();
+      shown = false;
+    },
+    /**
+     * Ends the fade: every mesh draws itself again and its twin waits, hidden, for the next fade. A mesh no longer under
+     * the actor (a weapon taken off since) loses its twin here, once.
+     */
+    end() {
+      if (!shown) return;
+      shown = false;
+      twins.forEach(hideTwin);
+      for (const [mesh, entry] of twins) {
+        if (lastRoot !== undefined && !isUnder(mesh, lastRoot)) {
+          entry.twin.removeFromParent();
+          entry.twin.dispatchEvent({ type: 'dispose' } as never);
+          twins.delete(mesh);
+        }
+      }
     },
     /** Apply the current fade to the actor and its currently mounted image. */
     update(root: Object3D, opacity: number) {
-      alpha = opacity;
+      alphaCell[0] = opacity;
+      shown = true;
+      lastRoot = root;
       root.traverse(visit);
       copies.forEach(updateOpacity);
     }
