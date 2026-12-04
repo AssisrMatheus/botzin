@@ -13,13 +13,21 @@ const buttonAt = (target: EventTarget | null) =>
       )
     : null;
 
+/** Requests menu audio through the same CORS path as the match and offline asset cache. */
+const menuMedia = (route: string) => {
+  const media = new Audio();
+  media.crossOrigin = 'anonymous';
+  media.src = gameFileUrl(route);
+  return media;
+};
+
 /** Streams the original menu theme and plays the authored GUI samples for one menu stage. */
 export function mountMenuAudio(stage: HTMLElement, menuVisible: boolean) {
   const events = new AbortController();
   const capture = { capture: true, signal: events.signal };
-  const music = new Audio(gameFileUrl('sound/bgm/theme.ogg'));
-  const button = new Audio(gameFileUrl('sound/buttonOver.wav'));
-  const preview = new Audio(gameFileUrl('sound/testing.ogg'));
+  const music = menuMedia('sound/bgm/theme.ogg');
+  const button = menuMedia('sound/buttonOver.wav');
+  const preview = menuMedia('sound/testing.ogg');
   let preferences = devicePreferences();
   let previewChannel: 'master' | 'music' | 'sim' = 'master';
   let inMenu = menuVisible;

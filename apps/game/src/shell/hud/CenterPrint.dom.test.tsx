@@ -17,11 +17,17 @@ test('a live turn print requests only its glyph page and keeps native geometry u
   if (font instanceof Error) throw font;
   /** A browser image whose decode completion the test controls. */
   class DeferredImage {
-    src = '';
+    crossOrigin = '';
+    /** Requires CORS to be set before the browser starts the image request. */
+    set src(url: string) {
+      expect(this.crossOrigin).toBe('anonymous');
+      this.url = url;
+    }
+    private url = '';
     /** Holds each decode until the test makes that page available. */
     decode() {
       return new Promise<void>((resolve) => {
-        requests.set(this.src, resolve);
+        requests.set(this.url, resolve);
       });
     }
   }

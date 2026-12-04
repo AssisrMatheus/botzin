@@ -106,6 +106,7 @@ export const PrintDialog = (props: {
         );
         if (untrack(ready).get(sheet) === url) continue;
         const image = new Image();
+        image.crossOrigin = 'anonymous';
         image.src = url;
         void image
           .decode()

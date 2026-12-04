@@ -32,6 +32,7 @@ test('the original theme resumes after a match and nested button content emits o
     expect(voices[0]?.src).toEndWith('/sound/bgm/theme.ogg');
     expect(voices[0]?.volume).toBe(0.3);
     expect(voices[0]?.loop).toBe(true);
+    expect(voices[0]?.crossOrigin).toBe('anonymous');
     button.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
     caption.dispatchEvent(
       new MouseEvent('pointerover', { bubbles: true, relatedTarget: button })
@@ -45,11 +46,13 @@ test('the original theme resumes after a match and nested button content emits o
         .map((voice) => new URL(voice.src).pathname.split('/').pop())
     ).toEqual(['buttonOver.wav', 'buttonOver.wav']);
     expect(voices[1]?.volume).toBe(0.4);
+    expect(voices[1]?.crossOrigin).toBe('anonymous');
     audio.setMenu(false);
     expect(pause).toHaveBeenCalled();
     writePreferences({ music: 20 });
     expect(voices.at(-1)?.src).toEndWith('/sound/testing.ogg');
     expect(voices.at(-1)?.volume).toBe(0.1);
+    expect(voices.at(-1)?.crossOrigin).toBe('anonymous');
     writePreferences({ muted: true });
     expect(voices[0]?.volume).toBe(0);
   } finally {

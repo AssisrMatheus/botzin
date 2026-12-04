@@ -39,6 +39,7 @@ export const createHudAtlases = (): HudAtlases => {
     if (sheetReady()) return sheetUrl;
     if (sheet === undefined && !disposed && typeof Image !== 'undefined') {
       sheet = new Image();
+      sheet.crossOrigin = 'anonymous';
       sheet.src = sheetUrl;
       void sheet.decode().then(
         () => {
