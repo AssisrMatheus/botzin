@@ -148,7 +148,7 @@ restart` (`work/stutter/after/restart-*.log`). Unit tests beside every edited fi
   - make 6fee4df8/HEAD frame pairs (Modern and Classic: idle, shot, explosion, teleport fade, respawn, under water);
   - run a two-match menu round trip on different maps and rosters with renderer memory back at its baseline;
   - make the stutter harness fail on GPUValidationError.
-  
+
   Full notes: `work/stutter/validator.md`.
 
 ### Attempt 4: 2026-12-04, re-analyst (Claude Opus 5.5): the validator's five gaps

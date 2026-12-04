@@ -49,6 +49,7 @@ Keep the visual camera responsive on the display frame while the deterministic s
 
   All ran on nvidia/ampere. I recorded my own frames through the debug seam with no source patch
   (`work/camera-rate/validator/`).
+
 - **Frames.** None compared. The Classic row 1 failure predates this work.
 - **Diff.**
   - Q1: chase turns deviate at most 0.00028 rad from the mouse with the lever on, against 0.0755 with it off. Clamps,

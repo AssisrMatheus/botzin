@@ -431,7 +431,8 @@ const runMain = async (
       `window.botzin.sim.placeBot(${String(swimmer.id)}, ${JSON.stringify([deep[0], deep[1], WATER.surface + 0.5])})`
     );
 
-    if (placed !== 'queued') throw new Error(`underwater: place ${String(placed)}`);
+    if (placed !== 'queued')
+      throw new Error(`underwater: place ${String(placed)}`);
     const drowned = await stepTo(
       browser,
       `s.entities.some((x) => x.id === ${String(swimmer.id)} && x.life !== 'alive')`,
