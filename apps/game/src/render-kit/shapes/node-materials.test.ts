@@ -142,6 +142,30 @@ describe('glTF node materials', () => {
     lighting.dispose();
   });
 
+  // T-552: a projected-shadow slot draws its caster's meshes by a layer; the twin follows the mesh's layers.
+  test('a fade twin takes the layers of its mesh, also those set after it was made', () => {
+    const actor = new Group();
+    const model = new Mesh(
+      new BoxGeometry(),
+      new MeshStandardMaterial({ opacity: 0.8 })
+    );
+
+    actor.add(model);
+    model.layers.enable(5);
+    const fade = createActorFade();
+
+    fade.update(actor, 0.5);
+    const twin = model.children[0] as Mesh;
+
+    expect(twin.layers.isEnabled(5)).toBe(true);
+    fade.end();
+    model.layers.enable(7);
+    fade.update(actor, 0.5);
+    expect(twin.layers.isEnabled(7)).toBe(true);
+    fade.dispose();
+    model.material.dispose();
+  });
+
   test('a skinned twin binds the same skeleton and bind matrix', () => {
     const bone = new Bone();
     const skeleton = new Skeleton([bone]);

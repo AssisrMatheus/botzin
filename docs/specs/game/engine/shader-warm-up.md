@@ -47,13 +47,19 @@ of behaviour, left to a task of its own. `warm-up.test.ts` pins the order of the
 stack render and the removal of the ball and the weapon. T-503 adds the roster's stage after the reveal frame and before the final wait (see [The stage](#the-stage)); the
 frames above are unchanged, and without a snapshot they are skipped.
 
-The match prioritizes the main render stack and the projectile, weapon and cannon effect pipelines. It adds the second
-base frame while elapsed submission time is under two seconds. The scenery (the world emitters, every static at every
-level and the scene objects: the blimp and the outdoor flashes, culling off for the frame, shadow passes included) is
-always in the reveal frame (T-552: outside the budget, `dirigible`, `alientree`, `Woodark`, `advertise` and `fxscan`
-compiled in play when the camera first turned to them). It stops submitting additional
-warm-up frames at eight seconds (five before T-503, see [The stage](#the-stage)) and awaits work already submitted. A single renderer call or GPU drain can extend
-elapsed wall time. Pipelines outside the sampled frames compile on first use.
+The match draws the main render stack and the projectile, weapon and cannon effect pipelines first, then both base
+frames, then the reveal frame and the stage. The scenery (the world emitters, every static at every level and the scene
+objects: the blimp and the outdoor flashes, culling off for the frame, shadow passes included) is always in the reveal
+frame (T-552: outside the old budget, `dirigible`, `alientree`, `Woodark`, `advertise` and `fxscan` compiled in play
+when the camera first turned to them).
+
+**No time budget (T-552).** The owner decided on 2026-12-04: "It's ok if loading takes longer." So the warm-up compiles
+under the loading overlay rather than let anything first compile in play: every frame it plans is drawn, however long
+that takes, and the loading screen also waits for the warm-up queue to drain (`warmQueue.drained()`, after the stage).
+Until then an optional 2 s budget skipped the second base frame, and an 8 s deadline (5 s before T-503) stopped the
+reveal and stage frames. The stage's `spent` is now never true. The cost is measured in the T-552 after-report
+(`work/stutter/after/report.md`): about 4 s more loading on the 10-bot room. Pipelines outside the warmed frames still
+compile on first use.
 
 ## The stage
 
@@ -98,10 +104,15 @@ sim starts (`warm-up-stage.ts`, `warm-up-camera.ts`).
   world emitters and the decals are not aged), then the GPU queue is awaited.
 - **Kept for play (T-552).** three.js frees a pipeline and its shader programs when the last render object using it is
   disposed (r187 `Pipelines.delete`), and the driver tells the renderer a released holder's meshes are gone. So the
-  teardown's placement runs inside `driver.keepReleased(true)`…`(false)`: the meshes it releases keep their render objects, out of
-  the scene and never drawn, until the driver is disposed. Every later instance of the same material and pass then
-  finds its pipeline in the cache. Only the first stage is kept (a benchmark's repeated warm-ups keep no second set).
-  The faded bots' material copies and the drones are freed by their own owners and are not kept.
+  teardown's placement runs inside `driver.keepReleased(true)`…`(false)`, and what it drops keeps its render objects,
+  out of the scene and never drawn. Each kept object has one owner. A stage bot, with its fade twins and drones, is a
+  **parked bot view** (`match.md`, "Parked bot views"), which the next bot of its definition takes back. Everything else
+  the teardown releases is in the driver's **kept list**: projectile balls, item and deployed-shape meshes, bots past
+  the parked limit, and the weapons the stage mounted on a parked bot, which go to the kept list instead of being freed
+  when that view is handed out in play. A restart (`driver.clear()`) runs no warm-up, so it keeps both: the live bots
+  park as at a death and the restarted match takes them back, so a restart compiles nothing and the restart check
+  (`e2e/mvp.ts` step 7) finds the first start's counts again. `dispose()` frees both (`driver.retained()`, listed in the
+  debug `resources().entityViews`, goes to 0). A stage that runs again (the benchmark's trials) keeps no second set.
 - **Without a snapshot** (a networked match, not the manual clock) the stage frames are drawn inside the scenery reveal
   too, since the reveal frame did not run.
 - **Teardown, always (a `finally`).** The HUD feedback is cleared, the cannon kits return to the baseline (`stageEnd`: the
@@ -122,10 +133,11 @@ sim starts (`warm-up-stage.ts`, `warm-up-camera.ts`).
   warm-up (`scene.compose.test.ts` pins that nothing calls the loop's `advance` and no net exists before `activate`). A
   networked match connects (`matchNet.connect`, which creates the link and, on `joined`, the rollback session and its
   pump) in `activate`, after the warm-up and its GPU wait, and once: peers start together only when each side is ready.
-- **Budget.** The 2 s optional-frames idea is kept (the second base frame and the scenery stay optional under 2 s). The stop
-  deadline is widened from 5 s to 8 s because the stage adds frames the old budget did not have: it keeps its shape
-  (priority frames first, the stage last, the loaded roster always draws its first frame through the active stack with its actual pass attachments, additional frames check the deadline, and submitted work still drains). No measured
-  stage time exists yet; the first real-GPU `stage` run sets it (`HYPOTHESIS`: under 8 s on the RTX 3070).
+- **Budget.** None since T-552 (owner, 2026-12-04: "It's ok if loading takes longer."): the stage draws all its frames,
+  the loaded roster's first frame through the active stack with its actual pass attachments, and submitted work drains
+  before `activate`. Each stage bot also asks for every drone its definition mounts (`STAGE_DRONES`), and the first bot
+  of each definition and its faded twin are placed first so both take a projected-shadow slot (8 slots); a zero-time
+  driver step (`stepStill`) after each placement places the drones so they draw.
 
 ## The queue
 
@@ -137,10 +149,21 @@ for the whole match, one entry at a time.
   template (`create()`), registered before the template is stored. The driver uses a shape only once its entry is done,
   so a shape that finishes loading in play is shown after its upload and compile, not compiled by the frame that shows it.
 - **An entry.** `renderer.initTexture` for every texture the instance's materials sample (each texture once), then the
-  stack's compile of the instance against the scene pass and the pre-pass when the stack offers one (`compileAsync(object)`
-  on the pipeline, `stackCompile`). The r187 stack has none yet: `PassNode.compileAsync` compiles the pass's whole scene,
-  and the stack does not expose its passes, so today an entry uploads its textures only and its pipelines compile in the
-  stage frames (before play) or at first draw (a load that ends in play). A failed upload or compile resolves the entry.
+  stack's compile of the instance: `pipeline.compileAsync(object)` (`render-kit/stack/compile-object.ts`) compiles it
+  against the real scene pass, then the pre-pass when one is mounted, one pass after the other. Per pass it does what
+  r187 `PassNode.compileAsync` does for a whole scene: the pass's render target sized like the frame and its samples,
+  its MRT, its opaque and transparent switches and its merged context node go on the renderer, then
+  `renderer.compileAsync(object, camera, passScene)` builds the pipelines with the pass scene's lights and environment.
+  Culling is off for the compile. The renderer's own state goes back as soon as three.js has taken it (the call is
+  synchronous up to its first await), so a frame drawn while the pipelines compile keeps its own target. three.js builds
+  each object's nodes in later work items, between which the page may draw; the renderer's `contextNode` is part of the
+  render object's key and a work item does not restore it, so `compile-object.ts` wraps the renderer's pre-compile hooks
+  to put the pass's context node on the renderer while one of the compiled object's items runs, and the frame's back
+  when it stops. A failed upload or compile resolves the entry.
+- **Shadow flags.** The driver gives the instance the shadow flags its live instances get before it registers it
+  (`lighting.register` then `unregister`: an item casts and receives, a projectile casts, a weapon keeps none because it
+  is mounted after its bot registered). The flags pick the program's shadow nodes, so an instance compiled without them
+  would build another pipeline than the one play draws.
 - **Kept.** The queue keeps every registered instance, out of the scene, until the match ends (`dispose` then tells the
   renderer their meshes are gone).
 
@@ -173,9 +196,11 @@ The engine times its one existing `Scene.warmUp` call in development and debug b
 - `apps/game/src/scenes/match/warm-up-stage.test.ts` the row's contents, the order of the stage and its teardown, the restored random state (T-503)
 - `apps/game/src/scenes/match/warm-up-camera.ts` the match camera pointed at the row and restored (T-503)
 - `apps/game/src/scenes/match/warm-up-queue.ts` the match's warm-up queue: texture uploads, the stack compile, entries one at a time, kept instances (T-552)
-- `apps/game/src/scenes/match/warm-up-queue.test.ts` the queue's order, its single upload per texture, failures that resolve, the kept instances and the stack compile switch (T-552)
+- `apps/game/src/scenes/match/warm-up-queue.test.ts` the queue's order, its single upload per texture, failures that resolve and the kept instances (T-552)
+- `apps/game/src/render-kit/stack/compile-object.ts` one object compiled against one pass with the pass's target, MRT, switches and context node, and `pipeline.compileAsync` over the scene pass and the pre-pass (T-552)
+- `apps/game/src/render-kit/stack/compile-object.test.ts` the pass state handed to three.js, the renderer's state put back at once, and the pass context held only inside the object's work items (T-552)
 - `apps/game/src/scenes/match/world/match-scene-objects.ts` `warm`: the blimp and the outdoor flashes drawn with culling off in the reveal frame (T-552)
-- `apps/game/src/scenes/match/warm-up.test.ts` the warm-up frames' order, the stage's place after the reveal frame, its run with no snapshot and the widened budget (T-393, T-503)
+- `apps/game/src/scenes/match/warm-up.test.ts` the warm-up frames' order, the stage's place after the reveal frame, its run with no snapshot and no time budget (T-393, T-503, T-552)
 - `apps/game/src/scenes/match/scene.compose.test.ts` the stage's wiring, the networked connect at `activate` and the local sim never advancing in the warm-up (T-503)
 - `apps/game/src/engine/scenes/scene-definition.ts` `Scene.warmUp` and `apps/game/src/engine/engine.ts` the manager's `warmUp` option that calls it (T-393)
 - `apps/game/src/engine/scenes/warm-up-metrics.ts` the scoped development warm-up timing and first 60 frame metrics (T-371)

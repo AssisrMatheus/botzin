@@ -1097,6 +1097,8 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
     decals: decals.stats(),
     effects: deps.effects?.stats() ?? null,
     entities: driver.entities.size,
+    // The parked bot views and kept stage meshes the driver holds for their pipelines (T-552).
+    entityViews: driver.retained(),
     features: pipeline.ownedResources(),
     // The roots the lighting holds: a holder that left the match and stayed here is a leak (T-220).
     registered: lighting.describe().registered,

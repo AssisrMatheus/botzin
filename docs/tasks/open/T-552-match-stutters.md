@@ -50,3 +50,41 @@ The owner sees many stutters in a web match (owner, 2026-12-04), mainly when any
 - **Next:** fix in the report's order: a warm-up queue with `compileAsync` that everything loaded after ready registers
   with; the AO sampled without re-running `SSAONode.setup`; name and remove the death/respawn graph rebuild (the
   60-frame stacks are recorded now); pooled bot views; then capture `work/stutter/after/` with the same harness.
+
+### Attempt 2: 2026-12-04, fix round: workers A, B, C and D, integration E
+
+- **Workers and models:** A warm-up queue and whole-roster stage (Claude Opus 5.5); B fixed output graph and AO sampled
+  as a texture (Codex gpt-6.2-astra); C pooled fades through kept twins and parked bot views (Claude Opus 5.5); D
+  center-print glyph sheets cached once per page (Antigravity Gemini 4 Neon); E integration and the rest, this entry
+  (Claude Opus 5.5). Reports: `work/stutter/fix-{a,b,c,d}/result.md`, `work/stutter/after/result.md`.
+- **Owner decision (2026-12-04):** "It's ok if loading takes longer." The warm-up therefore has no time budget (the 2 s
+  optional frame and the 8 s deadline are gone) and the loading screen waits for the warm-up queue to drain
+  (`docs/specs/game/engine/shader-warm-up.md`, "The step").
+- **Tried (E):** one owner per kept object in the driver: stage bots are parked views (with their fade twins and drones),
+  everything else the stage releases is the kept list, the weapons the stage mounted included; a restart (`clear`)
+  parks the live bots, last first, and keeps both, `dispose` frees both (`driver.retained()`, debug
+  `resources().entityViews`). `pipeline.compileAsync(object)` (`render-kit/stack/compile-object.ts`) compiles one object
+  against the scene pass and the pre-pass with each pass's target, MRT, switches and context node, as r187
+  `PassNode.compileAsync` does; the pass context stays on the renderer only inside the object's work items. The warm-up
+  queue uses it, one entry at a time, with the live shadow flags. The Modern particle layers are dressed before the
+  warm-up (`pipeline.dressParticles()`): the periodic dressing sweep had rebuilt five weapon layers' programs in play.
+  The stage asks for every drone (`STAGE_DRONES`), steps the driver by zero seconds so drones draw, waits for drone
+  shapes, and places each definition's first opaque and faded bot first. Fade twins take their mesh's layers (a fading
+  bot drew no projected shadow when its twins were made after its slot). The materials e2e check accepts B's fixed
+  underwater composite stage.
+- **Oracle:** `bun run test:stutter --out work/stutter/after --seconds 420` → `PASS`, nvidia/ampere; analysis
+  `work/stutter/after/analysis.md`; teleport `work/stutter/after/teleport/`; restart check `bun run e2e/run.ts --mode
+restart` (`work/stutter/after/restart-*.log`). Unit tests beside every edited file, `tsc --noEmit`, eslint, prettier
+  and the doc-links check pass; `bun run test` in `apps/game` fails only on tests that read `work/` files this worktree
+  lacks (ENOENT; they pass at `2d87bc2f` in the main checkout).
+- **Output:** pipelines during play 403 → 34 (420 s), loading 106 → 286; warmed-then-rebuilt 238 → 31. No pipeline
+  within 500 ms of a shot, explosion, teleport, care package spawn or explosion. Five remain beside owner events: the
+  River's two sides at a deep-water death, and a weapon's projected-shadow bitmap levels at a select or a spawn fade.
+  Frames over 40 ms: 29 → 4; the longest 280.5 → 71.0 ms. Center-print sheets during play 288 requests (219 MB) → 0.
+  Loading: room filled → match ready 4 s → 10 s. Report: `work/stutter/after/report.md`.
+- **Learned:** in r187 a pipeline lives only while a render object uses it, and a render object dies when its key
+  changes. So the stage must hand over its live objects (parked views, the kept list), and any material switch in play
+  (a side flip, a dressing sweep, a transparency flip) frees the other variant. This round's display paced the window
+  at 30 Hz for long stretches (33.3 ms frames, CPU 8 ms); frame timing needs a quiet display.
+- **Next:** the River as two meshes, one per side; find why the stage's bots draw no projected-shadow bitmap; warm the
+  FSR1/RTT chain over successive frames; then a timing run on a display that does not pace the window.

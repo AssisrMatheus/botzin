@@ -24,6 +24,12 @@ export const STAGE_FRAMES = 6;
 export const STAGE_STEP_MS = 48;
 /** The opacity of the stage's faded bots: any value strictly between 0 (hidden) and 1 (no fade). */
 export const STAGE_FADE = 0.5;
+/**
+ * The drone mask of every stage bot: each slot its definition mounts (`droneMounts`; a bit with no mount draws nothing),
+ * so every roster drone shape loads and compiles here, opaque and faded, and goes to play with its parked bot view (T-552,
+ * measured: the first repair drone compiled four pipelines in play).
+ */
+export const STAGE_DRONES = 0xff_ff;
 
 /** What a match's roster needs on the stage. */
 export type StageRoster = Readonly<{
@@ -136,6 +142,7 @@ export const buildStage = (
       entityOf({
         at,
         defId,
+        droneMask: STAGE_DRONES,
         id,
         kind: 'bot',
         mountedWeapon: weapons.length === 0 ? null : (weapon ?? null),
@@ -156,6 +163,7 @@ export const buildStage = (
       entityOf({
         at,
         defId: opaque?.defId ?? '',
+        droneMask: STAGE_DRONES,
         id: claim(),
         kind: 'bot',
         mountedWeapon:
@@ -167,6 +175,23 @@ export const buildStage = (
       })
     );
   }
+
+  // The projected shadows have `MAX_SHADOWS` (8) slots, taken in placement order: the first bot of each definition and its
+  // faded twin go first, so each definition's opaque and blended shadow-bitmap pipelines compile here (T-552, measured:
+  // with the faded bots last they never got a slot, and their fade twins' blended bitmap pipelines compiled at the first
+  // play frame). Within the opaque and the faded bots the order stays as built.
+  const leaders = Math.min(botDefs.length, botCount);
+  const opaqueRow = entities.splice(0, botCount);
+  const fadedRow = entities.splice(0, botCount);
+
+  for (let index = 0; index < leaders; index += 1) {
+    const opaque = opaqueRow[index];
+    const faded = fadedRow[index];
+
+    if (opaque !== undefined) entities.push(opaque);
+    if (faded !== undefined) entities.push(faded);
+  }
+  entities.push(...opaqueRow.slice(leaders), ...fadedRow.slice(leaders));
 
   if (botCount > 0) {
     // `spawnTeleportEffect`'s burst (`RespawnTeleportExplosion`), drawn at each teleport and respawn.
@@ -328,6 +353,8 @@ export type StageDeps = Readonly<{
     keepReleased?: (on: boolean) => void;
     loaded: () => Promise<void>;
     place: (snapshot: RenderSnapshot) => void;
+    /** Steps the entities by zero seconds, so the row's drones are placed and drawn (T-552); absent in fakes. */
+    stepStill?: () => void;
   };
   /** The cannon's effects as the stage starts them, or `undefined` when they did not load. */
   effects:
@@ -374,6 +401,7 @@ export const runStage = async (
     await deps.driver.loaded();
     if (signal.aborted) return;
     deps.driver.place(setup.snapshot);
+    deps.driver.stepStill?.();
 
     const { center, width } = stageFraming(setup);
 
@@ -387,6 +415,7 @@ export const runStage = async (
         deps.frame(setup.snapshot);
         effects?.advance(STAGE_STEP_MS);
         deps.driver.place(setup.snapshot);
+        deps.driver.stepStill?.();
       }
     });
   } finally {

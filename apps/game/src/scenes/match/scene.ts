@@ -126,7 +126,7 @@ import { createSpectatorView } from './spectator-view.ts';
 import { createDispose, createFailBoot } from './teardown.ts';
 import { createTickFanout } from './tick-fanout.ts';
 import { frameStage } from './warm-up-camera.ts';
-import { createWarmUpQueue, stackCompile } from './warm-up-queue.ts';
+import { createWarmUpQueue } from './warm-up-queue.ts';
 import { rosterOf } from './warm-up-stage.ts';
 import { gpuIdle, warmUpMatch } from './warm-up.ts';
 import { createMatchWorld } from './world.ts';
@@ -715,7 +715,8 @@ export const composeMatch = async (
   // The match's warm-up queue (T-552): every shape the driver loads uploads its textures and compiles before it is used.
   // spec: docs/specs/game/engine/shader-warm-up.md#the-queue
   const warmQueue = createWarmUpQueue({
-    compile: stackCompile(pipeline),
+    /** Compiles one instance against the frame's scene pass and pre-pass (`render-kit/stack/compile-object.ts`). */
+    compile: (object) => pipeline.compileAsync(object),
     /** Uploads one texture ahead of the first frame that samples it. */
     initTexture: (texture) => {
       renderer.initTexture(texture);
@@ -1409,7 +1410,13 @@ export const composeMatch = async (
   const warmMatch = async (signal: AbortSignal) => {
     await loadCombat();
     if (signal.aborted) return;
+    // The Modern particle feature dresses each marked layer material (soft fade, lit smoke) in a sweep every 60 frames;
+    // dressed now, the warm-up compiles the programs play draws (T-552).
+    pipeline.dressParticles();
     await warmLoaded(signal);
+    // The loading screen waits for every shape the warm-up loaded to be uploaded and compiled (owner 2026-12-04: "It's ok
+    // if loading takes longer.").
+    await warmQueue.drained();
   };
   /** The warm-up over the loaded match. */
   const warmLoaded = (signal: AbortSignal) =>

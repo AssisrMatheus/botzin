@@ -491,11 +491,14 @@ offset. This also applies when the incoming bot has the same id.
   is freed with `release(true)` (its meshes keep their render objects), its fade ends, its drones park (`BotDrones.park`:
   hidden, kept in the match), the lighting forgets the holder and the scene drops it, but no mesh gets a `dispose`. The
   next bot of that definition takes the parked view back: `captureShapeRest` (taken when the instance was made) puts every
-  node's place, turn, scale and visibility back and takes off the weapon mounted since (its meshes do get a `dispose`),
+  node's place, turn, scale and visibility back and takes off the weapon mounted since (its meshes get a `dispose`,
+  except on a view the warm-up stage parked: that weapon goes to the stage's kept list, see
+  [shader warm-up](../engine/shader-warm-up.md#the-stage), "Kept for play"),
   and the detail level is shown afresh, so it draws as a new instance; it gets a new animator, ground drop, shadow slot
   and plate. A respawn so builds no new instance, material or pipeline. A drone whose mask bit clears parks the same way
-  and is taken back when the bit is set again. `clear` (a restart) and `dispose` free every parked view, so the counts
-  return to their baseline.
+  and is taken back when the bit is set again. `clear` (a restart) parks the live bots too and keeps every parked view
+  and the kept stage meshes, so the restarted match builds no pipeline and the counts after a restart equal the first
+  start's; `dispose` frees them all (`retained()`: `{ kept, parked }`, back to 0).
 - **Shapes.** `weaponModelFor(key)` answers the weapon shape once loaded and starts one load per key on the first request
   (`startWeaponLoad(mounted, shape)`; it holds no closure over the key, so a call that asks again allocates nothing, P1 of
   T-360). A failed load is remembered as `null` and not retried. The item shape loads on the first item.

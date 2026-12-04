@@ -143,7 +143,9 @@ a part on the customisation bot. The scene owns that hierarchy; there is no gene
   objects nor the twin's transparent ones change state, and three.js keeps both pipelines in every pass. Swapping the
   mesh's own material flipped the shadow passes' shared override between opaque and transparent, which released the
   other variant's pipeline, so every teleport built three to five pipelines again. A twin shares its mesh's detail-fade
-  cell (`shareDetailFadeCell`).
+  cell (`shareDetailFadeCell`) and takes the mesh's layers when it is made and each time it is shown: a projected-shadow
+  slot draws its caster's meshes by a layer, so a twin made after its bot took a slot left the fading bot out of its own
+  shadow bitmap, and its blended bitmap pipeline first compiled in play.
 - The shape templates follow this: the cached source keeps the loader's materials and is never edited, and each
   scene's template owns its converted copy (T-390).
 - Mission statics with two to four compatible opaque glTF primitives in a visual detail share one draw under

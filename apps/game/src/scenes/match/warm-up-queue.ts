@@ -89,6 +89,11 @@ export const createWarmUpQueue = (deps: WarmUpQueueDeps) => {
       }
       kept.length = 0;
     },
+    /**
+     * Resolves once every entry registered so far is done (a failed one too): the match's warm-up awaits it before
+     * `activate`, so the loading screen waits for the queue (T-552, owner 2026-12-04: loading may take longer).
+     */
+    drained: (): Promise<void> => tail,
     /** The kept instances, for the checks. */
     kept: (): readonly Object3D[] => kept,
     /** The entries registered and not yet done. */
@@ -109,23 +114,4 @@ export const createWarmUpQueue = (deps: WarmUpQueueDeps) => {
       return tail;
     }
   };
-};
-
-/**
- * The render stack's compile of one object against its scene pass and pre-pass, when the stack offers one
- * (`compileAsync(object)`); `undefined` otherwise, and the queue then uploads textures only.
- */
-export const stackCompile = (
-  stack: object
-): ((object: Object3D) => Promise<void>) | undefined => {
-  const { compileAsync } = stack as { compileAsync?: unknown };
-
-  return typeof compileAsync === 'function'
-    ? async (object) => {
-        await (compileAsync as (target: Object3D) => Promise<void>).call(
-          stack,
-          object
-        );
-      }
-    : undefined;
 };

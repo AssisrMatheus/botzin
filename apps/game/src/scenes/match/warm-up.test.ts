@@ -377,7 +377,8 @@ describe('the stage after the reveal frame (T-503)', () => {
     expect(aborted.calls).toEqual([]);
   });
 
-  test('the stage budget is 8 s from the start of the warm-up, wider than the old 5 s', async () => {
+  // T-552, owner 2026-12-04 ("It's ok if loading takes longer."): no time budget cuts the warm-up short.
+  test('the stage is never spent: the warm-up draws every frame it plans however long it takes', async () => {
     const { deps, signal, spents } = make({ noSnapshot: true, stage: true });
     const real = performance.now.bind(performance);
     let offset = 0;
@@ -389,10 +390,8 @@ describe('the stage after the reveal frame (T-503)', () => {
       const spent = spents[0];
 
       expect(spent?.()).toBe(false);
-      offset = 5_000;
+      offset = 60_000;
       expect(spent?.()).toBe(false);
-      offset = 8_000;
-      expect(spent?.()).toBe(true);
     } finally {
       performance.now = real;
     }

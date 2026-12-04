@@ -8,6 +8,7 @@ import {
   buildStage,
   rosterOf,
   runStage,
+  STAGE_DRONES,
   STAGE_FADE,
   STAGE_FRAMES,
   type StageDeps,
@@ -84,6 +85,24 @@ describe('the row', () => {
     expect(new Set(bots.map((bot) => bot.curr.position[0])).size).toBe(
       bots.length
     );
+  });
+
+  // spec: docs/specs/game/engine/shader-warm-up.md#the-stage
+  test('places the first bot of each definition and its faded twin first, so both take a projected-shadow slot (T-552)', () => {
+    const { snapshot } = buildStage(roster);
+    const bots = snapshot.entities.filter((entity) => entity.kind === 'bot');
+
+    expect(
+      bots.slice(0, 4).map((bot) => [bot.defId, bot.opacity === 1])
+    ).toEqual([
+      ['Bot01Shape', true],
+      ['Bot01Shape', false],
+      ['Bot02Shape', true],
+      ['Bot02Shape', false]
+    ]);
+    expect(bots).toHaveLength(6);
+    // Every stage bot asks for each drone its definition mounts, so the drones compile and park with it.
+    expect(bots.every((bot) => bot.droneMask === STAGE_DRONES)).toBe(true);
   });
 
   test('places the deployed shape of each roster weapon that has one, with the weapon id (T-505)', () => {
@@ -213,6 +232,10 @@ const make = (
       /** Places the row. */
       place: (snapshot) => {
         log.push(`driver.place ${String(snapshot.entities.length > 0)}`);
+      },
+      /** Steps the entities by zero seconds (the row's drones are placed and drawn, T-552). */
+      stepStill: () => {
+        log.push('driver.stepStill');
       }
     },
     effects: options.noEffects
@@ -283,13 +306,19 @@ describe('running the stage', () => {
 
     await runStage(deps, ROSTER, signal);
 
-    const frame = ['frame', 'effects.advance', 'driver.place true'];
+    const frame = [
+      'frame',
+      'effects.advance',
+      'driver.place true',
+      'driver.stepStill'
+    ];
 
     expect(log).toEqual([
       'random.save',
       'driver.place true',
       'driver.loaded',
       'driver.place true',
+      'driver.stepStill',
       'camera.frame 3',
       'effects.start',
       'hud.feedback',

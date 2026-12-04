@@ -630,6 +630,16 @@ export const createParticles = (context: ParticlesContext) => {
       flashEvents.reset();
     },
     /**
+     * Dresses the marked layers the scene holds now, at once instead of at the next sweep (every {@link SWEEP_FRAMES}
+     * frames): the match calls it once its combat effects are in the scene and before its warm-up draws, so the warm-up
+     * compiles the dressed programs play draws, not the undressed ones a later sweep replaces (T-552, measured: five
+     * weapon particle layers compiled at the first shot and explosion after the first sweep in play). Classic: nothing.
+     */
+    // spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
+    dressNow: () => {
+      if (setup.level !== 'classic') sweep();
+    },
+    /**
      * The live strike flashes this frame for the fog volume (T-462, `weather.flashInFogVolume`): calls `visit` per
      * recent strike with its end point (scene axes), its envelope times the reduction, and the flash colour. Reads the
      * feature's own rings; allocates nothing.

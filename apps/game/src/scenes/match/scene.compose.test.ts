@@ -146,6 +146,12 @@ const bed = (options: Options = {}) => {
 
         return Promise.resolve();
       },
+      /** Records one object compiled against the stack's passes (T-552). */
+      compileAsync: () => Promise.resolve(),
+      /** Records the particle layers dressed before the warm-up draws (T-552). */
+      dressParticles: () => {
+        order.push('dressParticles');
+      },
       overlays: { layers: [] },
       /** Records a stack render (the warm-up stage's frame, T-503). */
       render: () => {
@@ -1405,6 +1411,11 @@ describe('the warm-up stage wiring', () => {
     expect(setup.args.loadSingleCannonEffects).toBeDefined();
     expect(setup.order.indexOf('driverLoaded')).toBeGreaterThanOrEqual(0);
     expect(setup.order.indexOf('driverLoaded')).toBeLessThan(
+      setup.order.indexOf('warmUpMatch')
+    );
+    // The Modern particle layers are dressed after the effects are in the scene and before the warm-up draws.
+    expect(setup.order.indexOf('dressParticles')).toBeGreaterThanOrEqual(0);
+    expect(setup.order.indexOf('dressParticles')).toBeLessThan(
       setup.order.indexOf('warmUpMatch')
     );
     expect(setup.added).toContain(setup.effectsGroup);

@@ -346,6 +346,24 @@ describe('createDroneModels', () => {
     expect(freed).toBe(1);
   });
 
+  // T-552: the warm-up stage waits for the drone shapes its bots asked for.
+  test('lists the loads still running, and none once they ended', async () => {
+    const models = createDroneModels(() =>
+      Promise.resolve({
+        /** Fake. */
+        create: () => ({}) as never,
+        /** Fake. */
+        dispose: () => undefined
+      })
+    );
+
+    expect(models.pending()).toHaveLength(0);
+    models.get('a');
+    expect(models.pending()).toHaveLength(1);
+    await Promise.all(models.pending());
+    expect(models.pending()).toHaveLength(0);
+  });
+
   test('a failed load leaves the drone undrawn without asking again', async () => {
     let loads = 0;
     const models = createDroneModels(() => {

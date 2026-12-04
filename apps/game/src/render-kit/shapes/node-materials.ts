@@ -450,6 +450,9 @@ const makeTwin = (mesh: Mesh, material: Material | Material[]) => {
   twin.userData = { ...mesh.userData, [FADE_TWIN_OF]: mesh };
   twin.castShadow = mesh.castShadow;
   twin.receiveShadow = mesh.receiveShadow;
+  // The mesh's layers too: a projected-shadow slot draws its caster's meshes by a layer (`projected-shadow-view.ts`), so
+  // a twin without it left a fading bot out of its own shadow bitmap (T-552).
+  twin.layers.mask = mesh.layers.mask;
   twin.frustumCulled = mesh.frustumCulled;
   twin.renderOrder = mesh.renderOrder;
   twin.morphTargetInfluences = mesh.morphTargetInfluences;
@@ -526,6 +529,8 @@ export const createActorFade = () => {
     }
     entry.twin.castShadow = entry.mesh.castShadow;
     entry.twin.receiveShadow = entry.mesh.receiveShadow;
+    // A shadow slot taken or freed since the twin was made changed the mesh's layers (T-552).
+    entry.twin.layers.mask = entry.mesh.layers.mask;
     entry.twin.visible = true;
   };
   /** Gives the mesh back its own materials and hides its twin. */

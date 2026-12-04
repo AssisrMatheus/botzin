@@ -286,19 +286,25 @@ describe('drones in the driver', () => {
     expect(events.filter((event) => event === 'unregister')).toHaveLength(1);
     driver.place(snapshotOf(4, [botOf(2, 3)]));
     expect(droneHolders(scene, driver)).toEqual(drones);
+    // A restart parks the bot with its drones (hidden, still in the match); `dispose` frees them.
     driver.clear();
+    expect(scene.children).toEqual(drones);
+    expect(drones.every((holder) => !holder.visible)).toBe(true);
+    driver.dispose();
     expect(scene.children).toHaveLength(0);
   });
 
-  test('clear and dispose release the drones and the drone shapes', async () => {
+  test('clear parks the drones with their bot, and dispose releases them and the drone shapes', async () => {
     const { driver, events, load, scene } = setup();
 
     driver.place(snapshotOf(1, [botOf(1, 3)]));
     await load();
     driver.place(snapshotOf(2, [botOf(1, 3)]));
+    driver.step();
     driver.clear();
-    expect(scene.children).toHaveLength(0);
+    expect(scene.children.every((holder) => !holder.visible)).toBe(true);
     driver.dispose();
+    expect(scene.children).toHaveLength(0);
     expect(events.filter((event) => event === 'model.dispose')).toHaveLength(2);
   });
 

@@ -2,11 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { Group, Mesh, MeshBasicMaterial, Texture } from 'three/webgpu';
 
-import {
-  createWarmUpQueue,
-  stackCompile,
-  texturesUnder
-} from './warm-up-queue.ts';
+import { createWarmUpQueue, texturesUnder } from './warm-up-queue.ts';
 
 /** A group holding one mesh whose material samples `map` (and `alphaMap` when given). */
 const shapeOf = (map: Texture, alphaMap?: Texture) => {
@@ -139,21 +135,30 @@ describe('the warm-up queue', () => {
     await queue.register(shapeOf(new Texture()));
     expect(queue.kept()).toEqual([]);
   });
+  // T-552: the loading screen waits for the queue to drain (owner 2026-12-04).
+  test('drained resolves once every entry registered so far is done, failed ones too', async () => {
+    const order: string[] = [];
+    const queue = createWarmUpQueue({
+      /** Fails the second compile, after recording it. */
+      compile: (object) => {
+        order.push(object.name);
 
-  test('uses the stack compile only when the stack has one', async () => {
-    const compiled: unknown[] = [];
-    const stack = {
-      /** Records the object it compiles, with the stack as `this`. */
-      compileAsync(this: unknown, object: unknown) {
-        compiled.push(this === stack, object);
+        return object.name === 'b'
+          ? Promise.reject(new Error('compile failed'))
+          : Promise.resolve();
+      },
+      /** Uploads nothing. */
+      initTexture: () => undefined
+    });
+    const a = shapeOf(new Texture());
+    const b = shapeOf(new Texture());
 
-        return Promise.resolve();
-      }
-    };
-    const root = new Group();
-
-    expect(stackCompile({})).toBeUndefined();
-    await stackCompile(stack)?.(root);
-    expect(compiled).toEqual([true, root]);
+    a.name = 'a';
+    b.name = 'b';
+    void queue.register(a);
+    void queue.register(b);
+    await queue.drained();
+    expect(order).toEqual(['a', 'b']);
+    expect(queue.pending()).toBe(0);
   });
 });

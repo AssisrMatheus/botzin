@@ -17,6 +17,7 @@ import {
   type ColorSpace,
   HalfFloatType,
   type Node,
+  type Object3D,
   type PerspectiveCamera,
   RenderPipeline,
   type Scene,
@@ -39,6 +40,7 @@ import type { LayerFogUniforms } from './world-fog-layers-node.ts';
 
 import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 import { stepFoliageWind } from '../world/foliage-wind.ts';
+import { compileObjectInPass } from './compile-object.ts';
 import {
   createDynamicResolution,
   inspectorGpuSample
@@ -631,6 +633,18 @@ export const createPipeline = ({
 
       await ambient.bakeInitial(signal);
     },
+    /**
+     * Compiles one object's pipelines against the frame's own scene pass and, when mounted, the pre-pass, one pass after
+     * the other, with each pass's target, MRT and context node (T-552, `compile-object.ts`); the warm-up queue compiles
+     * every shape loaded after ready through it before the shape is shown.
+     */
+    // spec: docs/specs/game/engine/shader-warm-up.md#the-queue
+    compileAsync: async (object: Object3D) => {
+      await compileObjectInPass(renderer, chain.feature.scenePass, object);
+      if (prePass !== undefined) {
+        await compileObjectInPass(renderer, prePass.prePass, object);
+      }
+    },
     /** What a test reads: the stages and slots, the scene target, the output settings, the fog and the lighting. */
     describe: (includeGraphHistory = false) => ({
       ...(DEBUG_BUILD && includeGraphHistory
@@ -754,6 +768,12 @@ export const createPipeline = ({
       chain.feature.dispose();
       outputFeature.dispose();
       overlays.dispose();
+    },
+    /**
+     * Dresses the Modern particle layers in the scene now (`particles.dressNow`), before a warm-up draws them (T-552).
+     */
+    dressParticles: () => {
+      particles.dressNow();
     },
     /** The frame inputs registry: the texture nodes of the built pieces, by name (frame.md, "The frame backbone"). */
     frameInputs: inputs,

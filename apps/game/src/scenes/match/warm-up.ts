@@ -71,14 +71,12 @@ export type WarmUpDeps = Readonly<{
   worldEmitters: () => Pick<WorldEmitterSet, 'warm'> | undefined;
 }>;
 
-/** Past this time, skip the second base frame. */
-const OPTIONAL_WARM_UP_MS = 2_000;
 /**
- * Stop submitting warm-up frames at this deadline. Submitted GPU work still drains before activation. T-503 widened it from
- * 5 s: the stage adds the roster's bots, weapons and effects to the frames, and the budget keeps the same shape (the base
- * frames and the cannon reveal frame first, the stage last, each stopping at the deadline).
+ * The warm-up has no time budget (T-552, owner 2026-12-04: "It's ok if loading takes longer."): every frame it plans is
+ * drawn, so nothing it warms slips into play. Until then an optional 2 s budget skipped the second base frame and an 8 s
+ * deadline stopped the reveal and the stage frames. The stage's `spent` is never true.
  */
-const WARM_UP_LIMIT_MS = 8_000;
+const neverSpent = () => false;
 
 /**
  * Runs the warm-up. Stops without drawing the rest once `signal` aborts (a superseded transition).
@@ -98,7 +96,7 @@ export const warmUpMatch = async (
   if (warmed === undefined || deps.manualClock) {
     if (deps.stage !== undefined && !signal.aborted) {
       // The manual clock (tests, captures) keeps its frames as before: no scenery reveal, which shows every static level.
-      await warmStage(deps, performance.now(), signal, !deps.manualClock);
+      await warmStage(deps, signal, !deps.manualClock);
     }
 
     return;
@@ -118,18 +116,8 @@ export const warmUpMatch = async (
     return;
   }
 
-  const started = performance.now();
-
-  /** The elapsed pre-warm time, excluding the required weapon download. */
-  const elapsed = () => performance.now() - started;
-
   deps.draw(warmed);
-  if (elapsed() < OPTIONAL_WARM_UP_MS) deps.draw(warmed);
-  if (elapsed() >= WARM_UP_LIMIT_MS) {
-    await deps.idle();
-
-    return;
-  }
+  deps.draw(warmed);
 
   // The projectile, explosion, debris and particle materials are not in a frame until the first shot (T-158).
   const loadedWeapon = driver.weaponShape(EFFECT_WEAPON);
@@ -179,7 +167,7 @@ export const warmUpMatch = async (
   }
 
   if (deps.stage !== undefined) {
-    await warmStage(deps, started, signal);
+    await warmStage(deps, signal);
   }
 
   await deps.idle();
@@ -207,13 +195,12 @@ const revealScenery = (
 };
 
 /**
- * Draws the roster's stage until `WARM_UP_LIMIT_MS` after `started`, then awaits the GPU. Without the reveal frame (no
- * snapshot yet) the stage frames reveal the scenery too (`withScenery`).
+ * Draws the roster's stage, every frame of it, then awaits the GPU. Without the reveal frame (no snapshot yet) the stage
+ * frames reveal the scenery too (`withScenery`).
  */
 // spec: docs/specs/game/engine/shader-warm-up.md#the-stage
 const warmStage = async (
   deps: WarmUpDeps,
-  started: number,
   signal: AbortSignal,
   withScenery = false
 ) => {
@@ -221,9 +208,7 @@ const warmStage = async (
 
   if (stage === undefined) return;
 
-  const stageDeps = stage.deps(
-    () => performance.now() - started >= WARM_UP_LIMIT_MS
-  );
+  const stageDeps = stage.deps(neverSpent);
 
   await runStage(
     withScenery

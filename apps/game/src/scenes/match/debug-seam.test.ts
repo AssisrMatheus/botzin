@@ -40,6 +40,8 @@ const make = (timing = false) => {
       /** The place handler of this fake or option. */
       place: () => undefined,
       presentation: { maxRenderDpr: 1 },
+      /** The parked views and kept stage meshes of this fake (T-552). */
+      retained: () => ({ kept: 3, parked: 2 }),
       /** Logs the pose text. */
       setDevPose: (value: null | string) => {
         calls.push(`setDevPose ${String(value)}`);
@@ -276,6 +278,7 @@ describe('the net and resources seams', () => {
       decals: 'decal-stats',
       effects: 'effect-stats',
       entities: 1,
+      entityViews: { kept: 3, parked: 2 },
       features: 'owned',
       geometries: 5,
       registered: 4,

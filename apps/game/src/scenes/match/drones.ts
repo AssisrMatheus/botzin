@@ -95,6 +95,16 @@ export const createDroneModels = (load: DroneDeps['load']) => {
       }
 
       return known instanceof Promise || known === null ? undefined : known;
+    },
+    /** The loads still running, for the warm-up stage's wait (T-552). */
+    pending: (): Promise<void>[] => {
+      const running: Promise<void>[] = [];
+
+      for (const template of templates.values()) {
+        if (template instanceof Promise) running.push(template);
+      }
+
+      return running;
     }
   };
 };

@@ -322,6 +322,11 @@ type ParkedBot<Bot extends DriverBot> = {
   readonly drones: BotDrones | undefined;
   readonly fade: ReturnType<typeof createActorFade> | undefined;
   readonly rest: ShapeRest;
+  /**
+   * Parked while a warm-up stage was torn down: the shapes mounted on it then (the stage's weapons) go to the kept list
+   * when the view is handed out, instead of being freed, so their pipelines survive into play.
+   */
+  readonly staged: boolean;
 };
 /** The longest step the ground drop eases by, seconds: a longer gap between draws is a stall (T-534). */
 const MAX_DROP_STEP_S = 0.1;
@@ -356,7 +361,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
     weaponsAvailable
   } = deps;
   const entities = new Map<number, EntityObject>();
-  /** Dropped bots' views by definition, handed out again at the next spawn (T-552); `clear` frees them. */
+  /** Dropped bots' views by definition, handed out again at the next spawn (T-552); `dispose` frees them. */
   const parkedBots = new Map<string, ParkedBot<Bot>[]>();
   /** Each live bot entity's model instance, for `parkBot`. */
   const botsOf = new WeakMap<EntityObject, Bot>();
@@ -414,9 +419,11 @@ export const createMatchDriver = <Bot extends DriverBot>(
   };
 
   /**
-   * The meshes the warm-up stage released, kept with their render objects until the driver is disposed (T-552). three.js
+   * The meshes the warm-up stage released, kept with their render objects until `dispose` (T-552). three.js
    * frees a pipeline when its last render object goes (`Pipelines.delete`), so a stage whose meshes were disposed left
    * nothing compiled for play: every bot, weapon, item and projectile the stage drew compiled again at first use.
+   * One owner per kept object: a stage bot (with its fade twins and drones) is a parked view (`parkedBots`); everything
+   * else the stage releases, the weapons later taken off its parked bots included, is in this list.
    * `kept` is the list while a stage is torn down, `undefined` otherwise.
    */
   const keptMeshes: Object3D[] = [];
@@ -435,6 +442,13 @@ export const createMatchDriver = <Bot extends DriverBot>(
           node.dispatchEvent({ type: 'dispose' } as never);
         else kept.push(node);
       }
+    });
+  };
+
+  /** Keeps the meshes under a holder with the stage's (a weapon taken off a bot view parked by the stage). */
+  const keepMeshes = (holder: Object3D) => {
+    holder.traverse((node) => {
+      if ('isMesh' in node) keptMeshes.push(node);
     });
   };
 
@@ -627,6 +641,24 @@ export const createMatchDriver = <Bot extends DriverBot>(
     lighting.register(holder, { cast: true, receive: true });
   };
 
+  /**
+   * Queues one instance of a loaded shape in the warm-up queue (T-552), with the shadow flags its live instances get
+   * (`role`; `undefined` for a weapon, whose meshes are mounted after its bot registered and so keep none): the flags
+   * select the shadow nodes of the compiled program, so an instance compiled without them would build another pipeline
+   * than the one play draws. The lighting forgets the instance at once: it is never drawn.
+   */
+  const queueShape = async (
+    queue: NonNullable<typeof deps.warmQueue>,
+    root: Object3D,
+    role: Parameters<typeof lighting.register>[1] | undefined
+  ) => {
+    if (role !== undefined) {
+      lighting.register(root, role);
+      lighting.unregister(root);
+    }
+    await queue.register(root);
+  };
+
   /** Returns a projectile's or item's view to its pool (a bot's holder comes from the bot model and has none). */
   const givePooledViewBack = ({ handle, pool }: EntityObject) => {
     if (handle !== undefined) {
@@ -647,7 +679,10 @@ export const createMatchDriver = <Bot extends DriverBot>(
               return;
             }
             if (deps.warmQueue !== undefined) {
-              await deps.warmQueue.register(model.create().holder);
+              await queueShape(deps.warmQueue, model.create().holder, {
+                cast: true,
+                receive: true
+              });
               if (isDisposed()) {
                 model.dispose();
 
@@ -711,7 +746,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
    * Parks a dropped bot's view for the next bot of its definition (T-552): out of the scene and the lighting, its shadow
    * slot freed, its fade ended and its drones parked, but its meshes, fade twins and drones keep their render objects, so
    * a respawn builds no pipeline. Returns `false` for an entity that is not a bot, or when its definition already has
-   * {@link MAX_PARKED_BOTS} parked (then the caller releases it). `clear` frees every parked view.
+   * {@link MAX_PARKED_BOTS} parked (then the caller releases it). `dispose` frees every parked view.
    */
   const parkBot = (object: EntityObject) => {
     const bot = botsOf.get(object);
@@ -741,7 +776,8 @@ export const createMatchDriver = <Bot extends DriverBot>(
       bot,
       drones: object.drones,
       fade: object.fade,
-      rest: botRest
+      rest: botRest,
+      staged: kept !== undefined
     });
 
     return true;
@@ -815,7 +851,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
     const rest = parked?.rest ?? captureShapeRest(holder);
 
     if (parked !== undefined) {
-      rest.restore(releaseMeshes);
+      rest.restore(parked.staged ? keepMeshes : releaseMeshes);
       if (bot.detail !== undefined) {
         bot.detail.lod.autoUpdate = true;
         bot.detail.show(0);
@@ -895,7 +931,10 @@ export const createMatchDriver = <Bot extends DriverBot>(
           }
 
           if (deps.warmQueue !== undefined) {
-            await deps.warmQueue.register(model.create().holder);
+            await queueShape(deps.warmQueue, model.create().holder, {
+              cast: true,
+              receive: false
+            });
             if (isDisposed()) {
               model.dispose();
 
@@ -1037,7 +1076,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
           }
 
           if (deps.warmQueue !== undefined) {
-            await deps.warmQueue.register(model.create().root);
+            await queueShape(deps.warmQueue, model.create().root, undefined);
             if (isDisposed()) {
               model.dispose();
 
@@ -1368,8 +1407,19 @@ export const createMatchDriver = <Bot extends DriverBot>(
     }
   };
 
-  /** Releases every entity object: its shadow, its projectile shape and its holder, the parked bot views, and empties the lists. */
-  const clear = () => {
+  /** Releases one entity object for good: its shadow, fade, projectile shape, drones and holder, and its pooled view. */
+  const releaseEntity = (object: EntityObject) => {
+    object.shadow?.release();
+    object.fade?.dispose();
+    object.shape?.release();
+    object.drones?.dispose();
+    releaseHolder(object.holder);
+    givePooledViewBack(object);
+  };
+
+  /** Frees every parked bot view (its fade twins, drones and holder) and the kept stage meshes. */
+  const releaseRetained = () => {
+    releaseKept();
     for (const list of parkedBots.values()) {
       for (const parked of list) {
         parked.fade?.dispose();
@@ -1378,13 +1428,23 @@ export const createMatchDriver = <Bot extends DriverBot>(
       }
     }
     parkedBots.clear();
-    for (const object of entities.values()) {
-      object.shadow?.release();
-      object.fade?.dispose();
-      object.shape?.release();
-      object.drones?.dispose();
-      releaseHolder(object.holder);
-      givePooledViewBack(object);
+  };
+
+  /**
+   * Empties the entity objects and the lists (a restart's start). A bot is parked as at a death, and the parked views and
+   * the kept stage meshes stay (T-552): the restarted match takes them back, so a restart builds no pipeline and the
+   * renderer's counts after it equal the first start's (the restart check, `e2e/mvp.ts` step 7). `dispose` frees them.
+   */
+  const clear = () => {
+    // Parked last entity first: a spawn takes the newest parked view of its definition, so the restarted match's bots,
+    // made in the same order, each take back the view they had, at the place it was drawn from (its detail levels' render
+    // objects already exist), and the restart check's render object counts equal the first start's.
+    const live = [...entities.values()];
+
+    for (let index = live.length - 1; index >= 0; index -= 1) {
+      const object = live[index];
+
+      if (object !== undefined && !parkBot(object)) releaseEntity(object);
     }
 
     entities.clear();
@@ -1415,8 +1475,9 @@ export const createMatchDriver = <Bot extends DriverBot>(
 
   /** Releases the entities, the item shape, every weapon shape, and the loads still running (their model is freed on arrival). */
   const dispose = () => {
-    clear();
-    releaseKept();
+    for (const object of entities.values()) releaseEntity(object);
+    entities.clear();
+    releaseRetained();
     disposed = true;
     droneModels?.dispose();
     projectilePool.dispose();
@@ -1468,9 +1529,9 @@ export const createMatchDriver = <Bot extends DriverBot>(
     entities: entities as ReadonlyMap<number, EntityObject>,
     holderOf,
     /**
-     * Keeps the render objects of the meshes released between `keepReleased(true)` and `keepReleased(false)` until the
-     * driver is disposed, so the pipelines the warm-up stage compiled survive its teardown (T-552). Only the first stage
-     * is kept.
+     * Keeps the render objects of the meshes released between `keepReleased(true)` and `keepReleased(false)` until
+     * `dispose`, so the pipelines the warm-up stage compiled survive its teardown and a restart (T-552). Bots dropped
+     * then are parked views, not kept meshes. Only the first stage is kept.
      */
     keepReleased: (on: boolean) => {
       if (on) {
@@ -1483,7 +1544,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
     /** The ids that appeared and disappeared this tick, in two lists emptied when the tick changes. */
     lists: lists as Readonly<EntityLists>,
     /**
-     * Resolves once the weapon, item and projectile shapes started so far have loaded (a load can start another: the weapon's
+     * Resolves once the weapon, item, projectile and drone shapes started so far have loaded (a load can start another: the weapon's
      * projectile), for the warm-up stage (T-503).
      */
     loaded: async () => {
@@ -1491,7 +1552,8 @@ export const createMatchDriver = <Bot extends DriverBot>(
         const pending = [
           ...weaponModels.values(),
           ...itemShapes.values(),
-          ...projectileModels.values()
+          ...projectileModels.values(),
+          ...(droneModels?.pending() ?? [])
         ].filter((model) => model instanceof Promise);
 
         if (pending.length === 0) return;
@@ -1518,6 +1580,17 @@ export const createMatchDriver = <Bot extends DriverBot>(
       }
     }),
     presentation,
+    /**
+     * What the driver keeps alive for its pipelines (T-552): the parked bot views and the kept stage meshes. A restart
+     * keeps both, so the restart check finds the first start's counts again; `dispose` brings both to 0.
+     */
+    retained: () => {
+      let parked = 0;
+
+      for (const list of parkedBots.values()) parked += list.length;
+
+      return { kept: keptMeshes.length, parked };
+    },
     /** Hides or shows every bot, for the with/without comparison. */
     setBotsVisible: (visible: boolean) => {
       botsVisible = visible;
@@ -1532,6 +1605,17 @@ export const createMatchDriver = <Bot extends DriverBot>(
     step: () => {
       dropClock[0] = (dropClock[0] ?? 0) + stepTime.seconds;
       entities.forEach(stepEntity);
+    },
+    /**
+     * Steps every entity by zero seconds (the warm-up stage, T-552): a drone is drawn only once a step has placed it, so
+     * the stage's drones compile only after one; no animation advances.
+     */
+    stepStill: () => {
+      const seconds = stepTime.seconds;
+
+      stepTime.seconds = 0;
+      entities.forEach(stepEntity);
+      stepTime.seconds = seconds;
     },
     stepTime,
     weaponModelFor,
