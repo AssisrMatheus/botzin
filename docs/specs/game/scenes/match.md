@@ -311,6 +311,9 @@ active-match record, the room id (null for a local match) and the versions the r
 
 - **Effects.** `dispatch(action)` folds the action through `matchReducer`, then runs each effect it returned once, in
   the order returned: `writeActiveMatch`, `publishNet`, `clearActiveMatch`. The reducer performs none.
+- **Presentation.** A draw adds the elapsed time since the last advancing pump to its snapshot fraction,
+  capped at the current tick pose. The draw uses a reused shallow snapshot with that fraction. Both visible and
+  hidden pages keep the same timer, input sampling and send cadence.
 - **Connect.** `connect(makeLink)` builds the link around the session's handlers, starts the pump on
   `setInterval(PUMP_MS)` (8 ms, ADR 0006) once and publishes the status. A local match, a second call and a disposed
   session do nothing. The scene calls it from `activate`, after the warm-up and its stage (T-503,

@@ -816,6 +816,7 @@ export const composeMatch = async (
   });
   const { presentation } = driver;
   // The match camera (T-385): the director, the chase and orbit poses, the FOV and aspect, over the driver's holders.
+  const localSeats = localSeatsOf(setup, !observer && room.kind === 'local');
   const matchRig = modules.createMatchRig({
     camera,
     controlledProjectiles: controlledProjectileKeys(content),
@@ -824,6 +825,10 @@ export const composeMatch = async (
     /** The client of this peer in a networked match. */
     localClient: () => matchNet.localClient() ?? localPerson,
     maxFrameMs: MAX_FRAME_MS,
+    /** The people whose input this page samples. */
+    ownsLook: (client) =>
+      !observer &&
+      (localSeats === null || (client !== null && localSeats.includes(client))),
     params: cameraParams,
     // The dev camera's parser exists in debug builds only (T-393).
     parseDevCamera: seamModule?.parseDevCamera,
@@ -837,7 +842,7 @@ export const composeMatch = async (
   // The seats this page plays in a local match with CPU seats, so the HUD shows a CPU's turn as a remote player's; the
   // rig's release clears them with it (one scope entry).
   bus.dispatch({
-    seats: localSeatsOf(setup, !observer && room.kind === 'local'),
+    seats: localSeats,
     type: 'match/local-seats'
   });
   // spec: docs/specs/game/engine/animation.md#foot-ik-setting
@@ -1393,6 +1398,7 @@ export const composeMatch = async (
     manualClock,
     matchEffects,
     pipeline,
+    presentation: room.kind === 'local' ? undefined : matchNet.presentation,
     profile: timing?.profile,
     rayT,
     /** The render width handler of this fake or option. */

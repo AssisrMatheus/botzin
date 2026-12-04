@@ -153,6 +153,12 @@ the same unpacked binary as the table above. The camera path comes through vtabl
 `controls.ts` requests the lock on a canvas `mousedown` and calls `exitPointerLock` on Escape (the browser also releases it itself). With the lock the mouse keeps
 reporting `movementX/Y` at the screen edge. Not an original behaviour (the original captures the OS cursor); it only makes the same relative deltas available.
 
+### Port display timing
+
+T-182 blends the previous and current rig angles between ticks. The local camera also shows pending mouse
+movement on the frame that receives it (owner, 2026-12-04). Idle orbit follow keeps the T-182 blend.
+The Classic CPU-room and local-chase timing recordings are documented in T-553.
+
 ## Levers
 
 Group `camera` (`camera-params.ts`, bound in debug builds by `debug/levers.ts`): `botMaxDist`, `botMinDist`, `botOrbitRotPitch`, `itemMaxDist`, `itemMinDist`, `itemRotPitch`, `orbitMaxDist`, `orbitMinDist`, `orbitRotPitch`, `blimpHeight`, `blimpPitch`, `blimpStep`, `zoomSpeedMs`, `headDecay`, `collisionAdjust`, `cameraRadius`; each carries its citation.

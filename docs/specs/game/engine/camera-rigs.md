@@ -38,6 +38,18 @@ makes the next draw show the state with no blend from the tick before and puts t
 `onCameraChange` fires once when the projection (fov or aspect) differs from what listeners last heard: a viewport
 change, the zoomed FOV of first person, a dev camera released; never when nothing changed.
 
+## Local mouse look
+
+The local player's camera reads the pending quantised mouse deltas on each draw (owner, 2026-12-04).
+Only the tick input sampler clears them. The camera previews a turn that reverses before the next tick.
+The chase, free-look head and locally driven orbit use their own look limits. The chase keeps the driver's
+interpolated body heading and adds the part of an accepted local turn that interpolation has yet to show.
+Other changes to body heading stay with the driver's interpolation and rollback correction. Orbit follow
+continues to ease at its tick rate and blends between ticks while the mouse is idle.
+
+The development lever `camera.immediateLook` selects this presentation and defaults to on. The original
+mouse event stream, zoom sensitivity, bot transform, weapon, aim aid and tick input retain their existing paths.
+
 ## Held views
 
 `routeLook` reads the held first-person, blimp and free-look flags with the same Move as the mouse deltas. First person

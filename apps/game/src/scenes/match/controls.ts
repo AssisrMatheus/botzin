@@ -412,6 +412,15 @@ export const createControls = ({
     trajectoryMode: 0 as 0 | 1 | 2
   };
 
+  /** Reads the next Move's angles without consuming any input (owner, 2026-12-04). */
+  const pending = { pitch: 0, yaw: 0 };
+  /** Returns the angles the next tick would sample. */
+  const pendingLook = () => {
+    pending.yaw = quantiseAngle(cell[0] ?? 0);
+    pending.pitch = quantiseAngle(cell[1] ?? 0);
+    return pending;
+  };
+
   /** Builds the next move like `getNextMove` and clears the accumulators it clears. */
   const sample = (): ControlSample => {
     sampled.axes[0] = quantiseAxis(
@@ -888,6 +897,7 @@ export const createControls = ({
     key,
     mouseMove,
     pad,
+    pendingLook,
     sample,
     /** Supplies the actual horizontal FOV while the camera zoom interpolates. */
     setCameraFov: (degrees: number) => {

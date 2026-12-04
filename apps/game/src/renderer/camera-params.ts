@@ -43,6 +43,10 @@ export const cameraLevers = defineLevers(
       cite: 'bin:0x71c730 (0.5 per tick, Player::updateMove, bin:0x4ac670)',
       number: [0.5, 0, 1, 0.05]
     },
+    immediateLook: {
+      cite: 'owner, 2026-12-04: local mouse look is drawn on the next frame',
+      flag: true
+    },
     itemMaxDist: {
       cite: 'script:base/server/item.cs:182 "cameraMaxDist" 8 (BoobyTrap, DoubleDamage, HealthPack)',
       number: [8, 0, 60, 1]
@@ -85,5 +89,7 @@ export const cameraLevers = defineLevers(
 
 /** The live values the camera reads each frame; the lever group writes into it (debug builds). */
 export const cameraParams: {
-  -readonly [K in keyof typeof cameraLevers.defaults]: number;
+  -readonly [
+    K in keyof typeof cameraLevers.defaults
+  ]: (typeof cameraLevers.defaults)[K];
 } = { ...cameraLevers.defaults };

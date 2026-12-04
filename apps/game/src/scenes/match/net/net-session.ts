@@ -1,8 +1,9 @@
+import type { Logger } from '@botzin/log/logger';
 // The match's net session (T-381): what happens when the opponent joins, sends, leaves or never comes. It owns the
 // match's state store (`../state.ts`), runs the effects the reducer returns (the active-match record, the panel's
 // status), the rollback pump on its own timer and the link's lifetime. It holds no game rule (INV-STRUCTURE-005): the
 // rollback, the prediction and the desync check are inside the module the session wraps.
-import type { Logger } from '@botzin/log/logger';
+import type { RenderSnapshot } from '@botzin/snapshot/types';
 
 import { decode } from '@botzin/codec/msgpack';
 
@@ -427,6 +428,9 @@ export const createMatchNet = ({
   const LAST_PUBLISH = 1;
   const LAST_CHECKPOINT = 2;
   let pumped = false;
+  let advancedAtLastPump = false;
+  let display:
+    undefined | { -readonly [K in keyof RenderSnapshot]: RenderSnapshot[K] };
 
   /** The lost-seat key of a link slot: the team slot, or {@link OPPONENT} for a two-peer link. */
   const keyOf = (slot?: number) => slot ?? OPPONENT;
@@ -1300,6 +1304,7 @@ export const createMatchNet = ({
 
     cells[LAST_PUMP] = nowMs;
     pumped = true;
+    advancedAtLastPump = false;
     flushOutboxes();
 
     // A ranked launch still settling: our frames again now and then, in case the first ones reached a seat whose link
@@ -1341,6 +1346,7 @@ export const createMatchNet = ({
 
     loop.time.deltaMs = delta;
     loop.advance();
+    advancedAtLastPump = true;
     // spec: docs/specs/networking/match-report.md#signature-exchange
     sendRanked(ranked?.step() ?? []);
 
@@ -1681,6 +1687,19 @@ export const createMatchNet = ({
     localClient: () => client,
     /** The seats lost and not back yet (team slots; -1 for the opponent of a two-peer room). */
     lostSeats: (): readonly number[] => [...lost],
+    /** Draw at the current wall time without changing the snapshot sampled by the next input tick. */
+    presentation: (snapshot: RenderSnapshot) => {
+      if (!pumped || !advancedAtLastPump || !session || halted())
+        return snapshot;
+      display ??= { ...snapshot };
+      Object.assign(display, snapshot);
+      display.alpha = Math.min(
+        1,
+        snapshot.alpha +
+          Math.max(0, now() - (cells[LAST_PUMP] ?? 0)) / session.tickMs
+      );
+      return display;
+    },
     /** How many fresh links the running recovery built (0 when none runs). */
     reconnectAttempts: () => (recovery.isActive() ? recovery.attempts() : 0),
     /** The rollback session, once the opponent has joined. */

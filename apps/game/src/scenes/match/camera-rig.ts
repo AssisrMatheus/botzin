@@ -26,6 +26,7 @@ import {
   verticalFov
 } from '../../renderer/dev-camera.ts';
 import { createControlEye } from './control-eye.ts';
+import { quantiseAngle } from './controls.ts';
 import { PROJECTILE_CAMERA } from './data/weapon-presentation.ts';
 
 /** The camera values (the lever group `camera`, `renderer/camera-params.ts`). */
@@ -39,6 +40,7 @@ export type CameraParams = {
   readonly cameraRadius: number;
   readonly collisionAdjust: number;
   readonly headDecay: number;
+  readonly immediateLook: boolean;
   readonly itemMaxDist: number;
   readonly itemMinDist: number;
   readonly itemRotPitch: number;
@@ -448,6 +450,8 @@ const SAMPLE_CELLS = 6;
 export const createCameraRig = (params: CameraParams) => {
   // The head, in the port's signs: `headYaw` counter-clockwise from the body, `elevation` up (`Player+0x83c`, `+0x840`).
   const head = { elevation: 0, prevElevation: 0, prevYaw: 0, yaw: 0 };
+  // Pitch relative to body aim contributed by free look. Releasing free look still recentres the head per tick.
+  const freePitch = { current: 0, previous: 0 };
   const orbit = { elevation: 0, yaw: 0 };
   // The orbit angles of the tick before, so a frame between two ticks draws a smooth turn (T-182). Kept apart from
   // `orbit`, which stays the plain state the debug seam copies.
@@ -503,6 +507,8 @@ export const createCameraRig = (params: CameraParams) => {
       head.elevation = target.pitch;
       head.prevYaw = 0;
       head.prevElevation = target.pitch;
+      freePitch.current = 0;
+      freePitch.previous = 0;
 
       // ShapeBase owns the blimp fraction. A change of robot cuts to that robot's last view.
       const id = target.id;
@@ -588,13 +594,16 @@ export const createCameraRig = (params: CameraParams) => {
     head.prevYaw = head.yaw;
     head.prevElevation = head.elevation;
 
+    freePitch.previous = freePitch.current;
     if (freeLook) {
       head.yaw = clamp(head.yaw - look.yaw, MAX_FREELOOK);
       head.elevation = clamp(head.elevation - look.pitch, LOOK_LIMIT);
+      freePitch.current = head.elevation - target.pitch;
 
       return NO_LOOK;
     }
 
+    freePitch.current *= 1 - params.headDecay;
     head.yaw *= params.headDecay;
     const aim = clamp(target.pitch - look.pitch, LOOK_LIMIT);
 
@@ -643,6 +652,8 @@ export const createCameraRig = (params: CameraParams) => {
     /** The eye's elevation at tick fraction `alpha`. */
     eyeElevation: (alpha: number) =>
       head.prevElevation + (head.elevation - head.prevElevation) * alpha,
+    /** The free-look pitch still returning to the body's aim at this frame fraction. */
+    freePitch,
     /** The head's heading offset at tick fraction `alpha`, counter-clockwise. */
     headYaw: (alpha: number) =>
       head.prevYaw + (head.yaw - head.prevYaw) * alpha,
@@ -686,6 +697,11 @@ export type MatchRigDeps = {
   readonly controlledProjectiles?: ReadonlySet<string>;
   /** The original's key and mouse bindings: first person, the zoomed FOV. */
   readonly controls: {
+    /** Reads the accumulated look without consuming the tick's input. */
+    readonly pendingLook?: () => {
+      readonly pitch: number;
+      readonly yaw: number;
+    };
     /** Publishes the current lens FOV for the mouse sensitivity script. */
     readonly setCameraFov?: (fov: number) => void;
     readonly view: () => {
@@ -701,6 +717,8 @@ export type MatchRigDeps = {
   readonly localClient: () => null | number;
   /** The longest frame the match counts as play time, in milliseconds (a longer gap is a stall). */
   readonly maxFrameMs: number;
+  /** Whether this page drives this turn's look, excluding spectators and CPU seats. */
+  readonly ownsLook?: (client: null | number) => boolean;
   /** The camera values (lever group `camera`). */
   readonly params: CameraParams;
   /**
@@ -929,6 +947,17 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     return rigState;
   };
 
+  // Owner, 2026-12-04: remember only the local Move. Reconcile against the pose actually returned
+  // for that tick before leading an interpolated body angle. A different tick or cut discards the lead.
+  const routed = {
+    free: false,
+    id: null as null | number,
+    pitch: 0,
+    tick: -1,
+    turn: -1,
+    yaw: 0
+  };
+
   /** Mouse look of one tick: the head, the orbit angles, and what the simulation gets (`CameraRig.route`). */
   const routeLook = (
     snapshot: RenderSnapshot,
@@ -936,14 +965,26 @@ export const createMatchRig = (deps: MatchRigDeps) => {
   ) => {
     // spec: docs/specs/game/engine/camera-rigs.md#the-ready-stage
     // The sim locks the bots until `startTurn` (`game.cs:227`); the camera takes no look, free look, blimp or first person.
+    routed.tick = -1;
     if (readyStage(snapshot)) {
       return state.route(rigTarget(snapshot), NO_LOOK, false, false, false);
     }
 
     const view = controls.view();
 
+    const target = rigTarget(snapshot);
+    routed.id = target.id;
+    routed.tick = snapshot.tick + 1;
+    routed.turn = snapshot.hud.turnNum;
+    // player_move::move_of decodes the sampled f32 on the Move lattice again. Some rounded
+    // floats land one code lower on that pass. The head and orbit consume the sampled value directly.
+    const bodyLook = target.kind === 'bot' && !view.freeLook;
+    routed.pitch = bodyLook ? quantiseAngle(sample.pitch) : sample.pitch;
+    routed.yaw = bodyLook ? quantiseAngle(sample.yaw) : sample.yaw;
+    routed.free = view.freeLook;
+
     return state.route(
-      rigTarget(snapshot),
+      target,
       sample,
       view.freeLook,
       view.firstPerson,
@@ -1057,6 +1098,20 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     }
 
     state.attach(target);
+    const pending =
+      params.immediateLook &&
+      !target.ready &&
+      !waitingClient(snapshot) &&
+      (deps.ownsLook?.(snapshot.hud.turnClient) ?? true) &&
+      (target.mode === 'bot' ||
+        target.mode === 'botOrbit' ||
+        target.mode === 'point')
+        ? controls.pendingLook?.()
+        : undefined;
+    const sameMove =
+      routed.tick === snapshot.tick &&
+      routed.id === target.id &&
+      routed.turn === snapshot.hud.turnNum;
     let pastVertical = false;
 
     if (target.kind === 'bot' && holder !== undefined) {
@@ -1070,6 +1125,64 @@ export const createMatchRig = (deps: MatchRigDeps) => {
       chaseInput.blimp = cells[SAMPLE_BLIMP] ?? 0;
       chaseInput.pos = cells[SAMPLE_POS] ?? 0;
       chaseInput.yaw = holder.rotation.y + (cells[SAMPLE_HEAD_YAW] ?? 0);
+      const entity =
+        pending && target.id !== null
+          ? entityById(snapshot, target.id)
+          : undefined;
+      if (
+        pending &&
+        entity?.life === 'alive' &&
+        snapshot.hud.phase === 'active'
+      ) {
+        if (controls.view().freeLook) {
+          if (sameMove && routed.free && routed.yaw !== 0)
+            chaseInput.yaw = holder.rotation.y + state.headYaw(1);
+          chaseInput.yaw =
+            holder.rotation.y +
+            clamp(
+              chaseInput.yaw - holder.rotation.y - pending.yaw,
+              MAX_FREELOOK
+            );
+          if (sameMove && routed.free && routed.pitch !== 0)
+            chaseInput.elevation = state.eyeElevation(1);
+          chaseInput.elevation = clamp(
+            chaseInput.elevation - pending.pitch,
+            LOOK_LIMIT
+          );
+        } else {
+          const { curr, prev } = entity;
+          const yawDelta = Math.atan2(
+            Math.sin(curr.yaw - prev.yaw),
+            Math.cos(curr.yaw - prev.yaw)
+          );
+          // A rejected Move or a correction keeps the driver's interpolated heading.
+          if (
+            sameMove &&
+            !routed.free &&
+            Math.abs(yawDelta + routed.yaw) < 0.000001
+          )
+            chaseInput.yaw += yawDelta * (1 - snapshot.alpha);
+          chaseInput.yaw -= quantiseAngle(pending.yaw);
+          // The acting player's aim is the simulation pitch. Take non-mouse changes at frame alpha.
+          const pitch =
+            sameMove &&
+            !routed.free &&
+            routed.pitch !== 0 &&
+            Math.abs(
+              clamp(prev.pitch - routed.pitch, LOOK_LIMIT) - curr.pitch
+            ) < 0.000001
+              ? curr.pitch
+              : prev.pitch + (curr.pitch - prev.pitch) * snapshot.alpha;
+          const returning = state.freePitch;
+          chaseInput.elevation = clamp(
+            pitch -
+              quantiseAngle(pending.pitch) +
+              returning.previous +
+              (returning.current - returning.previous) * snapshot.alpha,
+            LOOK_LIMIT
+          );
+        }
+      }
       pastVertical =
         chaseInput.pos !== 0 &&
         chaseInput.elevation - chaseInput.blimp * params.blimpPitch <
@@ -1107,6 +1220,19 @@ export const createMatchRig = (deps: MatchRigDeps) => {
         (cells[SAMPLE_ORBIT_ELEVATION] ?? 0) - blimp * params.blimpPitch;
       pastVertical = orbitInput.elevation < -Math.PI / 2;
       orbitInput.yaw = cells[SAMPLE_ORBIT_YAW] ?? 0;
+      if (pending) {
+        const elevation =
+          sameMove && routed.pitch !== 0
+            ? state.orbit.elevation
+            : (cells[SAMPLE_ORBIT_ELEVATION] ?? 0);
+        orbitInput.elevation =
+          clamp(elevation - pending.pitch, ORBIT_MAX_PITCH) -
+          blimp * params.blimpPitch;
+        orbitInput.yaw =
+          (sameMove && routed.yaw !== 0 ? state.orbit.yaw : orbitInput.yaw) -
+          pending.yaw;
+        pastVertical = orbitInput.elevation < -Math.PI / 2;
+      }
       // `max - min` of the orbited object's datablock: the bot (player.cs:586), an item (item.cs:182), the projectile.
       orbitInput.distance =
         target.mode === 'botOrbit' || target.mode === 'death'
@@ -1134,6 +1260,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     camera,
     /** Cuts: the next draw shows the state with no blend from the old pose (INV-PLATFORM-007). */
     cut: () => {
+      routed.tick = -1;
       state.snap(controls.view().firstPerson);
     },
     /** Whether `?camera=` or `match.camera()` froze the camera. */
