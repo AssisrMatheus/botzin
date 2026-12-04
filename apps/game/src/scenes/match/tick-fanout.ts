@@ -59,6 +59,8 @@ export type TickFanoutDeps = Readonly<{
   >;
   snowWind?: undefined | { onTick: (snapshot: TickReport['snapshot']) => void };
   sound: { handleTick: (report: TickReport) => void };
+  /** The stutter capture's tap (T-552, debug sessions of a debug build only): sees each report first. */
+  tap?: ((report: TickReport) => void) | undefined;
 }>;
 
 /**
@@ -101,6 +103,7 @@ export const createTickFanout = (deps: TickFanoutDeps): TickFanout => {
     events: () => [...netEvents],
     /** Sends a tick's report to the HUD through the bus, and its events to the log and the test seam. */
     onTick: (report: TickReport) => {
+      deps.tap?.(report);
       deps.snowWind?.onTick(report.snapshot);
       sound.handleTick(report);
       matchEffects.onTick(report);

@@ -219,6 +219,19 @@ pipeline (the match, the sink, the feature scenes). `snapshot(frames?)` returns 
 Summaries are nearest-rank percentiles (`p50`, `p95`, `p99`), mean, min and max. `reset()` empties the windows;
 `samples()` counts them. The probe writes two numbers into fixed rings per frame and allocates nothing else there.
 
+**Stutter capture (T-552).** `window.botzin.stutter` (`debug/stutter-capture.ts`, `stutter-log.ts`) exists in every
+debug session of a debug build: the shell installs it behind the literal build gate and `?debug` before the engine
+creates its GPU device, and the match feeds it, so a production build holds none of it (INV-LEVERS-002). Between
+`start(label?)` and `stop()` it records every frame (start, main-thread ms, interval, JS heap) in preallocated rings, and
+as plain records: each game event with its sim tick (the tick fan-out's tap) and field items appearing and leaving, the
+player's key, pointer and wheel inputs, `mark(text)` notes for commands, long frames (`long-animation-frame` with script
+attribution, else `longtask`), slow input events, network requests (`resource` timing), and the GPU calls that can hitch
+(pipeline and shader-module creation, a repeat creation with its JS stack, texture creation and uploads, buffer writes
+of 1 MB or more, audio and image decodes) with their synchronous duration. It never writes to the console while
+recording; `dump(from, max)` pages the JSON lines out after `stop`. `e2e/stutter.ts` plays a guest room of Pro CPU seats
+at the onboarding "Modern graphics" preset with Ultra textures on the real clock and saves the capture;
+`e2e/stutter-analyse.ts` lists the frames in the 500 ms after each event kind against the whole run's distribution.
+
 ## The harness
 
 `apps/game/e2e/modern.ts` opens each scene of `--scenes` (default the four
@@ -386,6 +399,11 @@ all-classic match without the debug handle, and the debug handle's own sites (`s
 - `apps/game/src/render-kit/stack/sky-look.ts` the `sky`, `fog` and `weather` groups
 - `apps/game/src/debug/perf-snapshot.ts` the perf probe
 - `apps/game/src/debug/perf-stats.ts` its numbers
+- `apps/game/src/debug/stutter-log.ts` the stutter capture's record buffer (T-552)
+- `apps/game/src/debug/stutter-capture.ts` the stutter capture (T-552)
+- `apps/game/e2e/stutter.ts` the stutter capture's harness (T-552)
+- `apps/game/e2e/stutter-analysis.ts` the stutter capture's per-event analysis (T-552)
+- `apps/game/e2e/stutter-analyse.ts` its command line (T-552)
 - `apps/game/e2e/modern.ts` the harness
 - `apps/game/e2e/modern-pairs.ts` the harness's pair sweep (T-450 fix wave)
 - `apps/game/e2e/modern-frames.ts` the harness's frame numbers

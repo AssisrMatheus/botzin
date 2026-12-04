@@ -7,6 +7,7 @@ import { Mesh, MeshBasicNodeMaterial, SphereGeometry } from 'three/webgpu';
 
 import type { CpuTuningPort } from '../../debug/cpu-levers.ts';
 import type { attachInspector } from '../../debug/dev-inspector.ts';
+import type { attachStutterMatch } from '../../debug/stutter-capture.ts';
 // The match scene's module: the one definition the registry loads. `resolve` and `planAssets` are the scene's own
 // (T-378); `create` composes the match from the scene's own modules on the engine's renderer (T-393 deleted the old
 // one-file body): the world, the HUD, the sim loop, the entity driver, the camera rig, the effects,
@@ -163,6 +164,8 @@ export type CreateMatchBody = (
 export type DebugParts = {
   readonly inspector: ReturnType<typeof attachInspector> | undefined;
   readonly seamModule: typeof DebugSeamModule | undefined;
+  /** The stutter capture's feed (T-552): present in a debug session whose shell installed the capture. */
+  readonly stutter?: ReturnType<typeof attachStutterMatch>;
   readonly timing: ReturnType<typeof createGpuTiming> | undefined;
   readonly uniformTracker: ReturnType<typeof trackUniformGroups> | undefined;
 };
@@ -235,7 +238,17 @@ export const loadDebugParts = async (
     ? trackUniformGroups(renderer.info)
     : undefined;
 
-  return { inspector, seamModule, timing, uniformTracker };
+  // T-552: the stutter capture's feed (the loop's frames, each tick's events), debug sessions only.
+  const stutter =
+    DEBUG_BUILD && context.debug !== undefined
+      ? (await import('../../debug/stutter-capture.ts')).attachStutterMatch({
+          events: context.events,
+          loop: context.loop,
+          renderer
+        })
+      : undefined;
+
+  return { inspector, seamModule, stutter, timing, uniformTracker };
 };
 
 /**
@@ -353,7 +366,7 @@ export const composeMatch = async (
 
   const debugPerformance = import.meta.env.DEV && debugParams.performance;
   // The Inspector, the GPU timing, the debug seam and the uniform tracker: debug builds only (`loadDebugParts`).
-  const { inspector, seamModule, timing, uniformTracker } =
+  const { inspector, seamModule, stutter, timing, uniformTracker } =
     await modules.loadDebugParts(
       context,
       debugPerformance,
@@ -1096,8 +1109,10 @@ export const composeMatch = async (
     matchEffects,
     simLoop,
     snowWind: matchWorld.snowWind,
-    sound
+    sound,
+    tap: stutter?.tap
   });
+  if (stutter !== undefined) disposer.add(stutter.dispose);
 
   // Everything built since the GUI font, for a start that fails below.
   built.push(
