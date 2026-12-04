@@ -86,5 +86,9 @@ frame's fraction of a tick. A presentation-only effect advances by the frame's o
 new camera target or mode) snaps to the new state instead of blending from the old one. Interpolated values are
 presentation only and never feed back into simulation state.
 
+Amended 2026-12-04, owner ("Yes, immediate look"; "Not for now, let's start small"): the local player's camera look
+angles are shell state: the camera shows them in the frame they change, and the simulation receives them per tick.
+The own bot's drawn heading, weapon elevation and trajectory aid stay interpolated.
+
 Why: the rule was missed twice, and each time the owner saw it on screen. Animation transitions stepped per tick
 until T-155 (`5ec5c77`), and the orbit camera's angles did outside the `active` phase until T-182 (`015b68d`).
