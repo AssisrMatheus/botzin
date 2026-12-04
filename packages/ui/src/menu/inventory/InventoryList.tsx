@@ -37,6 +37,9 @@ import {
 } from './inventory.recipe.ts';
 import { PointerHint } from './PointerHint.tsx';
 
+/** BuyItemBtn's stat readouts in child order. */
+const SHOP_STATS = ['ht', 'st', 'iq', 'dx'] as const;
+
 /** Pure presentation data for one item tile or inventory row. */
 export type InventoryItem = {
   readonly categoryLabel: string;
@@ -70,6 +73,12 @@ export type InventoryListProps = PresetThemeProps & {
   readonly onActivate?: (id: number) => void;
   /** Fired on click of a tile or row. */
   readonly onSelect?: (id: number) => void;
+  /** Localized BuyItemBtn bitmaps shared by every shop tile. */
+  readonly shopFrame?: {
+    readonly down: string;
+    readonly hover: string;
+    readonly normal: string;
+  };
 };
 
 /**
@@ -91,6 +100,15 @@ export function InventoryList(props: InventoryListProps) {
         preset: props.preset,
         theme: props.theme
       })}
+      style={
+        props.mode === 'shop' && props.shopFrame
+          ? {
+              '--shop-down': `url("${props.shopFrame.down}")`,
+              '--shop-hover': `url("${props.shopFrame.hover}")`,
+              '--shop-normal': `url("${props.shopFrame.normal}")`
+            }
+          : undefined
+      }
       data-game-preset={props.preset}
       data-game-theme={props.theme}
       data-inventory-mode={props.mode}
@@ -224,6 +242,7 @@ export function InventoryList(props: InventoryListProps) {
               hint={item().tooltip}
               aria-pressed={item().selected ? 'true' : 'false'}
               class={shopTileRecipe({
+                framed: Boolean(props.shopFrame),
                 preset: props.preset,
                 theme: props.theme
               })}
@@ -232,63 +251,61 @@ export function InventoryList(props: InventoryListProps) {
               onClick={() => props.onSelect?.(item().id)}
               onDblClick={() => props.onActivate?.(item().id)}
             >
-              <span
-                aria-hidden="true"
-                class={shopIconWellRecipe({
-                  preset: props.preset,
-                  theme: props.theme
-                })}
-              >
-                <img
-                  decoding="async"
-                  loading="lazy"
-                  alt=""
-                  class={shopIconRecipe({
+              <Show when={!props.shopFrame}>
+                <span
+                  aria-hidden="true"
+                  class={shopIconWellRecipe({
                     preset: props.preset,
                     theme: props.theme
                   })}
-                  draggable="false"
-                  src={item().iconSrc}
                 />
-              </span>
-              <span
-                aria-hidden="true"
-                class={shopStatsPlateRecipe({
+                <span
+                  aria-hidden="true"
+                  class={shopStatsPlateRecipe({
+                    preset: props.preset,
+                    theme: props.theme
+                  })}
+                />
+                <span
+                  aria-hidden="true"
+                  class={shopInfoRecipe({
+                    preset: props.preset,
+                    theme: props.theme
+                  })}
+                />
+                <span
+                  aria-hidden="true"
+                  class={shopDividerRecipe({
+                    preset: props.preset,
+                    theme: props.theme
+                  })}
+                />
+              </Show>
+              <img
+                decoding="async"
+                loading="lazy"
+                alt=""
+                class={shopIconRecipe({
+                  class: props.shopFrame
+                    ? 'absolute top-6 left-5 size-83'
+                    : 'absolute top-7 left-6',
                   preset: props.preset,
                   theme: props.theme
                 })}
+                draggable="false"
+                src={item().iconSrc}
               />
-              <ShopStatSlot
-                preset={props.preset}
-                stat="ht"
-                theme={props.theme}
-                value={item().ht}
-              />
-              <ShopStatSlot
-                preset={props.preset}
-                stat="st"
-                theme={props.theme}
-                value={item().st}
-              />
-              <ShopStatSlot
-                preset={props.preset}
-                stat="iq"
-                theme={props.theme}
-                value={item().iq}
-              />
-              <ShopStatSlot
-                preset={props.preset}
-                stat="dx"
-                theme={props.theme}
-                value={item().dx}
-              />
-              <span
-                aria-hidden="true"
-                class={shopInfoRecipe({
-                  preset: props.preset,
-                  theme: props.theme
-                })}
-              />
+              <For each={SHOP_STATS}>
+                {(stat) => (
+                  <ShopStatSlot
+                    badge={!props.shopFrame}
+                    preset={props.preset}
+                    stat={stat}
+                    theme={props.theme}
+                    value={item()[stat]}
+                  />
+                )}
+              </For>
               <span
                 class={shopNameRecipe({
                   preset: props.preset,
@@ -298,13 +315,6 @@ export function InventoryList(props: InventoryListProps) {
               >
                 <FitLabel text={item().label} />
               </span>
-              <span
-                aria-hidden="true"
-                class={shopDividerRecipe({
-                  preset: props.preset,
-                  theme: props.theme
-                })}
-              />
               <span
                 aria-hidden="true"
                 class={shopPayloadRecipe({
@@ -367,6 +377,7 @@ function InventoryStatSlot(props: {
 
 /** Renders one circular stat badge and numeric readout inside a shop tile. */
 function ShopStatSlot(props: {
+  readonly badge: boolean;
   readonly preset?: InventoryListProps['preset'];
   readonly stat: InventoryStatKey;
   readonly theme?: InventoryListProps['theme'];
@@ -374,22 +385,24 @@ function ShopStatSlot(props: {
 }) {
   return (
     <>
-      <span
-        aria-hidden="true"
-        class={shopStatBadgeRecipe({
-          preset: props.preset,
-          stat: props.stat,
-          theme: props.theme
-        })}
-      >
+      <Show when={props.badge}>
         <span
-          class={inventoryStatPipRecipe({
+          aria-hidden="true"
+          class={shopStatBadgeRecipe({
             preset: props.preset,
             stat: props.stat,
             theme: props.theme
           })}
-        />
-      </span>
+        >
+          <span
+            class={inventoryStatPipRecipe({
+              preset: props.preset,
+              stat: props.stat,
+              theme: props.theme
+            })}
+          />
+        </span>
+      </Show>
       <span
         aria-hidden="true"
         class={shopStatValueRecipe({

@@ -153,6 +153,15 @@ export function InventoryList(props: {
       activeStripText={activeStripText()}
       items={presentedItems()}
       mode={mode()}
+      shopFrame={
+        mode() === 'shop'
+          ? {
+              down: `${props.artRoot}/avatar/slot01_d.png`,
+              hover: `${props.artRoot}/avatar/slot01_h.png`,
+              normal: `${props.artRoot}/avatar/slot01_n.png`
+            }
+          : undefined
+      }
       onActivate={(id) => {
         const item = itemsById().get(id);
         if (!item) return;

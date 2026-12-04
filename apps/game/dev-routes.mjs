@@ -441,7 +441,7 @@ const resolveClassicRoute = (pathname) => {
   const hudImage = HUD_IMAGE_URL.exec(pathname)?.[1];
   // The menu's private illustration inputs share the language overlay order of the original.
   const menuImage =
-    /^\/menu-art\/(en|br)\/((?:\w+\/)*(?:bg_\w+|b(?:07|08|09|10)_[nhdi]|bot\w+|level_\d+|t[vb]01_n|ready|\d+(?:_big)?)\.png)$/u.exec(
+    /^\/menu-art\/(en|br)\/((?:avatar\/slot01_[nhd]|serverlist\/(?:bs01_[nhd]|lock_n)|(?:\w+\/)*(?:bg_\w+|b(?:07|08|09|10)_[nhdi]|bot\w+|level_\d+|t[vb]01_n|ready|\d+(?:_big)?))\.png)$/u.exec(
       pathname
     );
   // T-495: original mission preview banners (`missionList.cs`: `base/data/missions/<stem>.png`).

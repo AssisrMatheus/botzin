@@ -30,6 +30,21 @@ describe('the dev server answers texture tiers and KTX2 choices', () => {
     );
   });
 
+  // spec: docs/specs/ui/classic-menu.md#control-layout
+  test('the menu artwork routes include every Avatar shop and room card frame', () => {
+    for (const locale of ['en', 'br']) {
+      const root = `/menu-art/${locale}`;
+      for (const state of ['n', 'h', 'd']) {
+        for (const stem of ['avatar/slot01', 'serverlist/bs01']) {
+          const path = `${root}/${stem}_${state}.png`;
+          expect(resolveDevRoute(path)).toEndWith(path);
+        }
+      }
+      const lock = `${root}/serverlist/lock_n.png`;
+      expect(resolveDevRoute(lock)).toEndWith(lock);
+    }
+  });
+
   test('world imagery is every texture or shape route but the DOM and 2D HUD families', () => {
     expect(isWorldImageRoute('/environment/sky_01.webp')).toBe(true);
     expect(isWorldImageRoute('/textures/world_1_light.webp')).toBe(true);

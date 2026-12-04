@@ -29,9 +29,16 @@ export const inventoryListRecipe = cva({
 
 /** Shop tile button (`BuyItemBtn`, 159 x 160, `dynamicObjectsGui.gui:130-249`). */
 export const shopTileRecipe = cva({
-  base: 'classic-row classic-shop-tile pointer-events-auto relative box-border block h-160 w-159 overflow-hidden rounded-none border-0 inset-ring inset-ring-game-bg-backdrop bg-linear-to-b from-game-metal-streak via-game-metal-lit to-game-metal-shaded-soft p-0 text-left text-game-fg-default shadow-game-bevel-raised outline-none hover:not-disabled:from-game-metal-lit hover:not-disabled:via-game-metal-shadow hover:not-disabled:to-game-metal-low-shadow hover:not-disabled:shadow-[inset_0_0_0_1px_var(--game-color-display-face-bright)] focus-visible:not-disabled:from-game-metal-lit focus-visible:not-disabled:via-game-metal-shadow focus-visible:not-disabled:to-game-metal-low-shadow focus-visible:not-disabled:shadow-[inset_0_0_0_1px_var(--game-color-display-face-bright)] aria-pressed:from-game-metal-shadow aria-pressed:via-game-metal-low-shadow aria-pressed:to-game-divider aria-pressed:text-game-fg-default aria-pressed:shadow-[inset_0_0_0_2px_var(--game-color-display-face-lobby)] disabled:opacity-50 disabled:grayscale-50',
-  defaultVariants: { preset: 'classic', theme: 'original' },
-  variants: baseVariants
+  base: 'classic-row classic-shop-tile pointer-events-auto relative box-border block h-160 w-159 overflow-hidden rounded-none border-0 p-0 text-left text-game-fg-default',
+  defaultVariants: { framed: false, preset: 'classic', theme: 'original' },
+  variants: {
+    ...baseVariants,
+    framed: {
+      false:
+        'inset-ring inset-ring-game-bg-backdrop bg-linear-to-b from-game-metal-streak via-game-metal-lit to-game-metal-shaded-soft shadow-game-bevel-raised outline-none hover:not-disabled:from-game-metal-lit hover:not-disabled:via-game-metal-shadow hover:not-disabled:to-game-metal-low-shadow hover:not-disabled:shadow-[inset_0_0_0_1px_var(--game-color-display-face-bright)] focus-visible:not-disabled:from-game-metal-lit focus-visible:not-disabled:via-game-metal-shadow focus-visible:not-disabled:to-game-metal-low-shadow focus-visible:not-disabled:shadow-[inset_0_0_0_1px_var(--game-color-display-face-bright)] aria-pressed:from-game-metal-shadow aria-pressed:via-game-metal-low-shadow aria-pressed:to-game-divider aria-pressed:text-game-fg-default aria-pressed:shadow-[inset_0_0_0_2px_var(--game-color-display-face-lobby)] disabled:opacity-50 disabled:grayscale-50',
+      true: 'bg-(image:--shop-normal) bg-size-[100%_100%] bg-no-repeat hover:not-disabled:bg-(image:--shop-hover) active:not-disabled:bg-(image:--shop-down) aria-pressed:not-disabled:bg-(image:--shop-down) focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-game-display-rim'
+    }
+  }
 });
 
 /** Shop tile portrait well (`83 x 83`, `dynamicObjectsGui.gui:145-157`). */
@@ -94,7 +101,7 @@ export const shopInfoRecipe = cva({
 
 /** Shop tile centered item name (`GuiBotzin02aCenterTextProfile`: Ozone 12 regular, centered, `dynamicObjectsGui.gui:158-170`). */
 export const shopNameRecipe = cva({
-  base: 'classic-shop-name pointer-events-none absolute top-99 left-9 flex h-28 w-139 items-center justify-center overflow-hidden text-center font-game-menu-value text-[12px] leading-[1.1] font-normal break-words text-game-fg-default',
+  base: 'classic-shop-name pointer-events-none absolute top-99 left-9 flex h-30 w-139 items-center justify-center overflow-hidden text-center font-game-menu-value text-[12px] leading-[1.1] font-normal break-words text-game-fg-default',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });
@@ -108,7 +115,7 @@ export const shopDividerRecipe = cva({
 
 /** Shop tile payload caption (`GuiBotzin04LeftTextProfile`: FFF Galaxy Bold 12, left, `dynamicObjectsGui.gui:236-248`). */
 export const shopPayloadRecipe = cva({
-  base: 'classic-shop-payload pointer-events-none absolute top-138 left-10 h-12 w-24 overflow-hidden text-left typo-hud-weapon-name whitespace-nowrap text-game-fg-default',
+  base: 'classic-shop-payload pointer-events-none absolute top-138 left-10 h-12 w-22 overflow-hidden text-left typo-hud-weapon-name whitespace-nowrap text-game-fg-default',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });

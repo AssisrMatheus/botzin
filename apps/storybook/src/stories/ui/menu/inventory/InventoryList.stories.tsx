@@ -7,7 +7,7 @@ import {
 
 import preview from '#storybook/preview';
 
-/** Placeholder icon SVG for stories (never original art). */
+/** Placeholder icon for the Avatar inventory and lobby stories. */
 const STORY_ICON =
   'data:image/svg+xml,' +
   encodeURIComponent(
@@ -15,7 +15,7 @@ const STORY_ICON =
   );
 
 /** Fixture items covering equipped, selected, and generation-mismatched states. */
-const ITEMS: readonly InventoryItem[] = [
+const ITEMS = [
   {
     categoryLabel: 'Weapon',
     dx: 0,
@@ -47,7 +47,7 @@ const ITEMS: readonly InventoryItem[] = [
     selected: false,
     st: 0
   }
-];
+] as const satisfies readonly InventoryItem[];
 
 const meta = preview.meta({
   args: {
@@ -69,7 +69,39 @@ export const Avatar = meta.story({});
 
 /** Three-column shop grid showing `BuyItemBtn` tiles with stats and prices. */
 export const Shop = meta.story({
-  args: { mode: 'shop' }
+  args: {
+    items: [
+      {
+        ...ITEMS[0],
+        iconSrc: new URL(
+          '../../../../../../../originals/game/base/client/ui/menu/inventory/1_big.png',
+          import.meta.url
+        ).href
+      },
+      {
+        ...ITEMS[1],
+        iconSrc: new URL(
+          '../../../../../../../originals/game/base/client/ui/menu/inventory/11_big.png',
+          import.meta.url
+        ).href
+      }
+    ],
+    mode: 'shop',
+    shopFrame: {
+      down: new URL(
+        '../../../../../../../originals/game/lang/en-us/base/client/ui/menu/avatar/slot01_d.png',
+        import.meta.url
+      ).href,
+      hover: new URL(
+        '../../../../../../../originals/game/lang/en-us/base/client/ui/menu/avatar/slot01_h.png',
+        import.meta.url
+      ).href,
+      normal: new URL(
+        '../../../../../../../originals/game/lang/en-us/base/client/ui/menu/avatar/slot01_n.png',
+        import.meta.url
+      ).href
+    }
+  }
 });
 
 /** Vertical room lobby loadout list with localized active strip caption. */

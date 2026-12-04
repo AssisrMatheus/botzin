@@ -94,9 +94,10 @@ const labelOf = (item: MenuItem) => LABELS[item.className] ?? item.className;
 test('shop mode filters by category, renders BuyItemBtn content, and updates selection', () => {
   const [selectedId, setSelectedId] = createSignal(0);
   const [category, setCategory] = createSignal(1);
+  const [artRoot, setArtRoot] = createSignal('/__dev/menu-art/en');
   const view = render(() => (
     <InventoryList
-      artRoot="/__dev/menu-art/en"
+      artRoot={artRoot()}
       category={category()}
       freeShop={false}
       items={FIXTURE_ITEMS}
@@ -110,6 +111,17 @@ test('shop mode filters by category, renders BuyItemBtn content, and updates sel
   try {
     const list = view.container.querySelector('.classic-inventory--shop');
     expect(list?.getAttribute('data-inventory-mode')).toBe('shop');
+
+    for (const locale of ['en', 'br']) {
+      setArtRoot(`/__dev/menu-art/${locale}`);
+      flush();
+      expect(list?.getAttribute('style')).toContain(
+        `/menu-art/${locale}/avatar/slot01_n.png`
+      );
+    }
+    setArtRoot('/__dev/menu-art/en');
+    flush();
+    expect(list?.querySelector('.classic-shop-stat-badge')).toBeNull();
 
     const tiles =
       view.container.querySelectorAll<HTMLButtonElement>('.classic-shop-tile');

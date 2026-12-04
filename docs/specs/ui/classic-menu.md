@@ -8,6 +8,8 @@ Numbered inventory illustrations, shop tiles, mission banners and bot preview po
 
 The browser tab shows the localized room list, waiting, ready, in-match or results status ahead of the game name.
 
+The Avatar shop draws each 159 × 160 purchase tile with the active language’s `avatar/slot01` bitmap from `BuyItemBtn`. Its normal, hover and pressed frames contain the stat icons and the cargo and credit captions. The selected item keeps the pressed frame. The item illustration occupies the original 83 × 83 slot at (5, 6).
+
 The shop describes the ten weapon classes in section 5.1 of the archived English and Portuguese FAQs. Hovering a documented weapon displays its published attack, range, weight and description in the page language. The hint follows the pointer and anchors to the tile on keyboard focus.
 
 The progress control's profile selects its gauge. The lobby cargo gauge uses the four colour bands of
