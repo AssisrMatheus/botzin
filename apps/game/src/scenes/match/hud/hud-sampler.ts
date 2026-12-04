@@ -3,6 +3,7 @@ import { texture } from 'three/tsl';
 import {
   type ColorSpace,
   DataTexture,
+  LinearFilter,
   NoColorSpace,
   type Texture
 } from 'three/webgpu';
@@ -22,6 +23,14 @@ export const createHudSampler = (
     typeof source === 'function'
       ? new DataTexture(new Uint8Array(4), 1, 1)
       : source;
+  if (typeof source === 'function') {
+    // three builds the shader from the texture bound at compile time: a texture whose two filters are nearest (a
+    // `DataTexture`'s default) is read with `textureLoad`, point-sampled for good, whatever texture replaces it (r187
+    // `WGSLNodeBuilder.isUnfilterable`). A linear placeholder keeps the sampler path, so the loaded sheet's own filters
+    // apply: bilinear for the trajectory dots (the original's `GL_LINEAR`), nearest for the sheets that set it.
+    initial.magFilter = LinearFilter;
+    initial.minFilter = LinearFilter;
+  }
   initial.flipY = false;
   initial.colorSpace = colorSpace;
   initial.needsUpdate = true;
