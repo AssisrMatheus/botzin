@@ -6,6 +6,7 @@ import type { RoomListing } from '../../classic-network/client.ts';
 import type { MenuData } from './model.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import { LanRooms } from './LanRooms.tsx';
 import { missionName } from './menu-values.ts';
 import { missionBannerUrl } from './RoomVisuals.tsx';
 
@@ -47,6 +48,7 @@ export function ServerCard(props: {
 
 /** Displays the current channel's rooms and keeps selection stable when membership changes. */
 export function ServerList(props: {
+  readonly channel: number;
   readonly data: MenuData;
   readonly listings: readonly RoomListing[];
   readonly onJoin: (id: string) => void;
@@ -55,6 +57,7 @@ export function ServerList(props: {
 }) {
   return (
     <div class={[menuPart({ part: 'list' }), 'h-265']}>
+      <LanRooms channel={props.channel} />
       <For each={props.listings} keyed={(room) => room.id}>
         {(room) => (
           <ServerCard

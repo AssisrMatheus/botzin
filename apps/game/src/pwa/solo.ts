@@ -6,6 +6,8 @@ import { gameLink } from '../pages/_release-query.ts';
 export type SoloChoice = {
   /** The player's bot datablock (`Bot01Shape`). */
   readonly botDef: string;
+  readonly channel: number;
+  readonly items: readonly string[];
   /** The map id (`world_1`), one the release's sim lists. */
   readonly map: string;
   /** The sim version the offline release holds. */
@@ -25,8 +27,19 @@ export const soloMatchUrl = (href: string, choice: SoloChoice) => {
   url.searchParams.set('match', '');
   url.searchParams.set('sim', choice.sim);
   url.searchParams.set('map', choice.map);
-  if (isSecondGeneration(choice.botDef))
-    url.searchParams.set('difficulty', 'g2');
-  url.searchParams.set('roster', choice.botDef);
+  const cpu =
+    choice.channel === 3 ? 'pro' : choice.channel === 2 ? 'advanced' : 'novice';
+  url.searchParams.set(
+    'difficulty',
+    isSecondGeneration(choice.botDef) ? 'g2' : cpu
+  );
+  const kit = { botDef: choice.botDef, items: choice.items };
+  url.searchParams.set(
+    'roster',
+    JSON.stringify([
+      { ...kit, team: 1 },
+      { ...kit, cpu, team: 2 }
+    ])
+  );
   return url.href;
 };

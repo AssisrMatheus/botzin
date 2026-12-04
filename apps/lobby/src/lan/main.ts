@@ -21,6 +21,7 @@ const start = async () => {
     args: Bun.argv.slice(2),
     options: {
       cert: { type: 'string' },
+      'game-origin': { type: 'string' },
       help: { type: 'boolean' },
       host: { type: 'string' },
       key: { type: 'string' },
@@ -31,7 +32,7 @@ const start = async () => {
   });
   if (values.help) {
     console.info(
-      'lan [--host <private IPv4> --cert <PEM> --key <PEM> [--name <label>] [--port 8443] [--release-port 8765]]'
+      'lan [--game-origin <origin>] [--host <private IPv4> --cert <PEM> --key <PEM> [--name <label>] [--port 8443] [--release-port 8765]]'
     );
     return;
   }
@@ -70,7 +71,13 @@ const start = async () => {
     try {
       const browser = Bun.serve({
         /** Only the local player can read the roster of nearby hosts. */
-        fetch: (req) => discoveryPage(req, discovery.list(), LAN_BROWSER_PORT),
+        fetch: (req) =>
+          discoveryPage(
+            req,
+            discovery.list(),
+            LAN_BROWSER_PORT,
+            values['game-origin']
+          ),
         hostname: '127.0.0.1',
         port: LAN_BROWSER_PORT
       });

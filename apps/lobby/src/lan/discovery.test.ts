@@ -1,4 +1,5 @@
 // spec: docs/specs/networking/lobby.md#offline-lan-play
+import { decode } from '@botzin/codec/msgpack';
 import { lanAddress } from '@botzin/transport/lan';
 import { expect, test } from 'bun:test';
 
@@ -67,4 +68,24 @@ test('selection is an escaped Classic invite at the observed IP; the local list 
       8790
     ).status
   ).toBe(404);
+});
+
+test('the game can read live invitations while a foreign origin cannot read the loopback feed', async () => {
+  const seen = lanRegistry();
+  seen.receive('192.168.1.10', frame);
+  /** Requests the companion's room feed as the given game origin. */
+  const list = (origin: string) =>
+    discoveryPage(
+      new Request('http://127.0.0.1:8790/rooms', { headers: { origin } }),
+      seen.list(),
+      8790
+    );
+  const response = list('https://botzin.assisr.com');
+  expect(response.headers.get('access-control-allow-origin')).toBe(
+    'https://botzin.assisr.com'
+  );
+  expect(decode(await response.arrayBuffer())).toMatchObject({
+    value: [{ ...room, address: '192.168.1.10', port: 8443 }]
+  });
+  expect(list('https://unknown.example').status).toBe(403);
 });

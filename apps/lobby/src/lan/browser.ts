@@ -1,4 +1,7 @@
 // spec: docs/specs/networking/lobby.md#offline-lan-play
+import { encode } from '@botzin/codec/msgpack';
+import { lanAddress } from '@botzin/transport/lan';
+
 import type { lanRegistry } from './discovery.ts';
 
 const COPY = {
@@ -30,14 +33,55 @@ const COPY = {
 export const discoveryPage = (
   request: Request,
   hosts: ReturnType<ReturnType<typeof lanRegistry>['list']>,
-  port: number
+  port: number,
+  gameOrigin = 'https://botzin.assisr.com'
 ) => {
   const url = new URL(request.url);
-  if (
-    url.host !== '127.0.0.1:' + String(port) ||
-    url.pathname !== '/' ||
-    request.method !== 'GET'
-  )
+  if (url.host !== '127.0.0.1:' + String(port))
+    return new Response(null, { status: 404 });
+  if (url.pathname === '/rooms') {
+    const origin = request.headers.get('origin');
+    const caller = origin && URL.canParse(origin) ? new URL(origin) : null;
+    if (
+      !caller ||
+      !(
+        origin === gameOrigin ||
+        ['127.0.0.1', 'localhost'].includes(caller.hostname) ||
+        (caller.protocol === 'https:' &&
+          hosts.some(
+            (host) =>
+              lanAddress(caller.hostname) &&
+              caller.origin === `https://${host.address}:${String(host.port)}`
+          ))
+      )
+    )
+      return new Response(null, { status: 403 });
+    const headers = {
+      'access-control-allow-methods': 'GET',
+      'access-control-allow-origin': caller.origin,
+      'access-control-allow-private-network': 'true',
+      'cache-control': 'no-store',
+      vary: 'Origin'
+    };
+    if (request.method === 'OPTIONS')
+      return new Response(null, { headers, status: 204 });
+    if (request.method === 'GET')
+      return new Response(
+        encode(
+          hosts.flatMap((host) =>
+            [...host.rooms.values()].map(({ channel, id, name }) => ({
+              address: host.address,
+              channel,
+              id,
+              name,
+              port: host.port
+            }))
+          )
+        ),
+        { headers: { ...headers, 'content-type': 'application/msgpack' } }
+      );
+  }
+  if (url.pathname !== '/' || request.method !== 'GET')
     return new Response(null, { status: 404 });
   const lang = url.searchParams.get('lang') === 'br' ? 'br' : 'en';
   const copy = COPY[lang];

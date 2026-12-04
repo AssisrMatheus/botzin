@@ -7,15 +7,22 @@ const url = process.argv[2];
 if (!url) throw new Error('Pass the URL of a staged release.');
 // The released login and onboarding screens are part of this flow (T-549).
 const page = createBrowser({ onboarded: false, realDisplay: true });
-const ready = '[data-offline-action=solo]:not(:disabled)';
-/** A fresh tab enters through the released login screen before the solo controls appear. */
-const enterMenu = async () => {
-  await page.run([
+const ready = '[data-release-cache=ready]';
+/** Waits for a mounted state marker, including the deliberately hidden cache status. */
+const waitFor = (selector: string, timeout: string) =>
+  page.run([
     'wait',
-    '[data-login-mode], [data-onboarding-choice], [data-offline-action]',
+    '--fn',
+    `Boolean(document.querySelector(${JSON.stringify(selector)}))`,
     '--timeout',
-    '380000'
+    timeout
   ]);
+/** A fresh tab enters through the released login screen before the main menu appears. */
+const enterMenu = async () => {
+  await waitFor(
+    '[data-login-mode], [data-onboarding-choice], [data-release-cache]',
+    '380000'
+  );
   if (
     await page.evaluate<boolean>(
       "!!document.querySelector('[data-login-mode]')"
@@ -34,12 +41,7 @@ const enterMenu = async () => {
       '--exact'
     ]);
   }
-  await page.run([
-    'wait',
-    '[data-onboarding-choice], [data-offline-action]',
-    '--timeout',
-    '90000'
-  ]);
+  await waitFor('[data-onboarding-choice], [data-release-cache]', '90000');
   // spec: docs/specs/ui/classic-menu.md#onboarding
   // A profile that has not chosen a starting experience gets the onboarding screen next (T-549).
   if (
@@ -51,7 +53,9 @@ const enterMenu = async () => {
 };
 /** Verifies a downloaded solo match advances and draws the wind speed and unit from its pinned fonts. */
 const launchSolo = async () => {
-  await page.run(['click', ready]);
+  await page.run(['click', 'button[style*="main_menu/b07"]']);
+  for (const art of ['serverlist/b04', 'common/popup/b02'])
+    await page.run(['click', `button[data-menu-art="${art}"]`]);
   await page.run([
     'wait',
     '--fn',
@@ -59,6 +63,13 @@ const launchSolo = async () => {
     '--timeout',
     '75000'
   ]);
+  if (
+    !(await page.evaluate<boolean>(`(() => {
+    const roster = JSON.parse(new URLSearchParams(history.state.setupSearch).get('roster'));
+    return roster.length === 2 && roster[1].cpu === 'novice' && roster[0].team !== roster[1].team;
+  })()`))
+  )
+    throw new Error('Expected an opposing CPU in the local match.');
   await page.run(['wait', '[data-testid=hud-wind-speed] .gui-glyph']);
   await page.run([
     'wait',
@@ -119,11 +130,7 @@ const warmMaterial = async () => {
 try {
   await page.run(['open', url]);
   await enterMenu();
-  const download = '[data-offline-action=download]';
-  await page.run(['wait', ready + ', ' + download]);
-  if (await page.evaluate<boolean>(`!!document.querySelector('${download}')`))
-    await page.run(['click', download]);
-  const finished = ready + ', [data-offline-action=retry]';
+  const finished = ready + ', [data-release-cache=failed]';
   while (
     !(await page.evaluate<boolean>(`!!document.querySelector('${finished}')`))
   ) {
@@ -145,19 +152,19 @@ try {
     throw new Error('The download did not finish.');
   if (
     await page.evaluate<boolean>(
-      "!!document.querySelector('.classic-offline, [data-offline-action=install]')"
+      "!!document.querySelector('.classic-offline, [data-offline-action]')"
     )
   )
     throw new Error('Offline preparation rendered a banner or install button.');
   await page.run(['tab', 'new', '--label', 'takeover', url]);
   await enterMenu();
-  await page.run(['wait', ready]);
+  await waitFor(ready, '90000');
   await page.run(['tab', 't1']);
   await page.run(['wait', '[data-duplicate-session]']);
   await page.run(['tab', 'takeover']);
   await page.run(['network', 'route', '**/classic-directory', '--abort']);
   await page.run(['reload']);
-  await page.run(['wait', ready]);
+  await waitFor(ready, '90000');
   if (!(await page.evaluate<boolean>('navigator.onLine')))
     throw new Error(
       'Expected the browser to be online during the directory outage.'
@@ -165,11 +172,11 @@ try {
   await launchSolo();
   await page.run(['open', url]);
   await enterMenu();
-  await page.run(['wait', ready]);
+  await waitFor(ready, '90000');
   const material = await warmMaterial();
   await page.run(['set', 'offline', 'on']);
   await page.run(['reload']);
-  await page.run(['wait', ready]);
+  await waitFor(ready, '90000');
   await verifyOfflineFiles(material);
   await launchSolo();
   console.log(

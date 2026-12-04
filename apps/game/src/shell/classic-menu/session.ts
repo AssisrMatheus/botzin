@@ -282,6 +282,7 @@ export function menuSession(
     // spec: docs/specs/networking/classic-directory.md#ranked-key-registration
     /** Registers the ranked match's per-match key before tick 0; resolves to whether the directory holds it. */
     rankKey: client.rankKey,
+    reachable,
     /** Applies the server's readiness acknowledgement. */
     ready: (value: boolean) => update(client.ready(value)),
     refresh,

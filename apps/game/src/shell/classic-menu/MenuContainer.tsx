@@ -60,7 +60,10 @@ import {
   normalizedGuestNickname,
   setGuestNickname
 } from '../../classic-network/player-profile.ts';
+import { DEFAULT_SIM } from '../../engine/versions/build-versions.ts';
 import { launchStandaloneMatch } from '../../pages/_match-navigation.ts';
+import { offlineClient } from '../../pwa/browser.ts';
+import { soloMatchUrl } from '../../pwa/solo.ts';
 import { FeedbackButton } from '../FeedbackButton.tsx';
 import { Game } from '../Game.tsx';
 import { useInputMode } from '../input/input-mode.ts';
@@ -97,6 +100,7 @@ import {
   syncLobbySettings
 } from './menu-values.ts';
 import { type MenuBindings, MenuControls } from './MenuControls.tsx';
+import { soloMap } from './offline-view.ts';
 import { OfflineContainer } from './OfflineContainer.tsx';
 import { onboarded } from './onboarding/experience.ts';
 import { OnboardingContainer } from './OnboardingContainer.tsx';
@@ -800,14 +804,50 @@ export function MenuContainer(props: {
     if (command === 'CreateGameDlg.hostGame();' || c.name === 'txtgamename') {
       const name = (fields().txtgamename ?? nick()).trim();
       if (name.length < 2 || !apply(MenuAction.PrepareRoomKit)) return;
-      const created = await session.create(
-        name,
-        locked() ? (fields().txtgamepass ?? '') : '',
-        nick(),
-        settingsOf(controller.snapshot(), data),
-        profile(1),
-        sandbox() ? 'sandbox' : 'normal'
-      );
+      const settings = settingsOf(controller.snapshot(), data);
+      const kit = profile(1);
+      /** Starts the normal match entry with the human and CPU allocations in this tab's history. */
+      const playLocal = async () => {
+        const release = offlineClient().state().release;
+        const map =
+          release && !release.maps.includes(settings.map)
+            ? (soloMap(release.maps) ?? settings.map)
+            : settings.map;
+        await launchStandaloneMatch(
+          window,
+          soloMatchUrl(navigation.href, {
+            botDef: kit.botDef,
+            channel: settings.channel,
+            items: kit.items,
+            map,
+            sim: release?.sim ?? DEFAULT_SIM
+          }),
+          { local: kit.attributes, seats: [kit.attributes, DEFAULT_ATTRIBUTES] }
+        );
+      };
+      if (!session.reachable()) {
+        await playLocal();
+        return;
+      }
+      let created: RoomSnapshot;
+      try {
+        created = await session.create(
+          name,
+          locked() ? (fields().txtgamepass ?? '') : '',
+          nick(),
+          settings,
+          kit,
+          sandbox() ? 'sandbox' : 'normal'
+        );
+      } catch (error) {
+        if (!(
+          error instanceof TypeError ||
+          (error instanceof DOMException && error.name === 'TimeoutError')
+        ))
+          throw error;
+        await playLocal();
+        return;
+      }
       apply(MenuAction.HostGame, name.length);
       if (created.players[0]?.team !== controller.snapshot().lobby.team)
         apply(MenuAction.LobbyChangeTeam);
@@ -1165,6 +1205,7 @@ export function MenuContainer(props: {
         return (
           <ServerList
             data={data}
+            channel={state().roomLevel}
             listings={session.rooms()}
             selected={session.selected()}
             onSelect={session.setSelected}
@@ -1487,16 +1528,7 @@ export function MenuContainer(props: {
                   !onboarding()
                 }
               >
-                <OfflineContainer
-                  botDef={() => profile(0).botDef}
-                  href={navigation.href}
-                  launch={(url) => {
-                    // The player's saved allocation goes in the history entry, never the URL (T-506).
-                    void launchStandaloneMatch(window, url, {
-                      local: controller.attributes()
-                    });
-                  }}
-                />
+                <OfflineContainer />
               </Show>
               <Show when={!match() && state().topBar.visible}>
                 {renderFile('InfoGui.gui')}

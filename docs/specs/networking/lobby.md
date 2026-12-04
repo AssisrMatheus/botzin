@@ -28,19 +28,20 @@ Deploy one shard behind a managed WebSocket ingress terminating TLS. The service
 
 ## Offline LAN play
 
-The Classic main menu's **LAN play** action opens the player's loopback discovery page. Run the companion on each participating computer with `pnpm --filter @botzin/lobby lan`. The player chooses a named host or waiting room at `http://127.0.0.1:8790/`. Opening a room follows the normal Classic lobby invitation and password flow. Guests can also enter a known host's HTTPS game URL directly.
+The Classic channel list automatically reads the companion’s loopback `/rooms` feed while visible, including on an isolated LAN. It shows matching rooms alongside directory rooms. An absent companion leaves the list alone. The companion accepts the published game origin, loopback pages and discovered secure hosts. Use `--game-origin <origin>` for another deployment. Run the companion on each participating computer with `pnpm --filter @botzin/lobby lan`. The player chooses a named host or waiting room at `http://127.0.0.1:8790/`. Opening a room follows the normal Classic lobby invitation and password flow. Guests can also enter a known host's HTTPS game URL directly.
 
 To host on a disconnected LAN:
 
 1. Stage a complete local release while its assets are available (`pnpm --filter @botzin/game stage:release <dated-client> --out ../../work/lan-site`). For cached solo play on that same origin, run `pnpm --filter @botzin/pwa-stage start --root work/lan-site` on the staged tree. Use the default same-origin signaling, direct ICE and local release asset paths for a build intended for LAN use.
 2. Serve that release on loopback with `pnpm --filter @botzin/release start serve --root work/lan-site --address 127.0.0.1:8765`.
 3. Start the host's companion with `pnpm --filter @botzin/lobby lan --host 192.168.1.50 --cert cert.pem --key key.pem --name Arena`, substituting the host's private IPv4 address. The certificate must cover that IP address and chain to a root trusted by the participating browsers. `--port` selects the HTTPS port (default 8443), and `--release-port` selects the loopback release server. Permit inbound TCP on the host port and UDP 37919 on the private network.
-4. Open the local list and select the host. Create a Classic room as a guest. Other players refresh their lists and choose the advertised room. The host's origin serves the game, the in-memory Classic directory and its WebSocket signaling endpoint. The existing peers establish their encrypted WebRTC data channels over the LAN. If a browser cannot gather WebRTC candidates on a network without a gateway, the host can choose **Create a room using the local relay** on the discovery page. Both players then use the host's encrypted WebSocket relay.
+4. Open the local list and select the host. Create a Classic room as a guest. Other players open the same channel and choose the advertised room. The host's origin serves the game, the in-memory Classic directory and its WebSocket signaling endpoint. The existing peers establish their encrypted WebRTC data channels over the LAN. If a browser cannot gather WebRTC candidates on a network without a gateway, the host can choose **Create a room using the local relay** on the discovery page. Both players then use the host's encrypted WebSocket relay.
 
 Discovery uses MessagePack announcements on IPv4 multicast group `239.255.87.91:37919` with TTL 1. The source IP plus the advertised HTTPS port identify the host. Each beacon carries a public host name and optionally one waiting room's name, channel and public invite ID. Hosts and rooms expire after six seconds without an announcement. The loopback browser checks its Host header, escapes advertised names, and navigates only on an explicit selection. The host process keeps admission state in memory. Stopping it closes active connections and removes its rooms.
 
 ## Covers
 
+- `apps/game/src/shell/classic-menu/LanRooms.tsx` reads the loopback companion and displays invites for the active channel.
 - `apps/lobby/src/` hosts the service, the LAN discovery companion and the local Classic shard.
 - `packages/transport/src/lan.ts` defines the discovery browser port and private IPv4 address rule.
 - `packages/transport/src/lobby.ts` defines the bounded wire protocol and public types.

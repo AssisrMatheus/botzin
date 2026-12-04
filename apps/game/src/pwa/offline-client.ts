@@ -8,7 +8,6 @@ import type {
 
 import {
   fillRelease,
-  offlineDownloadRequested,
   OfflineFileError,
   releaseStatus,
   requestOfflineDownload
@@ -32,7 +31,7 @@ export type OfflinePhase =
   | 'preparing'
   /** The whole release is cached: the game opens and a solo match plays offline. */
   | 'ready'
-  /** The app shell is cached, the rest is not: the player may download it. */
+  /** The shell is cached and the remaining files can download when online. */
   | 'shell'
   /** The site serves no offline worker, or it could not be registered. */
   | 'unavailable'
@@ -114,7 +113,6 @@ export const createOfflineClient = (platform: OfflinePlatform) => {
   let manifest: OfflineManifest | undefined;
   let started = false;
   let workerReady = false;
-  let requested = false;
   let downloading: Promise<void> | undefined;
 
   /** Replaces the state and tells every listener. */
@@ -164,7 +162,7 @@ export const createOfflineClient = (platform: OfflinePlatform) => {
     started = true;
     platform.window.addEventListener('online', () => {
       set({ online: true });
-      if (workerReady && requested && state.phase !== 'ready') void download();
+      if (workerReady && state.phase !== 'ready') void download();
     });
     platform.window.addEventListener('offline', () => {
       set({ online: false });
@@ -212,9 +210,7 @@ export const createOfflineClient = (platform: OfflinePlatform) => {
       await container.ready;
       workerReady = true;
       await refresh();
-      requested ||= await offlineDownloadRequested(platform.io, manifest.id);
-      if (requested && state.online && state.phase !== 'ready')
-        await download();
+      if (state.online && state.phase !== 'ready') await download();
     } catch (error) {
       set({ error: String(error), phase: 'unavailable' });
     }
@@ -235,7 +231,6 @@ export const createOfflineClient = (platform: OfflinePlatform) => {
     const current = manifest;
     if (current === undefined || downloading !== undefined)
       return downloading ?? Promise.resolve();
-    requested = true;
     /** The download itself, run under the lock. */
     const run = async () => {
       await requestOfflineDownload(platform.io, current.id);

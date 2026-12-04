@@ -9,6 +9,8 @@ test('a solo match is a local match on the release’s sim: no fragment, the pla
     'https://botzin.test/client/c/en/?preset=classic#r=x&s=y',
     {
       botDef: 'Bot03Shape',
+      channel: 1,
+      items: ['SingleCannon'],
       map: 'world_1',
       sim: '2026-11-24-9.0.0'
     }
@@ -20,13 +22,18 @@ test('a solo match is a local match on the release’s sim: no fragment, the pla
   expect(params.room).toBeNull();
   expect(params.map).toBe('world_1');
   expect(params.versions.sim).toBe('2026-11-24-9.0.0');
-  expect(params.setup.roster).toEqual(['Bot03Shape']);
+  expect(params.setup.roster).toMatchObject([
+    { botDef: 'Bot03Shape', team: 1 },
+    { botDef: 'Bot03Shape', cpu: 'novice', team: 2 }
+  ]);
 });
 
 test('a second-generation bot plays the G2 room', () => {
   const url = new URL(
     soloMatchUrl('https://botzin.test/', {
       botDef: 'BotG201Shape',
+      channel: 1,
+      items: ['SingleCannon'],
       map: 'world_1',
       sim: 's'
     })

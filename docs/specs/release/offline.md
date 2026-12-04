@@ -126,20 +126,19 @@ Serving a navigation from the cache keeps a page and every file it loads in one 
 
 `createOfflineClient` (`offline-client.ts`, one per page through `browser.ts`) registers `<site root>sw.js` and reads the release manifest.
 The worker caches the shell on installation. In an ordinary online match, scene demand and the selected quality control game content downloads.
-After the player chooses Download in the menu, the page records that choice in this release’s cache, checks the storage quota and fills the release under a Web Lock shared by all tabs.
-Reopening the same release or returning online resumes a requested download. The browser handles app installation.
+As soon as the worker is ready and the browser is online, the page checks the storage quota and fills the release under a Web Lock shared by all tabs.
+Reopening the same release or returning online resumes an incomplete download. The browser handles app installation.
 `PUBLIC_BOTZIN_SITE_ROOT` (default `/`) is the site root.
 
 ## Readiness
 
 The menu shows no installation banner, preparation message or progress bar. A part counts as complete only when its
-marker and every file are still in the cache. Once the release is complete, Play solo appears if a map is available.
-A failed download can be retried online. A waiting worker offers Update so the player controls when the page reloads.
+marker and every file are still in the cache. Players use the usual channel and Create controls. An incomplete download retries on reconnect or on the next visit. A waiting worker offers Update so the player controls when the page reloads.
 
 ## Solo offline
 
-Play solo opens a local match (`solo.ts`): the landing page's path with `?match`, the release's sim, the map
-(`world_1` when the release has it, else its first map) and the player's selected bot in both seats, and no `#`
+Creating a room while disconnected or while the directory is unavailable opens a local CPU match (`solo.ts`): the landing page's path with `?match`, the release's sim, the map
+(the selected map if available, otherwise `world_1` or the first cached map) and the player's selected kit and an opposing simulation-controlled seat, and no `#`
 fragment, so no directory, signaling or relay is involved (`pages/_page-params.ts` `roomOf`). The maps are those whose
 sim files the release lists. Once downloaded, the solo match can launch and advance both when the browser is offline
 and when the browser is online but the chat directory is unreachable.
@@ -159,7 +158,7 @@ cache too; today only the current release is cached.
 
 - `apps/game/src/pwa/` the offline manifest, the caches, the worker and its routes, the page client, the solo URL and
   the build integration with its icons
-- `apps/game/src/shell/classic-menu/OfflineContainer.tsx` the main menu's solo, retry and update buttons
-- `apps/game/src/shell/classic-menu/offline-view.ts` the actions available in each state
+- `apps/game/src/shell/classic-menu/OfflineContainer.tsx` the main menu’s release update button
+- `apps/game/src/shell/classic-menu/offline-view.ts` the fallback solo map
 - `packages/ui/src/menu/OfflinePanel.tsx` the reusable offline panel in Storybook
 - `tooling/pwa-stage/` the offline manifest and root worker over a staged site
