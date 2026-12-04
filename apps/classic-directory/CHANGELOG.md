@@ -1,5 +1,12 @@
 # @botzin/classic-directory-worker
 
+## 2026.12.4-22.37.16
+
+### Patch Changes
+
+- Load the original Botzin artwork from the CDN in verification and password-reset emails.
+- Publish main commit `fa82ef63f5dae928a96f5ff1bfdd8c51c2659820`.
+
 ## 2026.12.3-22.7.24
 
 ### Patch Changes

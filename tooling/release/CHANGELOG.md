@@ -1,5 +1,11 @@
 # @botzin/release
 
+## 2026.12.4-22.37.16
+
+### Patch Changes
+
+- Publish main commit `fa82ef63f5dae928a96f5ff1bfdd8c51c2659820`.
+
 ## 2026.12.4-22.24.6
 
 No changes in this release.
