@@ -1,5 +1,15 @@
 # @botzin/ui
 
+## 2026.12.4-22.14.50
+
+### Minor Changes
+
+- A new Positional audio switch, in the lobby settings and in Classic Options under More settings. Off plays the blimp's engine loop as the original does; on fades it smoothly to silence with distance. Classic starts with it off and Modern with it on.
+
+### Patch Changes
+
+- Publish main commit `eee2ac666d6142044787d6f7bbfa696373bbf52f`.
+
 ## 2026.12.3-20.33.25
 
 ### Minor Changes
