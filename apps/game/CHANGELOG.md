@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.12.4-13.21.30
+
+### Patch Changes
+
+- Nearby rooms appear automatically in the channel list. The game caches its release in the background and starts a local CPU match through Create when the room directory is unavailable.
+- Publish main commit `ed2a752da61454f1e8ee3d29eefd64afa6825841`.
+
 ## 2026.12.4-13.7.46
 
 ### Patch Changes
