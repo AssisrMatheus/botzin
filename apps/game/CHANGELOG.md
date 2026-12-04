@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.12.4-21.42.13
+
+### Patch Changes
+
+- The camera now follows the mouse in the same frame it moves, on your own turn, in free look and in the orbit camera. Room matches with several players draw smoother motion between simulation steps.
+- Publish main commit `76ead6553cc36ea0573f6ed5cd60b9ebf4ccbb6b`.
+
 ## 2026.12.4-20.19.23
 
 ### Patch Changes
