@@ -90,7 +90,10 @@ const v8Flags = () => {
  * Linux runs drop the display variables and let agent-browser start Xvfb. Set `BOTZIN_HEADLESS` to keep the caller's
  * display (macOS and Windows never need this).
  */
-const browserEnvironment = (mode: GpuMode) => {
+const browserEnvironment = (
+  mode: GpuMode,
+  extraArgs: readonly string[] = []
+) => {
   const env = { ...process.env };
 
   if (process.platform === 'linux' && mode === 'real') {
@@ -113,6 +116,13 @@ const browserEnvironment = (mode: GpuMode) => {
     env.AGENT_BROWSER_ARGS = callerArgs.includes('--mute-audio')
       ? callerArgs
       : [callerArgs, '--mute-audio'].filter(Boolean).join('\n');
+  }
+
+  // T-552: extra browser switches of one harness go after the mode's own, which they never replace.
+  if (extraArgs.length > 0) {
+    env.AGENT_BROWSER_ARGS = [env.AGENT_BROWSER_ARGS, ...extraArgs]
+      .filter(Boolean)
+      .join('\n');
   }
 
   const jsFlags = v8Flags();
@@ -149,12 +159,15 @@ const isHttp = (value: string) => /^https?:\/\//u.test(value);
  */
 export const createBrowser = ({
   adapter = true,
+  extraArgs = [],
   launchArgs = [],
   onboarded = true,
   realDisplay = false,
   webgpu = true
 }: {
   adapter?: boolean;
+  /** Browser switches added after the mode's own (`AGENT_BROWSER_ARGS`), never replacing them (T-552). */
+  extraArgs?: string[];
   launchArgs?: string[];
   /** `false` leaves the profile without a starting experience, so the onboarding screen opens (T-549). */
   onboarded?: boolean;
@@ -211,7 +224,7 @@ export const createBrowser = ({
         ...args
       ],
       {
-        env: browserEnvironment(mode),
+        env: browserEnvironment(mode, extraArgs),
         stderr: 'pipe',
         stdout: 'pipe'
       }

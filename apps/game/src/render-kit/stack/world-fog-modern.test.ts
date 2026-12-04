@@ -310,12 +310,6 @@ describe('the underwater medium replaces the flat filter under the Modern fog (f
           calls.push(`add:${stage.id}`);
 
           return undefined;
-        },
-        /** Records a removal. */
-        removeStage: (id) => {
-          calls.push(`remove:${id}`);
-
-          return undefined;
         }
       },
       {
@@ -338,10 +332,7 @@ describe('the underwater medium replaces the flat filter under the Modern fog (f
     expect(calls).toEqual([`add:${UNDERWATER_FILTER_ID}`]);
     state.modern = true;
     sync.sync('water');
-    expect(calls).toEqual([
-      `add:${UNDERWATER_FILTER_ID}`,
-      `remove:${UNDERWATER_FILTER_ID}`
-    ]);
+    expect(calls).toEqual([`add:${UNDERWATER_FILTER_ID}`]);
     expect(state.submerged.at(-1)).toBe(true);
     expect(sync.isOn()).toBe(false);
     sync.sync('water');

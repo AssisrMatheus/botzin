@@ -35,7 +35,9 @@ export const LEVER_STRINGS = [
   'botzin-decal-commands',
   // T-220: the live timer and listener registry and the planted leak (`debug/live-registry.ts`, `debug/planted-leak.ts`).
   'botzin-live-registry',
-  'botzin-planted-leak'
+  'botzin-planted-leak',
+  // T-552: the stutter capture (`debug/stutter-capture.ts`).
+  'botzin-stutter-capture'
 ] as const;
 /** The string only the registry module holds: the positive control. */
 const REGISTRY_MARKER = 'botzin-levers-registry';

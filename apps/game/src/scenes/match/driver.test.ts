@@ -490,16 +490,126 @@ describe('a dropped entity', () => {
   });
 
   test('its meshes are told they are gone, so the renderer frees their render objects', () => {
-    const { driver, holders } = setup();
+    const { driver } = setup();
     let disposed = 0;
 
-    driver.place(snapshotOf(1, [entityOf(1, 'bot')]));
-    holders[0]?.traverse((node) => {
+    driver.place(snapshotOf(1, [entityOf(1, 'projectile')]));
+    driver.entities.get(1)?.holder.traverse((node) => {
       node.addEventListener('dispose', () => {
         disposed += 1;
       });
     });
     driver.place(snapshotOf(2, []));
+    expect(disposed).toBe(1);
+  });
+
+  // T-552: a dropped bot's view is parked: its meshes keep their render objects (and pipelines) until `dispose`.
+  test('a bot is parked for the next bot of its definition, put back to rest, kept by a restart and freed by dispose', () => {
+    const { driver, holders } = setup();
+    let disposed = 0;
+
+    driver.place(snapshotOf(1, [entityOf(1, 'bot')]));
+    const holder = holders[0];
+    const mesh = holder?.children[0];
+
+    holder?.traverse((node) => {
+      node.addEventListener('dispose', () => {
+        disposed += 1;
+      });
+    });
+    if (mesh !== undefined) {
+      mesh.position.set(1, 2, 3);
+      mesh.visible = false;
+    }
+    driver.place(snapshotOf(2, []));
+    expect(disposed).toBe(0);
+    expect(holder?.parent).toBeNull();
+    driver.place(snapshotOf(3, [entityOf(5, 'bot')]));
+    expect(holders).toHaveLength(1);
+    expect(driver.holderOf(5)).toBe(holder);
+    expect(mesh?.position.toArray()).toEqual([0, 0, 0]);
+    expect(mesh?.visible).toBe(true);
+    // A restart parks the live bot too, and the restarted match takes the same view back.
+    driver.clear();
+    expect(disposed).toBe(0);
+    driver.place(snapshotOf(5, [entityOf(6, 'bot')]));
+    expect(holders).toHaveLength(1);
+    driver.dispose();
+    expect(disposed).toBe(1);
+  });
+
+  // spec: docs/specs/game/engine/shader-warm-up.md#the-stage
+  test('the warm-up stage keeps what it releases, once, through a restart until dispose: bots as parked views, the rest in the kept list (T-552)', () => {
+    const { driver, holders } = setup();
+    let disposed = 0;
+    const watched = new Set<Object3D>();
+    /** Counts the dispose events of the meshes under a holder (a pooled view comes back: each node is watched once). */
+    const watch = (holder: Object3D | undefined) => {
+      holder?.traverse((node) => {
+        if (watched.has(node)) return;
+        watched.add(node);
+        node.addEventListener('dispose', () => {
+          disposed += 1;
+        });
+      });
+    };
+
+    driver.place(
+      snapshotOf(1, [entityOf(1, 'bot'), entityOf(2, 'projectile')])
+    );
+    watch(holders[0]);
+    watch(driver.entities.get(2)?.holder);
+    driver.keepReleased(true);
+    driver.place(snapshotOf(2, []));
+    driver.keepReleased(false);
+    // The bot is parked (its own owner), the projectile's ball is in the kept list: nothing is freed.
+    expect(disposed).toBe(0);
+    expect(driver.retained()).toEqual({ kept: 1, parked: 1 });
+    expect(holders[0]?.parent).toBeNull();
+
+    // A second stage (the benchmark's next trial) keeps nothing more: its projectile is freed at once.
+    driver.place(snapshotOf(3, [entityOf(3, 'projectile')]));
+    watch(driver.entities.get(3)?.holder);
+    driver.keepReleased(true);
+    driver.place(snapshotOf(4, []));
+    driver.keepReleased(false);
+    expect(disposed).toBe(1);
+
+    // `clear` (a restart) keeps both owners: the parked bot and the kept ball, so the restarted match compiles nothing.
+    driver.clear();
+    expect(disposed).toBe(1);
+    expect(driver.retained()).toEqual({ kept: 1, parked: 1 });
+
+    // `dispose` frees both: the kept ball and the parked bot, then the projectile pool frees its idle view (the same
+    // pooled ball) once more.
+    driver.dispose();
+    expect(disposed).toBe(4);
+    expect(driver.retained()).toEqual({ kept: 0, parked: 0 });
+  });
+
+  // spec: docs/specs/game/engine/shader-warm-up.md#the-stage
+  test('a weapon mounted on a bot the stage parked is kept, not freed, when the view is handed out again (T-552)', () => {
+    const { driver, holders } = setup();
+    let disposed = 0;
+
+    driver.place(snapshotOf(1, [entityOf(1, 'bot')]));
+    const weapon = new Group();
+    const weaponMesh = new Mesh();
+
+    weapon.userData.mountedShape = true;
+    weapon.add(weaponMesh);
+    holders[0]?.add(weapon);
+    weaponMesh.addEventListener('dispose', () => {
+      disposed += 1;
+    });
+    driver.keepReleased(true);
+    driver.place(snapshotOf(2, []));
+    driver.keepReleased(false);
+    driver.place(snapshotOf(3, [entityOf(5, 'bot')]));
+    expect(driver.holderOf(5)).toBe(holders[0]);
+    expect(weapon.parent).toBeNull();
+    expect(disposed).toBe(0);
+    driver.dispose();
     expect(disposed).toBe(1);
   });
 
@@ -1057,7 +1167,8 @@ describe('the disposer', () => {
     expect(driver.weaponShape('SingleCannon')).toBeUndefined();
   });
 
-  test('after a restart (clear) the entity count is back to baseline and a new match builds its views anew', () => {
+  // T-552: a restart parks the bots, and the restarted match takes their views back instead of building new ones.
+  test('after a restart (clear) the entity count is back to baseline and the new match takes the parked views back', () => {
     const { driver, holders } = setup();
 
     driver.place(snapshotOf(1, [entityOf(1, 'bot')]));
@@ -1066,7 +1177,19 @@ describe('the disposer', () => {
     expect(holders[0]?.parent).toBeNull();
     driver.place(snapshotOf(1, [entityOf(1, 'bot')]));
     expect(driver.entities.size).toBe(1);
-    expect(holders).toHaveLength(2);
+    expect(holders).toHaveLength(1);
+  });
+
+  // T-552: each restarted bot takes back the view it had, so its detail levels' render objects already exist.
+  test('after a restart each bot, made in the same order, takes back its own view', () => {
+    const { driver } = setup();
+
+    driver.place(snapshotOf(1, [entityOf(1, 'bot'), entityOf(2, 'bot')]));
+    const first = [driver.holderOf(1), driver.holderOf(2)];
+
+    driver.clear();
+    driver.place(snapshotOf(1, [entityOf(1, 'bot'), entityOf(2, 'bot')]));
+    expect([driver.holderOf(1), driver.holderOf(2)]).toEqual(first);
   });
 });
 
@@ -1547,6 +1670,19 @@ describe('rollback correction smoothing (T-516)', () => {
     driver.step();
     driver.place(snapshotOf(5, [entityOf(1, 'bot', {}, 3)]));
     expect(holders[0]?.position.x).toBeCloseTo(2 + Math.exp(-1), 12);
+  });
+
+  // T-552: the warm-up stage's zero-time step leaves the correction and the frame's step time as they were.
+  test('a still step advances nothing and keeps the step time', () => {
+    const { driver, holders } = setup();
+
+    driver.place(snapshotOf(5, [entityOf(1, 'bot', {}, 4)]));
+    driver.place(snapshotOf(5, [entityOf(1, 'bot', {}, 3)]));
+    driver.stepTime.seconds = 0.1;
+    driver.stepStill();
+    expect(driver.stepTime.seconds).toBe(0.1);
+    driver.place(snapshotOf(5, [entityOf(1, 'bot', {}, 3)]));
+    expect(holders[0]?.position.x).toBeCloseTo(3, 12);
   });
 
   test('without a rollback the next tick draws the plain blend', () => {

@@ -263,7 +263,7 @@ session ([below](#the-net-session)) drives it:
 
 ## Assets
 
-The map and roster needed for the first frame finish loading before scene readiness. The `scene:ready` event starts roster weapon and combat-effect requests. Until those arrive, the driver can draw a plain projectile. Scope cancellation releases effects arriving after the match ends. Field items and deployed shapes request their models on first appearance.
+The map and roster needed for the first frame finish loading before scene readiness. The roster's weapon, projectile and combat-effect requests start with the warm-up, which waits for them and stages them (T-552; `scene:ready` starts them only when the warm-up is skipped). Until those arrive, the driver can draw a plain projectile. Scope cancellation releases effects arriving after the match ends. Field items and deployed shapes request their models on first appearance.
 
 `scenes/match/plan-assets.ts` is the match's `planAssets`. Both lanes are empty while the match fetches each file from
 the dev server's `/__dev/` routes ([asset-bundles.md](../engine/asset-bundles.md)); the world boot (T-389) and the dev
@@ -433,7 +433,7 @@ ground drop of a grounded bot's drawn body and, in its default `ik` mode, the le
 reads sees. The GPU-bound parts come in as capabilities (the bot
 model and its animator, the shadows, the effects' projectile, the lighting, the two shape loaders, the plates and label
 sinks, the scene), so a test drives it with fakes. The body creates one driver after the effects and disposes it with the match.
-The driver places deployed walls by their source shape, applies each bot’s fade to its own mesh materials and mounts each image on its authored player socket. Animated projectile instances use the primary or child projectile’s shape.
+The driver places deployed walls by their source shape, applies each bot’s fade through its kept fade twins ([render-kit](../engine/render-kit.md#materials)) and mounts each image on its authored player socket. Animated projectile instances use the primary or child projectile’s shape.
 
 It also takes `peaks` (`inFlightPeaks(content)`, `scenes/match/data/in-flight-data.ts`) and a growth `log`.
 Its item and weapon loaders are `createShapeLoaders({ gpu, ktx, lighting })` (`scenes/match/shape-loaders.ts`, T-390):
@@ -487,6 +487,18 @@ offset. This also applies when the incoming bot has the same id.
 - **Drop.** `dropIfGone` releases the shadow slot, the projectile shape and the holder (the lighting forgets it, its
   meshes get a `dispose` event so the renderer frees their render objects, the scene drops it) and gives the pooled view back, removes the label and the
   plate, and forgets the id. Each is released once.
+- **Parked bot views** (T-552). A dropped bot is parked instead, up to `MAX_PARKED_BOTS` per definition: its shadow slot
+  is freed with `release(true)` (its meshes keep their render objects), its fade ends, its drones park (`BotDrones.park`:
+  hidden, kept in the match), the lighting forgets the holder and the scene drops it, but no mesh gets a `dispose`. The
+  next bot of that definition takes the parked view back: `captureShapeRest` (taken when the instance was made) puts every
+  node's place, turn, scale and visibility back and takes off the weapon mounted since (its meshes get a `dispose`,
+  except on a view the warm-up stage parked: that weapon goes to the stage's kept list, see
+  [shader warm-up](../engine/shader-warm-up.md#the-stage), "Kept for play"),
+  and the detail level is shown afresh, so it draws as a new instance; it gets a new animator, ground drop, shadow slot
+  and plate. A respawn so builds no new instance, material or pipeline. A drone whose mask bit clears parks the same way
+  and is taken back when the bit is set again. `clear` (a restart) parks the live bots too and keeps every parked view
+  and the kept stage meshes, so the restarted match builds no pipeline and the counts after a restart equal the first
+  start's; `dispose` frees them all (`retained()`: `{ kept, parked }`, back to 0).
 - **Shapes.** `weaponModelFor(key)` answers the weapon shape once loaded and starts one load per key on the first request
   (`startWeaponLoad(mounted, shape)`; it holds no closure over the key, so a call that asks again allocates nothing, P1 of
   T-360). A failed load is remembered as `null` and not retried. The item shape loads on the first item.
@@ -663,7 +675,7 @@ a touchpad's pan and the pad's right stick and D-pad all pass through `mouseAmou
 - `packages/sim/src/net/resume.rs` the hand-over format, merged by `NetSession::merge_resume` in `packages/sim/src/net/session.rs`
 - `apps/game/src/scenes/match/correction-smoothing.ts`, `correction-params.ts` the rollback correction smoothing and its `netSmoothing` levers (T-516)
 - `packages/sim/src/net/correction_fixture_tests.rs` the writer of the correction smoothing's recorded frames (T-516)
-- `apps/game/src/scenes/match/driver.ts` the match's entity driver: views on first sight, placement, the appeared and disappeared lists, the dev pose and the shape loads (T-382)
+- `apps/game/src/scenes/match/driver.ts` the match's entity driver: views on first sight, placement, the appeared and disappeared lists, the dev pose and the shape loads (T-382), each shape registered with the warm-up queue before use and the stage's released meshes kept (T-552)
 - `apps/game/src/scenes/match/effect-triggers.ts` the match's effect triggers: the cannon's (wind, control object, trails, explosion and blow-up events), the footprint steps, the lightning wiring and ground ray, and the drive of the effect parts in one order (T-386)
 - `apps/game/src/scenes/match/singlecannon-effects.ts` the cannon's effects built from the render kit's effect kits and the match's datablocks (T-386)
 - `apps/game/src/scenes/match/explosion-director.ts` the match's explosion rules (T-386)

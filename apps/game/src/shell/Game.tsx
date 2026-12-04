@@ -13,6 +13,7 @@ import type { LiveRegistry } from '../debug/live-registry.ts';
 import type { SandboxCommands } from '../debug/sandbox-controls.ts';
 import type { ScenarioCommands } from '../debug/scenario-command.ts';
 import type { SimCommands, SimDebugSeam } from '../debug/sim-commands.ts';
+import type { StutterCapture } from '../debug/stutter-capture.ts';
 import type { GpuSeam, TexturesSeam } from '../engine/engine.ts';
 import type { PageParams } from '../pages/_page-params.ts';
 import type { Engine } from '../renderer/engine.ts';
@@ -86,6 +87,8 @@ type DebugHandle = (
   scenario?: ScenarioCommands;
   /** The simulation debug commands (T-183): place a bot, spawn an item, kill or destroy a bot. */
   sim?: SimCommands;
+  /** The stutter capture's commands (T-552): start, stop, mark, status and the JSON-lines dump. */
+  stutter?: StutterCapture['commands'];
   /** The renderer's texture quality and the world files it refused for having no KTX2 form (strict KTX2 acceptance). */
   textures?: TexturesSeam;
 };
@@ -233,6 +236,15 @@ export const Game = (props: {
             : undefined;
 
         stopLive = live?.uninstall;
+
+        // T-552: the stutter capture wraps the GPU, decode and input calls before the engine creates its device, so every
+        // pipeline and texture creation goes through it. Same literal gate (INV-LEVERS-002); it records only on `start`.
+        const stutter =
+          (import.meta.env.DEV || import.meta.env.MODE === 'debug') && url.debug
+            ? (
+                await import('../debug/stutter-capture.ts')
+              ).installStutterCapture()
+            : undefined;
 
         // The lever registry loads behind the same gate (ADR 0019 Decision 4.2). The engine's groups bind here; the match
         // binds its own through `debug.levers` before applying the starting `?levers=` settings. The
@@ -419,6 +431,10 @@ export const Game = (props: {
 
           if (live !== undefined) {
             handle.live = live;
+          }
+
+          if (stutter !== undefined) {
+            handle.stutter = stutter.commands;
           }
 
           if (

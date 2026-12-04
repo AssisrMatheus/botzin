@@ -7,6 +7,8 @@ import {
   cubeTexture,
   type pass,
   renderOutput,
+  select,
+  uniform,
   vec4
 } from 'three/tsl';
 import {
@@ -15,11 +17,13 @@ import {
   type ColorSpace,
   HalfFloatType,
   type Node,
+  type Object3D,
   type PerspectiveCamera,
   RenderPipeline,
   type Scene,
   type TextureNode,
   type ToneMapping,
+  type UniformNode,
   UnsignedByteType,
   type WebGPURenderer
 } from 'three/webgpu';
@@ -34,7 +38,9 @@ import type { LightingContribution } from './lighting-contributions.ts';
 import type { SceneLighting } from './scene-lighting.ts';
 import type { LayerFogUniforms } from './world-fog-layers-node.ts';
 
+import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 import { stepFoliageWind } from '../world/foliage-wind.ts';
+import { compileObjectInPass } from './compile-object.ts';
 import {
   createDynamicResolution,
   inspectorGpuSample
@@ -197,8 +203,8 @@ export const createPipeline = ({
   let bloom: ReturnType<typeof FEATURES.bloom.create> | undefined;
   /** Instances replaced by a switch, freed once the next frame has drawn. */
   let retired: { readonly dispose: () => void }[] = [];
-  // Off until the effects move their additive layers in (`scenes/match/singlecannon-effects.ts`), so a match without them pays nothing.
-  let exactAdditive = false;
+  // Match worlds prepare this uniform before warm-up. Other render-kit scenes can use the scene colour directly.
+  let exactAdditive: undefined | UniformNode<'bool'>;
 
   const context: StageContext = {
     camera,
@@ -422,9 +428,15 @@ export const createPipeline = ({
         chain.feature.scenePass
       );
 
-      return exactAdditive
-        ? chain.additive.composite(color, frame.lightingModel === 'realtime')
-        : color;
+      if (exactAdditive === undefined) return color;
+      return select(
+        exactAdditive,
+        chain.additive.composite(
+          color,
+          frame.lightingModel === 'realtime'
+        ) as Node<'vec4'>,
+        color as Node<'vec4'>
+      );
     }
   });
   // The overlay layers are composited over the frame after the `display` slot (T-457), so no display effect (grade,
@@ -551,8 +563,15 @@ export const createPipeline = ({
     }
   };
 
+  let graphRevision = 0;
+  let lastRebuildAt = 0;
+
   /** Rebuilds the output node from the enabled stages and tells the pipeline to compile it again. */
   const rebuild = () => {
+    if (DEBUG_BUILD) {
+      graphRevision += 1;
+      lastRebuildAt = performance.now();
+    }
     pipeline.outputNode = overlays.composite(
       stages.compose(chain.feature.scenePass, context) as Node<'vec4'>
     );
@@ -614,8 +633,23 @@ export const createPipeline = ({
 
       await ambient.bakeInitial(signal);
     },
+    /**
+     * Compiles one object's pipelines against the frame's own scene pass and, when mounted, the pre-pass, one pass after
+     * the other, with each pass's target, MRT and context node (T-552, `compile-object.ts`); the warm-up queue compiles
+     * every shape loaded after ready through it before the shape is shown.
+     */
+    // spec: docs/specs/game/engine/shader-warm-up.md#the-queue
+    compileAsync: async (object: Object3D) => {
+      await compileObjectInPass(renderer, chain.feature.scenePass, object);
+      if (prePass !== undefined) {
+        await compileObjectInPass(renderer, prePass.prePass, object);
+      }
+    },
     /** What a test reads: the stages and slots, the scene target, the output settings, the fog and the lighting. */
-    describe: () => ({
+    describe: (includeGraphHistory = false) => ({
+      ...(DEBUG_BUILD && includeGraphHistory
+        ? { graphRevision, lastRebuildAt }
+        : {}),
       features: {
         bloom:
           bloom === undefined
@@ -734,6 +768,12 @@ export const createPipeline = ({
       chain.feature.dispose();
       outputFeature.dispose();
       overlays.dispose();
+    },
+    /**
+     * Dresses the Modern particle layers in the scene now (`particles.dressNow`), before a warm-up draws them (T-552).
+     */
+    dressParticles: () => {
+      particles.dressNow();
     },
     /** The frame inputs registry: the texture nodes of the built pieces, by name (frame.md, "The frame backbone"). */
     frameInputs: inputs,
@@ -890,7 +930,9 @@ export const createPipeline = ({
       // The Modern particles' sparks, flash lift, rain sheets and ripple stamps (T-465); nothing in Classic.
       particles.frame();
       // The additive pass at half resolution while the particles fade against the depth (T-450 final validator).
-      chain.additive.setHalf(exactAdditive && particles.halfAdditive());
+      chain.additive.setHalf(
+        exactAdditive?.value === true && particles.halfAdditive()
+      );
       // The volumetrics (T-462): real placed lamps and lava (T-463 static emitters excluding self-lit signs, T-517 Part
       // F; read only at `ultra`), the volumetric shadow map when due, then the fog volume's inject and integrate.
       volumetrics.setLamps(localLights.volumeStatics());
@@ -976,12 +1018,12 @@ export const createPipeline = ({
       customGrade = lut;
       modernGrade?.setCustom(lut);
     },
-    /** Turns the additive particles' exact accumulation on or off (ADR 0022) and rebuilds the graph. */
+    /** Turns the additive particles' exact accumulation on or off through its uniform (ADR 0022). */
     setExactAdditive: (enabled: boolean) => {
-      if (enabled !== exactAdditive) {
-        exactAdditive = enabled;
+      if (exactAdditive === undefined) {
+        exactAdditive = uniform(enabled);
         rebuild();
-      }
+      } else exactAdditive.value = enabled;
     },
     /**
      * Applies a preset's features at a frame boundary (ADR 0018 Decision 1.4). Bloom on builds a scene pass with MRT

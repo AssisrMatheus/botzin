@@ -7,6 +7,7 @@ import { Mesh, MeshBasicNodeMaterial, SphereGeometry } from 'three/webgpu';
 
 import type { CpuTuningPort } from '../../debug/cpu-levers.ts';
 import type { attachInspector } from '../../debug/dev-inspector.ts';
+import type { attachStutterMatch } from '../../debug/stutter-capture.ts';
 // The match scene's module: the one definition the registry loads. `resolve` and `planAssets` are the scene's own
 // (T-378); `create` composes the match from the scene's own modules on the engine's renderer (T-393 deleted the old
 // one-file body): the world, the HUD, the sim loop, the entity driver, the camera rig, the effects,
@@ -125,6 +126,7 @@ import { createSpectatorView } from './spectator-view.ts';
 import { createDispose, createFailBoot } from './teardown.ts';
 import { createTickFanout } from './tick-fanout.ts';
 import { frameStage } from './warm-up-camera.ts';
+import { createWarmUpQueue } from './warm-up-queue.ts';
 import { rosterOf } from './warm-up-stage.ts';
 import { gpuIdle, warmUpMatch } from './warm-up.ts';
 import { createMatchWorld } from './world.ts';
@@ -163,6 +165,8 @@ export type CreateMatchBody = (
 export type DebugParts = {
   readonly inspector: ReturnType<typeof attachInspector> | undefined;
   readonly seamModule: typeof DebugSeamModule | undefined;
+  /** The stutter capture's feed (T-552): present in a debug session whose shell installed the capture. */
+  readonly stutter?: ReturnType<typeof attachStutterMatch>;
   readonly timing: ReturnType<typeof createGpuTiming> | undefined;
   readonly uniformTracker: ReturnType<typeof trackUniformGroups> | undefined;
 };
@@ -235,7 +239,17 @@ export const loadDebugParts = async (
     ? trackUniformGroups(renderer.info)
     : undefined;
 
-  return { inspector, seamModule, timing, uniformTracker };
+  // T-552: the stutter capture's feed (the loop's frames, each tick's events), debug sessions only.
+  const stutter =
+    DEBUG_BUILD && context.debug !== undefined
+      ? (await import('../../debug/stutter-capture.ts')).attachStutterMatch({
+          events: context.events,
+          loop: context.loop,
+          renderer
+        })
+      : undefined;
+
+  return { inspector, seamModule, stutter, timing, uniformTracker };
 };
 
 /**
@@ -353,7 +367,7 @@ export const composeMatch = async (
 
   const debugPerformance = import.meta.env.DEV && debugParams.performance;
   // The Inspector, the GPU timing, the debug seam and the uniform tracker: debug builds only (`loadDebugParts`).
-  const { inspector, seamModule, timing, uniformTracker } =
+  const { inspector, seamModule, stutter, timing, uniformTracker } =
     await modules.loadDebugParts(
       context,
       debugPerformance,
@@ -698,6 +712,18 @@ export const composeMatch = async (
   const deployedShapes = deployedShapeUrls(content);
   // The room roster's bots and weapons, staged by the warm-up (T-503).
   const stageRoster = rosterOf(seats.clients);
+  // The match's warm-up queue (T-552): every shape the driver loads uploads its textures and compiles before it is used.
+  // spec: docs/specs/game/engine/shader-warm-up.md#the-queue
+  const warmQueue = createWarmUpQueue({
+    /** Compiles one instance against the frame's scene pass and pre-pass (`render-kit/stack/compile-object.ts`). */
+    compile: (object) => pipeline.compileAsync(object),
+    /** Uploads one texture ahead of the first frame that samples it. */
+    initTexture: (texture) => {
+      renderer.initTexture(texture);
+    }
+  });
+
+  disposer.add(warmQueue.dispose);
   const driver = modules.createMatchDriver<BotInstance>({
     /** The plain ball a projectile with no shape of its own is drawn as. */
     ball: () => new Mesh(projectileGeometry, projectileMaterial),
@@ -785,6 +811,7 @@ export const composeMatch = async (
       return bounds && facts ? { ...bounds, ...facts } : undefined;
     },
     shadows: projectedShadows,
+    warmQueue,
     weaponsAvailable: manifest.weapons
   });
   const { presentation } = driver;
@@ -1075,15 +1102,35 @@ export const composeMatch = async (
   });
 
   matchEffects.attachWorldEmitters(cells.worldEmitters);
+  /**
+   * The roster's weapons (with their projectiles) and the combat effects, started once and awaited before the warm-up, so
+   * the stage compiles them under the loading overlay instead of the first weapon select, shot or explosion compiling them
+   * in play (T-552, causes 1 and 9).
+   */
+  let combatLoad: Promise<void> | undefined;
+  /** Starts the combat content's load once and resolves when it settled (a failed load leaves the plain ball). */
+  const loadCombat = () => {
+    combatLoad ??= (async () => {
+      for (const weapon of stageRoster.weapons) driver.weaponModelFor(weapon);
+      // A failed shape load leaves its shape out (the plain ball, no weapon), as a load in play did.
+      await Promise.all([
+        prefetchCombat(),
+        driver.loaded().catch(() => undefined)
+      ]);
+    })();
+
+    return combatLoad;
+  };
+
   context.events.on('scene:ready', () => {
     lane = 'prefetch';
-    for (const weapon of stageRoster.weapons) driver.weaponModelFor(weapon);
     void modules.loadFootprintTextures(combatTextures).then((loaded) => {
       if (context.signal.aborted) {
         for (const map of Object.values(loaded)) map?.dispose();
       } else decals.attachTextures(loaded);
     });
-    void prefetchCombat();
+    // A scene that reaches readiness without its warm-up (`?skipwarmup`) still loads the combat content.
+    void loadCombat();
     lane = 'deferred';
   });
 
@@ -1096,8 +1143,10 @@ export const composeMatch = async (
     matchEffects,
     simLoop,
     snowWind: matchWorld.snowWind,
-    sound
+    sound,
+    tap: stutter?.tap
   });
+  if (stutter !== undefined) disposer.add(stutter.dispose);
 
   // Everything built since the GUI font, for a start that fails below.
   built.push(
@@ -1354,8 +1403,23 @@ export const composeMatch = async (
     world: matchWorld
   });
 
-  /** Compiles the match's pipelines before its first visible frame (and before each benchmark trial). */
-  const warmMatch = (signal: AbortSignal) =>
+  /**
+   * Compiles the match's pipelines before its first visible frame (and before each benchmark trial), once the combat
+   * content has loaded (T-552).
+   */
+  const warmMatch = async (signal: AbortSignal) => {
+    await loadCombat();
+    if (signal.aborted) return;
+    // The Modern particle feature dresses each marked layer material (soft fade, lit smoke) in a sweep every 60 frames;
+    // dressed now, the warm-up compiles the programs play draws (T-552).
+    pipeline.dressParticles();
+    await warmLoaded(signal);
+    // The loading screen waits for every shape the warm-up loaded to be uploaded and compiled (owner 2026-12-04: "It's ok
+    // if loading takes longer.").
+    await warmQueue.drained();
+  };
+  /** The warm-up over the loaded match. */
+  const warmLoaded = (signal: AbortSignal) =>
     modules.warmUpMatch(
       {
         draw,
@@ -1428,15 +1492,14 @@ export const composeMatch = async (
             },
             spent
           }),
-          // The roster's weapons that deploy a shape (the wall gun's wall) are staged as that shape too (T-505).
-          roster: benchmark
-            ? {
-                ...stageRoster,
-                deployed: stageRoster.weapons.filter((weapon) =>
-                  deployedShapes.has(weapon)
-                )
-              }
-            : { botDefs: stageRoster.botDefs, requiredOnly: true, weapons: [] }
+          // Every match stages its whole roster: bots, weapons, projectiles, effects, care package items, and the weapons
+          // that deploy a shape (the wall gun's wall) as that shape too (T-505, T-552).
+          roster: {
+            ...stageRoster,
+            deployed: stageRoster.weapons.filter((weapon) =>
+              deployedShapes.has(weapon)
+            )
+          }
         },
         statics,
         /** The world emitters handler of this fake or option. */

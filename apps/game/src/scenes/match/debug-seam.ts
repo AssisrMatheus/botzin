@@ -882,7 +882,7 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
       return timing?.sampleCount(from) ?? 0;
     },
     /** The render pipeline's stages, target, output settings, fog and lighting (T-091; ADR 0015, decision 7). */
-    pipeline: () => pipeline.describe(),
+    pipeline: () => pipeline.describe(true),
     /**
      * Adds an identity stage in the `display` slot, turns it on and off again, and draws a frame each time (T-091):
      * proof that toggling a stage rebuilds the output node on the real renderer. Returns what `describe` said.
@@ -1097,6 +1097,8 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
     decals: decals.stats(),
     effects: deps.effects?.stats() ?? null,
     entities: driver.entities.size,
+    // The parked bot views and kept stage meshes the driver holds for their pipelines (T-552).
+    entityViews: driver.retained(),
     features: pipeline.ownedResources(),
     // The roots the lighting holds: a holder that left the match and stayed here is a leak (T-220).
     registered: lighting.describe().registered,

@@ -290,7 +290,13 @@ export const materialChecks = async (browser: Browser, url: string) => {
   const after = await browser.evaluate<PipelineReport>(
     'window.botzin.match.pipeline()'
   );
-  const optional = pipeline?.stages.filter((stage) => !stage.required) ?? [];
+  // The match installs its underwater composite once, before the warm-up, and switches it with a uniform (T-552: the
+  // output graph stays fixed during play), so it is the one optional stage that is always in the list and enabled.
+  const optional =
+    pipeline?.stages.filter(
+      (stage) => !stage.required && stage.id !== 'underwaterFilter'
+    ) ?? [];
+  const fixedStages = ['scene', 'output', 'underwaterFilter'];
 
   add(
     'pipeline: the slots run scene, volumetrics, godrays, resolve, bloom, output, display',
@@ -307,9 +313,12 @@ export const materialChecks = async (browser: Browser, url: string) => {
     `slots: ${JSON.stringify(pipeline?.slots)}`
   );
   add(
-    'pipeline: the scene and output stages are on and required, and no optional stage is enabled',
-    pipeline?.stages.map((stage) => stage.id).join() === 'scene,output' &&
-      pipeline.stages.every((stage) => stage.enabled && stage.required) &&
+    'pipeline: the scene and output stages are on and required, the fixed underwater composite is on, and no other optional stage is enabled',
+    pipeline?.stages.map((stage) => stage.id).join() === fixedStages.join() &&
+      pipeline.stages.every(
+        (stage) =>
+          stage.enabled && (stage.required || stage.id === 'underwaterFilter')
+      ) &&
       optional.every((stage) => !stage.enabled),
     `stages: ${JSON.stringify(pipeline?.stages)}`
   );
@@ -338,7 +347,8 @@ export const materialChecks = async (browser: Browser, url: string) => {
     probe?.added === true &&
       probe.observed.length === 2 &&
       probe.observed.every(Boolean) &&
-      after?.stages.filter((stage) => stage.enabled).length === 2,
+      after?.stages.filter((stage) => stage.enabled).length ===
+        fixedStages.length,
     `probe: ${JSON.stringify(probe)}`
   );
 

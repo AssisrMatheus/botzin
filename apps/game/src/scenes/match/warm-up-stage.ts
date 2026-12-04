@@ -24,6 +24,12 @@ export const STAGE_FRAMES = 6;
 export const STAGE_STEP_MS = 48;
 /** The opacity of the stage's faded bots: any value strictly between 0 (hidden) and 1 (no fade). */
 export const STAGE_FADE = 0.5;
+/**
+ * The drone mask of every stage bot: each slot its definition mounts (`droneMounts`; a bit with no mount draws nothing),
+ * so every roster drone shape loads and compiles here, opaque and faded, and goes to play with its parked bot view (T-552,
+ * measured: the first repair drone compiled four pipelines in play).
+ */
+export const STAGE_DRONES = 0xff_ff;
 
 /** What a match's roster needs on the stage. */
 export type StageRoster = Readonly<{
@@ -136,6 +142,7 @@ export const buildStage = (
       entityOf({
         at,
         defId,
+        droneMask: STAGE_DRONES,
         id,
         kind: 'bot',
         mountedWeapon: weapons.length === 0 ? null : (weapon ?? null),
@@ -156,6 +163,7 @@ export const buildStage = (
       entityOf({
         at,
         defId: opaque?.defId ?? '',
+        droneMask: STAGE_DRONES,
         id: claim(),
         kind: 'bot',
         mountedWeapon:
@@ -167,6 +175,23 @@ export const buildStage = (
       })
     );
   }
+
+  // The projected shadows have `MAX_SHADOWS` (8) slots, taken in placement order: the first bot of each definition and its
+  // faded twin go first, so each definition's opaque and blended shadow-bitmap pipelines compile here (T-552, measured:
+  // with the faded bots last they never got a slot, and their fade twins' blended bitmap pipelines compiled at the first
+  // play frame). Within the opaque and the faded bots the order stays as built.
+  const leaders = Math.min(botDefs.length, botCount);
+  const opaqueRow = entities.splice(0, botCount);
+  const fadedRow = entities.splice(0, botCount);
+
+  for (let index = 0; index < leaders; index += 1) {
+    const opaque = opaqueRow[index];
+    const faded = fadedRow[index];
+
+    if (opaque !== undefined) entities.push(opaque);
+    if (faded !== undefined) entities.push(faded);
+  }
+  entities.push(...opaqueRow.slice(leaders), ...fadedRow.slice(leaders));
 
   if (botCount > 0) {
     // `spawnTeleportEffect`'s burst (`RespawnTeleportExplosion`), drawn at each teleport and respawn.
@@ -321,9 +346,15 @@ export type StageDeps = Readonly<{
   camera: (center: Vec3, width: number) => () => void;
   /** The entity driver's own placement of a snapshot, its release, and the wait for the shapes it started loading. */
   driver: {
-    clear: () => void;
+    /**
+     * Keeps the render objects of the meshes the teardown releases, so the pipelines the stage compiled survive into play
+     * (T-552); absent in drivers that free them.
+     */
+    keepReleased?: (on: boolean) => void;
     loaded: () => Promise<void>;
     place: (snapshot: RenderSnapshot) => void;
+    /** Steps the entities by zero seconds, so the row's drones are placed and drawn (T-552); absent in fakes. */
+    stepStill?: () => void;
   };
   /** The cannon's effects as the stage starts them, or `undefined` when they did not load. */
   effects:
@@ -370,6 +401,7 @@ export const runStage = async (
     await deps.driver.loaded();
     if (signal.aborted) return;
     deps.driver.place(setup.snapshot);
+    deps.driver.stepStill?.();
 
     const { center, width } = stageFraming(setup);
 
@@ -383,15 +415,23 @@ export const runStage = async (
         deps.frame(setup.snapshot);
         effects?.advance(STAGE_STEP_MS);
         deps.driver.place(setup.snapshot);
+        deps.driver.stepStill?.();
       }
     });
   } finally {
     hud.clearFeedback();
     effects?.end();
     if (random !== undefined) effects?.randomState.restore(random);
-    // A placement of no entities drops the row's plates and labels as a tick without them does; then the pools are given back.
-    deps.driver.place({ ...setup.snapshot, entities: [] });
-    deps.driver.clear();
+    // A placement of no entities drops the row as a tick without them does: plates, labels and views go, pooled views go
+    // back to their pools. No `driver.clear()` after it (T-552): the placement already dropped every entity, and a clear
+    // also frees the views a driver parks for reuse (worker C's parked bot views), which would free their pipelines.
+    // The released meshes keep their render objects, and so their pipelines, for the match's life.
+    deps.driver.keepReleased?.(true);
+    try {
+      deps.driver.place({ ...setup.snapshot, entities: [] });
+    } finally {
+      deps.driver.keepReleased?.(false);
+    }
     restoreCamera?.();
   }
 };

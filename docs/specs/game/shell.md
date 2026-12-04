@@ -104,7 +104,11 @@ holds one container per element, the Classic scale layer (`MatchHud.tsx`) and th
 mounts with the match and its containers with it; every listener ends with it. The overlays it does not cover stay in
 `shell/hud/` (`ClassicHud.tsx`, `PureClassicHud.tsx`): the lag icon and crosshair (original bitmaps from the dev route),
 the wind speed and unit, the centre and bottom prints, and the markers of the canvas radar and wind arrow. The wind
-readout loads its bitmap font metrics and sheets from the game files of the pinned assets version in a release.
+readout loads its bitmap font metrics and sheets from the game files of the pinned assets version in a release. The
+centre- and bottom-print glyph sheets (`CenterPrint.tsx`) are fetched once per page in anonymous CORS mode, decoded
+into `blob:` object URLs held in a module-level cache shared by every dialog (so CSS `background-image` uses the
+cached object URL and never issues a second `no-cors` request), and preloaded when the match starts
+(`ClassicHud.tsx`) so the first message does not stall.
 The removed pieces (the bitmap bars, balance, charge, broadcast, clock, aim boxes, weapon name, tray, chat window and
 line, player list) took their styles (`.classic-slot`, `.chat-*`), their bitmaps (`top`, `bottom`, `powerbar`,
 `equilibrioprogress`, `hudfill`, `playerlistHudBorderArray`, the weapons' `_n` and `_d`, all off the dev route) and

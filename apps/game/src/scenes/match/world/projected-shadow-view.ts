@@ -696,8 +696,11 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
         pixelSize: slot.prepared.pixelSize,
         radius: slot.prepared.radius
       }),
-      /** Frees the slot and removes its layer from the caster's meshes. */
-      release: () => {
+      /**
+       * Frees the slot and removes its layer from the caster's meshes. `kept`: the caster lives on (a bot view parked for
+       * the next bot of its definition, T-552), so its meshes keep their render objects and three.js their pipelines.
+       */
+      release: (kept = false) => {
         if (slot.holder !== holder) {
           return;
         }
@@ -707,7 +710,7 @@ export const createProjectedShadows = (options: ProjectedShadowOptions) => {
         holder.traverse((node) => {
           node.layers.disable(slot.layer);
 
-          if ('isMesh' in node) {
+          if (!kept && 'isMesh' in node) {
             node.dispatchEvent({ type: 'dispose' } as never);
           }
         });

@@ -95,6 +95,16 @@ export const createDroneModels = (load: DroneDeps['load']) => {
       }
 
       return known instanceof Promise || known === null ? undefined : known;
+    },
+    /** The loads still running, for the warm-up stage's wait (T-552). */
+    pending: (): Promise<void>[] => {
+      const running: Promise<void>[] = [];
+
+      for (const template of templates.values()) {
+        if (template instanceof Promise) running.push(template);
+      }
+
+      return running;
     }
   };
 };
@@ -111,6 +121,8 @@ type Slot = {
   fade: ReturnType<typeof createActorFade> | undefined;
   readonly follow: DroneFollow;
   readonly mount: DroneMount;
+  /** The slot's drone while its bit is off (T-552): hidden in the match, its render objects and fade twins kept for the next time. */
+  parked: DroneInstance | undefined;
   readonly target: Float64Array;
   readonly time: Float64Array;
   readonly url: string | undefined;
@@ -160,6 +172,7 @@ export class BotDrones {
       fade: undefined,
       follow: new DroneFollow(),
       mount,
+      parked: undefined,
       target: new Float64Array(3),
       time: new Float64Array(1),
       url: droneModelUrl(mount.shape)
@@ -201,9 +214,29 @@ export class BotDrones {
     }
   }
 
-  /** Takes every drone out of the match. */
+  /** Takes every drone out of the match, the parked ones too. */
   dispose() {
     this.sync(0);
+
+    for (const slot of this.slots) {
+      slot.fade?.dispose();
+      slot.fade = undefined;
+
+      if (slot.parked !== undefined) {
+        this.deps.release(slot.parked.holder);
+        slot.parked = undefined;
+      }
+    }
+  }
+
+  /**
+   * Parks every drone (T-552): a bot view kept for the next bot of its definition keeps its drones, hidden, and starts
+   * again as a new `BotDrones` would (no pose yet, drawn).
+   */
+  park() {
+    this.sync(0);
+    this.placed = false;
+    this.visible = true;
   }
 
   /**
@@ -255,9 +288,9 @@ export class BotDrones {
       if (opacity < 1) {
         slot.fade ??= createActorFade();
         slot.fade.update(slot.drone.holder, opacity);
-      } else if (slot.fade !== undefined) {
-        slot.fade.dispose();
-        slot.fade = undefined;
+      } else {
+        // T-552: the twins stay with the drone, hidden, for its next fade.
+        slot.fade?.end();
       }
     }
   }
@@ -282,9 +315,11 @@ export class BotDrones {
       const wanted = (mask & slot.bit) !== 0;
 
       if (!wanted && slot.drone !== undefined) {
-        slot.fade?.dispose();
-        slot.fade = undefined;
-        this.deps.release(slot.drone.holder);
+        // T-552: the drone waits, hidden and in the match, for its slot to come back: no new instance, render object or
+        // pipeline at the next spawn.
+        slot.fade?.end();
+        slot.drone.view.setVisible(false);
+        slot.parked = slot.drone;
         slot.drone = undefined;
       }
 
@@ -296,7 +331,20 @@ export class BotDrones {
       } else if (slot.drone === undefined && slot.url !== undefined) {
         const template = this.models.get(slot.url);
 
-        if (template !== undefined) {
+        const parked = slot.parked;
+
+        if (parked !== undefined) {
+          slot.parked = undefined;
+          slot.drone = parked;
+          // As a new instance: its thread from the start (the sampler's clock is `slot.time`, reset when parked).
+          parked.mixer?.setTime(0);
+          slot.follow.snapTo(
+            this.bot[TRANSFORM_X] ?? 0,
+            this.bot[TRANSFORM_Y] ?? 0,
+            this.bot[TRANSFORM_Z] ?? 0,
+            this.bot[TRANSFORM_YAW] ?? 0
+          );
+        } else if (template !== undefined) {
           slot.drone = template.create();
           slot.follow.snapTo(
             this.bot[TRANSFORM_X] ?? 0,

@@ -79,6 +79,16 @@ export const NO_LEVEL = -1;
 /** The cell each mesh draws with: a mesh outside any fade has none and keeps every pixel. */
 const cells = new WeakMap<Object3D, FadeCell>();
 
+/**
+ * Draws `twin` with the detail-fade cell of `source` (T-552): an actor fade's faded twin of a mesh dithers with its level
+ * exactly as the mesh would. A source outside any level fade leaves the twin without a cell (every pixel kept).
+ */
+export const shareDetailFadeCell = (twin: Object3D, source: Object3D) => {
+  const cell = cells.get(source);
+
+  if (cell !== undefined) cells.set(twin, cell);
+};
+
 /** Makes a fade with no level chosen yet. */
 export const createLevelFade = (): LevelFade => ({
   previous: Number.NaN,

@@ -253,7 +253,8 @@ describe('drones in the driver', () => {
     expect(clock).toEqual([0.5, 1]);
   });
 
-  test('clearing a bit removes that drone from the scene', async () => {
+  // T-552: a drone whose bit clears is parked, hidden, for the next time its slot comes back.
+  test('clearing a bit hides that drone and keeps it for the slot', async () => {
     const { driver, load, scene } = setup();
 
     driver.place(snapshotOf(1, [botOf(1, 3)]));
@@ -261,29 +262,49 @@ describe('drones in the driver', () => {
     driver.place(snapshotOf(2, [botOf(1, 3)]));
     driver.step();
     driver.place(snapshotOf(3, [botOf(1, 1)]));
-    expect(droneHolders(scene, driver)).toHaveLength(1);
+    const holders = droneHolders(scene, driver);
+
+    expect(holders).toHaveLength(2);
+    expect(holders.filter((holder) => holder.visible)).toHaveLength(1);
+    driver.place(snapshotOf(4, [botOf(1, 3)]));
+    expect(droneHolders(scene, driver)).toEqual(holders);
   });
 
-  test('a bot that leaves the snapshot takes its drones with it', async () => {
+  // T-552: the bot's view is parked for the next bot of its definition: it leaves the scene, its drones wait hidden.
+  test('a bot that leaves the snapshot parks its view and drones for the next bot of its definition', async () => {
     const { driver, events, load, scene } = setup();
 
     driver.place(snapshotOf(1, [botOf(1, 3)]));
     await load();
     driver.place(snapshotOf(2, [botOf(1, 3)]));
+    driver.step();
+    const drones = droneHolders(scene, driver);
+
     driver.place(snapshotOf(3, []));
+    expect(scene.children).toEqual(drones);
+    expect(drones.every((holder) => !holder.visible)).toBe(true);
+    expect(events.filter((event) => event === 'unregister')).toHaveLength(1);
+    driver.place(snapshotOf(4, [botOf(2, 3)]));
+    expect(droneHolders(scene, driver)).toEqual(drones);
+    // A restart parks the bot with its drones (hidden, still in the match); `dispose` frees them.
+    driver.clear();
+    expect(scene.children).toEqual(drones);
+    expect(drones.every((holder) => !holder.visible)).toBe(true);
+    driver.dispose();
     expect(scene.children).toHaveLength(0);
-    expect(events.filter((event) => event === 'unregister')).toHaveLength(3);
   });
 
-  test('clear and dispose release the drones and the drone shapes', async () => {
+  test('clear parks the drones with their bot, and dispose releases them and the drone shapes', async () => {
     const { driver, events, load, scene } = setup();
 
     driver.place(snapshotOf(1, [botOf(1, 3)]));
     await load();
     driver.place(snapshotOf(2, [botOf(1, 3)]));
+    driver.step();
     driver.clear();
-    expect(scene.children).toHaveLength(0);
+    expect(scene.children.every((holder) => !holder.visible)).toBe(true);
     driver.dispose();
+    expect(scene.children).toHaveLength(0);
     expect(events.filter((event) => event === 'model.dispose')).toHaveLength(2);
   });
 
@@ -324,13 +345,15 @@ describe('drones in the driver', () => {
     driver.step();
 
     const holder = droneHolders(scene, driver)[0];
-    /** The drone mesh's opacity. */
-    const opacityOf = () =>
-      ((holder?.children[0] as Mesh).material as MeshBasicMaterial).opacity;
+    const mesh = holder?.children[0] as Mesh;
+    /** The drone's faded twin (T-552), drawn in its mesh's place while the bot fades. */
+    const twin = () => mesh.children[0] as Mesh;
 
-    expect(opacityOf()).toBeCloseTo(0.25);
+    expect((twin().material as MeshBasicMaterial).opacity).toBeCloseTo(0.25);
+    expect(twin().visible).toBe(true);
     driver.place(snapshotOf(3, [botOf(1, 1, 'alive', 1)]));
-    expect(opacityOf()).toBe(1);
+    expect((mesh.material as MeshBasicMaterial).opacity).toBe(1);
+    expect(twin().visible).toBe(false);
     driver.place(snapshotOf(4, [botOf(1, 1, 'alive', 0)]));
     driver.step();
     expect(holder?.visible).toBe(false);

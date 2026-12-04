@@ -76,6 +76,8 @@
     "test:perf": "bun run e2e/perf.ts",
     "test:prod-atlases": "bun run e2e/prod-atlases.ts",
     "test:ssr": "astro build && bun run e2e/ssr-island.ts",
+    "test:stutter": "bun run e2e/stutter.ts",
+    "test:stutter:analyse": "bun run e2e/stutter-analyse.ts",
     "typecheck": "tsc --noEmit"
   },
   "type": "module",
