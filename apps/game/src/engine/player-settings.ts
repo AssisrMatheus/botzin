@@ -44,18 +44,24 @@ const volume = (value: unknown, fallback: number) =>
     ? Math.max(0, Math.min(MAX_VOLUME, value))
     : fallback;
 
-/** T-554: whether the profile's `onboarding` record says it chose the Classic experience. */
-const onboardedClassic = () => {
+/**
+ * T-554: the Positional audio value of a profile that never stored one. On for a profile with no `onboarding` record
+ * (it plays the Modern values) and for one that chose Modern; off for any other record, so a Classic profile and the
+ * browser harnesses (whose record is not a choice) keep the original's sound.
+ */
+// spec: docs/specs/game/engine/audio.md#positional-audio-setting
+const positionalAudioDefault = () => {
   try {
     const saved = readPlayerValue('onboarding', ONBOARDING_KEY);
-    if (saved === null) return false;
+    if (saved === null) return true;
     const value: unknown = JSON.parse(saved);
     return (
       typeof value === 'object' &&
       value !== null &&
-      Reflect.get(value, 'experience') === 'classic'
+      Reflect.get(value, 'experience') === 'modern'
     );
   } catch {
+    // A record that is not JSON is still a record: not Modern.
     return false;
   }
 };
@@ -87,7 +93,7 @@ const parseSettings = (data: object): PlayerSettings => {
     positionalAudio:
       typeof positionalAudio === 'boolean'
         ? positionalAudio
-        : !onboardedClassic(),
+        : positionalAudioDefault(),
     postProcessing:
       typeof postProcessing === 'boolean'
         ? postProcessing
@@ -124,7 +130,7 @@ export const readSavedPlayerSettings = () => {
 export const readPlayerSettings = () =>
   readSavedPlayerSettings() ?? {
     ...DEFAULT_SETTINGS,
-    positionalAudio: !onboardedClassic()
+    positionalAudio: positionalAudioDefault()
   };
 
 /** Stores the current preferences, retaining them in this page if storage is unavailable. */

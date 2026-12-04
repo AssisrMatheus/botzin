@@ -96,7 +96,7 @@ describe('player preferences', () => {
     expect(seen).toEqual([false]);
   });
 
-  // T-554: a stored profile without the field reads off after a Classic onboarding, else on.
+  // T-554: a stored profile without the field reads on with no onboarding record or a Modern one, else off.
   test('a stored profile without positionalAudio follows its onboarding record', () => {
     writePlayerSettings(readPlayerSettings());
     const key = [...entries.keys()].find((name) => name.includes('settings'));
@@ -107,6 +107,9 @@ describe('player preferences', () => {
     entries.set('botzin.onboarding.v1', '{"experience":"modern","version":1}');
     expect(readPlayerSettings().positionalAudio).toBe(true);
     entries.set('botzin.onboarding.v1', '{"experience":"classic","version":1}');
+    expect(readPlayerSettings().positionalAudio).toBe(false);
+    // The browser harnesses' record is not a choice: the original's sound.
+    entries.set('botzin.onboarding.v1', 'e2e');
     expect(readPlayerSettings().positionalAudio).toBe(false);
     entries.set(key, '{"footIk":true,"positionalAudio":true}');
     expect(readPlayerSettings().positionalAudio).toBe(true);

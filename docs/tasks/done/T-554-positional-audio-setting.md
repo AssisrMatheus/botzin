@@ -93,3 +93,13 @@ Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/
   are clean.
 - **Learned:** other tests in `audio.test.ts` never dispose their match, so a check through the resolved value sees
   their followers; counting followers before and after is the check that holds.
+
+### Follow-up: 2026-12-04, main loop (Fable)
+
+- **Tried:** the closing e2e run showed the harness profile (onboarding record `e2e`, no stored settings) would read
+  on, so the audio check's `inverse` filter (`e2e/audio.ts`) could not match the blimp loop. The default is now: on
+  with no onboarding record or a Modern one, off for any other record. This replaces the first Done-when line's rule.
+- **Oracle:** `bun test src/engine/player-settings.test.ts src/scenes/match/audio.test.ts
+src/shell/classic-menu/option-levers.test.ts` → 48 pass.
+- **Learned:** that e2e check (`{"blimp":0}`) already failed before T-554 in the closing runs of 2026-11-28 and
+  2026-11-30, so it does not yet confirm the fix in a browser.

@@ -78,7 +78,9 @@ blimp's engine loop (`SFX_Dirigible`, the tracked loop, `AudioActorHalfLooping3d
 - No other sound changes in either state.
 - A stored change applies to the running loop on the next tick (`onPlayerSettingsChange`); the match stops following
   when it is disposed. The panner is written only when the model changes, and nothing allocates per tick.
-- A stored profile without the field reads off when its `onboarding` record says `classic`, else on. Onboarding stores
+- A profile without the field reads on when it has no `onboarding` record or the record says `modern`, and off for any
+  other record: a Classic profile, and the browser harnesses, whose record (`e2e`) is not a choice, so their checks hear
+  the original's sound. Onboarding stores
   Classic off and Modern on ([classic-menu.md](../../ui/classic-menu.md#onboarding)).
 - Development and debug builds have the lever `audio.positional` (`setting`, `off`, `on`): `off` or `on` wins over the
   setting until the page reloads. A production build has no lever (INV-LEVERS-002).
