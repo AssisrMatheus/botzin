@@ -8,7 +8,7 @@
 // stock `m_matF_set_euler`, `mMath_C.cc:203-262`, same code at `bin:0x5a6520`). Since T-152 the simulation takes the
 // `Move` in those signs (`player_physics.rs` `look`), so `route` hands it the mouse deltas as they are.
 
-import type { RenderSnapshot } from '@botzin/snapshot/types';
+import type { EntityView, RenderSnapshot } from '@botzin/snapshot/types';
 import type { Object3D, PerspectiveCamera } from 'three/webgpu';
 
 import { Vector3 } from 'three/webgpu';
@@ -751,6 +751,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
   const readout = createModeReadout();
   /** What the rig reads of a snapshot, refilled in place. */
   const rigState = {
+    entity: undefined as EntityView | undefined,
     follow: false,
     id: null as null | number,
     kind: 'bot' as 'bot' | 'other',
@@ -879,6 +880,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
   const rigTarget = (snapshot: RenderSnapshot) => {
     const id = snapshot.camera.follow;
     const entity = id === null ? undefined : entityById(snapshot, id);
+    rigState.entity = entity;
     const projectile = entity?.kind === 'projectile';
     rigState.projectileControl =
       projectile &&
@@ -950,9 +952,25 @@ export const createMatchRig = (deps: MatchRigDeps) => {
   // Owner, 2026-12-04: remember only the local Move. Reconcile against the pose actually returned
   // for that tick before leading an interpolated body angle. A different tick or cut discards the lead.
   const routed = {
+    alive: false,
+    followed: null as null | number,
     free: false,
     id: null as null | number,
     pitch: 0,
+    tick: -1,
+    turn: -1,
+    visible: false,
+    yaw: 0
+  };
+
+  // The unshown difference between the last free-look draw and the tick head, in body-relative
+  // coordinates. Returning the mouse to body control must start from the eye the player saw.
+  const release = {
+    held: false,
+    id: null as null | number,
+    pitch: 0,
+    previousPitch: 0,
+    previousYaw: 0,
     tick: -1,
     turn: -1,
     yaw: 0
@@ -967,12 +985,16 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     // The sim locks the bots until `startTurn` (`game.cs:227`); the camera takes no look, free look, blimp or first person.
     routed.tick = -1;
     if (readyStage(snapshot)) {
+      release.tick = -1;
       return state.route(rigTarget(snapshot), NO_LOOK, false, false, false);
     }
 
     const view = controls.view();
 
     const target = rigTarget(snapshot);
+    routed.followed = snapshot.camera.follow;
+    routed.alive = target.entity?.life === 'alive';
+    routed.visible = (target.entity?.opacity ?? 0) > 0;
     routed.id = target.id;
     routed.tick = snapshot.tick + 1;
     routed.turn = snapshot.hud.turnNum;
@@ -982,6 +1004,23 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     routed.pitch = bodyLook ? quantiseAngle(sample.pitch) : sample.pitch;
     routed.yaw = bodyLook ? quantiseAngle(sample.yaw) : sample.yaw;
     routed.free = view.freeLook;
+
+    if (
+      !view.freeLook &&
+      target.kind === 'bot' &&
+      release.tick === snapshot.tick &&
+      release.turn === routed.turn &&
+      release.id === target.id
+    ) {
+      release.held = false;
+      release.previousYaw = release.yaw;
+      release.previousPitch = release.pitch;
+      release.yaw *= params.headDecay;
+      release.pitch *= 1 - params.headDecay;
+      release.tick = routed.tick;
+    } else {
+      release.tick = -1;
+    }
 
     return state.route(
       target,
@@ -1098,8 +1137,20 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     }
 
     state.attach(target);
+    // The same bot can respawn in place in the entity list. TeleportGun moves it when
+    // its outgoing fade first reaches zero (engineering::step), including during point orbit.
+    // Give that whole tick to the normal camera, even if more mouse events arrive after its first draw.
+    const entity = target.entity;
+    const cut =
+      routed.tick === snapshot.tick &&
+      entity?.kind === 'bot' &&
+      entity.life === 'alive' &&
+      ((routed.followed === entity.id && !routed.alive) ||
+        (entity.opacity === 0 &&
+          (routed.followed !== entity.id || routed.visible)));
     const pending =
       params.immediateLook &&
+      !cut &&
       !target.ready &&
       !waitingClient(snapshot) &&
       (deps.ownsLook?.(snapshot.hud.turnClient) ?? true) &&
@@ -1125,17 +1176,16 @@ export const createMatchRig = (deps: MatchRigDeps) => {
       chaseInput.blimp = cells[SAMPLE_BLIMP] ?? 0;
       chaseInput.pos = cells[SAMPLE_POS] ?? 0;
       chaseInput.yaw = holder.rotation.y + (cells[SAMPLE_HEAD_YAW] ?? 0);
-      const entity =
-        pending && target.id !== null
-          ? entityById(snapshot, target.id)
-          : undefined;
       if (
         pending &&
         entity?.life === 'alive' &&
         snapshot.hud.phase === 'active'
       ) {
+        // A released key does not rewind the last free-look Move. Its return starts when
+        // routeLook advances the head on the first body-controlled tick.
+        const freeMove = sameMove && routed.free;
         if (controls.view().freeLook) {
-          if (sameMove && routed.free && routed.yaw !== 0)
+          if (freeMove && routed.yaw !== 0)
             chaseInput.yaw = holder.rotation.y + state.headYaw(1);
           chaseInput.yaw =
             holder.rotation.y +
@@ -1143,14 +1193,43 @@ export const createMatchRig = (deps: MatchRigDeps) => {
               chaseInput.yaw - holder.rotation.y - pending.yaw,
               MAX_FREELOOK
             );
-          if (sameMove && routed.free && routed.pitch !== 0)
+          if (freeMove && routed.pitch !== 0)
             chaseInput.elevation = state.eyeElevation(1);
           chaseInput.elevation = clamp(
             chaseInput.elevation - pending.pitch,
             LOOK_LIMIT
           );
+          release.held = true;
+          release.tick = snapshot.tick;
+          release.id = target.id;
+          release.turn = snapshot.hud.turnNum;
+          release.yaw =
+            chaseInput.yaw -
+            holder.rotation.y +
+            quantiseAngle(pending.yaw) -
+            state.headYaw(1);
+          release.pitch =
+            chaseInput.elevation -
+            entity.curr.pitch +
+            quantiseAngle(pending.pitch) -
+            state.freePitch.current;
+          release.previousYaw = release.yaw;
+          release.previousPitch = release.pitch;
         } else {
           const { curr, prev } = entity;
+          const sameRelease =
+            release.tick === snapshot.tick &&
+            release.id === target.id &&
+            release.turn === snapshot.hud.turnNum;
+          const returning = state.freePitch;
+          const headAlpha =
+            freeMove || (sameRelease && release.held) ? 1 : snapshot.alpha;
+          if (headAlpha === 1)
+            chaseInput.yaw = holder.rotation.y + state.headYaw(1);
+          if (sameRelease)
+            chaseInput.yaw +=
+              release.previousYaw +
+              (release.yaw - release.previousYaw) * snapshot.alpha;
           const yawDelta = Math.atan2(
             Math.sin(curr.yaw - prev.yaw),
             Math.cos(curr.yaw - prev.yaw)
@@ -1173,12 +1252,15 @@ export const createMatchRig = (deps: MatchRigDeps) => {
             ) < 0.000001
               ? curr.pitch
               : prev.pitch + (curr.pitch - prev.pitch) * snapshot.alpha;
-          const returning = state.freePitch;
           chaseInput.elevation = clamp(
             pitch -
               quantiseAngle(pending.pitch) +
               returning.previous +
-              (returning.current - returning.previous) * snapshot.alpha,
+              (returning.current - returning.previous) * headAlpha +
+              (sameRelease
+                ? release.previousPitch +
+                  (release.pitch - release.previousPitch) * snapshot.alpha
+                : 0),
             LOOK_LIMIT
           );
         }
@@ -1260,6 +1342,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     camera,
     /** Cuts: the next draw shows the state with no blend from the old pose (INV-PLATFORM-007). */
     cut: () => {
+      release.tick = -1;
       routed.tick = -1;
       state.snap(controls.view().firstPerson);
     },

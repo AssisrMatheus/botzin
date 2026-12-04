@@ -34,3 +34,41 @@ Keep the visual camera responsive on the display frame while the deterministic s
 - Raw traces, suite logs and run record references are in the primary checkout's `work/camera-rate/result.md`.
 - Compared the real WASM match input blocks for ticks 0–399 in two additional real-time browser runs. The baseline loaded the changed shell modules from commit `25267010`. Both seats' 25,600 bytes matched exactly through all six turn phases, including firing.
 - Final RTX run records in the camera worktree: `25267010-847cc19b3106f74c` for camera follow, the 150-second stutter suite, WebRTC and relay (all PASS); `25267010-865458b588bc1eca` for Classic (rows 2–10 PASS, row 1 reproduces the recorded baseline at 22 and 21 LSB). Repository lint, format, typecheck and tests passed, including all 82 test tasks after supplying the worktree's original-data fixtures.
+
+### Validation (2026-12-04, claude-opus-5-5 re-architect) - FAIL
+
+- **Citations.** INV-PLATFORM-007 as amended on main (owner 2026-12-04, camera look is shell state). The new code cites
+  `camera-rigs.md#local-mouse-look`, the spec is updated, and the doc-links check passes (9913 citations, 0 broken).
+- **Oracle.** Records under `work/runs/3a706e5c-56e75da749a449d1/`, rerun because the worker's 25267010 keys predate
+  the commit:
+  - `val553-follow`: PASS.
+  - `val553-net`: PASS, 712 hashes equal.
+  - `val553-relay`: PASS, 758 equal.
+  - `val553-stutter`: PASS, 0 WebGPU errors.
+  - `val553-classic`: 9/10. Row 1 fails at 22 and 21 LSB, the same as the baseline.
+
+  All ran on nvidia/ampere. I recorded my own frames through the debug seam with no source patch
+  (`work/camera-rate/validator/`).
+- **Frames.** None compared. The Classic row 1 failure predates this work.
+- **Diff.**
+  - Q1: chase turns deviate at most 0.00028 rad from the mouse with the lever on, against 0.0755 with it off. Clamps,
+    orbit and turn start are smooth. Gap: free-look release at mid-tick α back-steps. At α = 0.59 the camera moves
+    −0.033 then +0.021 rad, because the non-free branch reverts to the α-sampled head and `freePitch`.
+  - Q2: the bot heading and aim are unchanged, and the camera leads the drawn bot by at most 0.218 rad.
+  - Q3: headless HEAD~1 vs HEAD over 400 ticks gives an identical 25,600 bytes, and nothing in the sim reads the
+    pending term.
+  - Q4: no preview on CPU seats, the waiting relay page, the projectile and item cameras, or a dead bot. Spectating
+    was not exercised.
+  - Q5: 0 repeated tick + alpha on both pages, and 665 confirmed hashes equal.
+  - Q6: 5 of 9 mutations survive: the ownsLook gate, the waiting gate, the orbit reconcile, the freePitch return and
+    the `routed.tick` match.
+- **Verdict.** FAIL. Remove the free-look release back-step and pin it with a test. Add tests that fail on the
+  ownership gates, the orbit reconcile, the freePitch return and the tick match. Full report:
+  `work/camera-rate/validator.md`.
+
+### Attempt 3, 2026-12-04, free-look release and cuts
+
+- Reproduced the validator's yaw reversal on the real clock. At a first post-release fraction of 0.33, yaw moved −0.05347 rad, then +0.02099 rad on the next draw. The revised handoff starts from the last drawn head, including any pending input at the free-look clamps. The first body-controlled tick returns that offset using the existing head decay.
+- Released at four tick fractions from 0.041 to 0.863. Before the next tick the camera held both angles exactly. When the first draw crossed the tick, the deviation from the interpolated return was below 0.000001 rad on both axes.
+- Recorded a sandbox respawn, a TeleportGun displacement, and a separate browser watching a public room. The cut recording exposed queued mouse input on the spawn tick. The rig now leaves the respawn and teleport transition ticks to ordinary camera placement.
+- Added tests for the free-look handoff, cuts, both ownership gates, orbit reconciliation, free-pitch return and stale Moves. Each of the validator's five previously surviving mutations now fails a targeted test. The real-time recordings, input-byte comparison and suite records are in the Round 2 section of the primary checkout's `work/camera-rate/result.md`.
