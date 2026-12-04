@@ -42,6 +42,10 @@ import {
 import { createPool } from '../../render-kit/pools/object-pool.ts';
 import { createActorFade } from '../../render-kit/shapes/node-materials.ts';
 import {
+  captureShapeRest,
+  type ShapeRest
+} from '../../render-kit/shapes/shape-rest.ts';
+import {
   createShapeView,
   TRANSFORM_STRIDE,
   TRANSFORM_X,
@@ -81,7 +85,7 @@ const itemLight = sharedItemLight();
 const ITEM_LIGHT_HEIGHT = 0.5;
 
 /** What the driver reads of a bot model's instance: its holder, its write methods and the bones the shadow follows. */
-export type DriverBot = Partial<Pick<BotInstance, 'model'>> &
+export type DriverBot = Partial<Pick<BotInstance, 'detail' | 'model'>> &
   Pick<BotInstance, 'bones' | 'holder' | 'rig' | 'view'>;
 
 /** The bot's animator as the driver uses it. */
@@ -212,7 +216,10 @@ export type ProjectileShape = {
 };
 
 /** A bot's projected shadow slot (T-216), released with the entity. */
-export type ShadowSlot = { release(): void };
+export type ShadowSlot = {
+  /** Frees the slot; `kept`: the caster's view is parked for reuse, so its meshes keep their render objects (T-552). */
+  release(kept?: boolean): void;
+};
 
 /** The shapes the driver loads: the field item, each projectile and each weapon, from the url it asks for. */
 export type ShapeLoaders = {
@@ -241,6 +248,10 @@ type ProjectileView = PooledView & { ball: Mesh | undefined };
 export class EntityObject {
   /** A bot's animator. */
   animator: EntityAnimator | undefined;
+  /** A bot's definition, the key of the parked views it goes back to. */
+  botDef: string | undefined = undefined;
+  /** A bot's rest state, put back when its parked view is handed out again. */
+  botRest: ShapeRest | undefined = undefined;
   /** The rollback correction's display offset and the poses it was last drawn between (T-516), made with the object. */
   correction = new Correction();
   /** A bot's drones, its enabled slots following it (`drones.ts`); `undefined` for a bot with no mounts. */
@@ -297,6 +308,16 @@ export class EntityObject {
 }
 
 const LIST_CAPACITY = 64;
+/** The most dropped bot views kept per definition (T-552): a room seats at most 10 bots, and a respawn takes one back. */
+const MAX_PARKED_BOTS = 10;
+
+/** A dropped bot's view, parked for the next bot of its definition (T-552). */
+type ParkedBot<Bot extends DriverBot> = {
+  readonly bot: Bot;
+  readonly drones: BotDrones | undefined;
+  readonly fade: ReturnType<typeof createActorFade> | undefined;
+  readonly rest: ShapeRest;
+};
 /** The longest step the ground drop eases by, seconds: a longer gap between draws is a stall (T-534). */
 const MAX_DROP_STEP_S = 0.1;
 /**
@@ -330,6 +351,10 @@ export const createMatchDriver = <Bot extends DriverBot>(
     weaponsAvailable
   } = deps;
   const entities = new Map<number, EntityObject>();
+  /** Dropped bots' views by definition, handed out again at the next spawn (T-552); `clear` frees them. */
+  const parkedBots = new Map<string, ParkedBot<Bot>[]>();
+  /** Each live bot entity's model instance, for `parkBot`. */
+  const botsOf = new WeakMap<EntityObject, Bot>();
   /** The snapshot's tick fraction `presentation.alpha` shows: a cell, as a store of a double into a field of the `Presentation` literal boxes it (T-400). */
   const presentationAlpha = new Float64Array(1);
   const presentation: Presentation = {
@@ -382,7 +407,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
   };
 
   /** Tells the renderer the meshes under a holder are gone, so it frees their render objects (and uniform buffers). */
-  const releaseMeshes = (holder: Group) => {
+  const releaseMeshes = (holder: Object3D) => {
     holder.traverse((node) => {
       if ('isMesh' in node) {
         node.dispatchEvent({ type: 'dispose' } as never);
@@ -642,6 +667,46 @@ export const createMatchDriver = <Bot extends DriverBot>(
     };
   };
 
+  /**
+   * Parks a dropped bot's view for the next bot of its definition (T-552): out of the scene and the lighting, its shadow
+   * slot freed, its fade ended and its drones parked, but its meshes, fade twins and drones keep their render objects, so
+   * a respawn builds no pipeline. Returns `false` for an entity that is not a bot, or when its definition already has
+   * {@link MAX_PARKED_BOTS} parked (then the caller releases it). `clear` frees every parked view.
+   */
+  const parkBot = (object: EntityObject) => {
+    const bot = botsOf.get(object);
+    const { botDef, botRest } = object;
+
+    if (bot === undefined || botDef === undefined || botRest === undefined) {
+      return false;
+    }
+
+    let list = parkedBots.get(botDef);
+
+    if (list === undefined) {
+      list = [];
+      parkedBots.set(botDef, list);
+    }
+
+    if (list.length >= MAX_PARKED_BOTS) {
+      return false;
+    }
+
+    object.shadow?.release(true);
+    object.fade?.end();
+    object.drones?.park();
+    lighting.unregister(object.holder);
+    object.holder.removeFromParent();
+    list.push({
+      bot,
+      drones: object.drones,
+      fade: object.fade,
+      rest: botRest
+    });
+
+    return true;
+  };
+
   /** Makes the object for an entity the snapshot introduces: a bot model with a label, a projectile ball or an item. */
   const createEntity = (entity: EntityView): EntityObject => {
     if (entity.kind === 'item' || entity.kind === 'staticShape') {
@@ -702,8 +767,20 @@ export const createMatchDriver = <Bot extends DriverBot>(
       });
     }
 
-    const bot = bots.create(entity.defId);
+    // T-552: a bot of a definition seen before takes a parked view (its meshes, fade twins and drones, with their render
+    // objects and so their pipelines), put back to rest exactly as a new instance is made.
+    const parked = parkedBots.get(entity.defId)?.pop();
+    const bot = parked?.bot ?? bots.create(entity.defId);
     const { holder } = bot;
+    const rest = parked?.rest ?? captureShapeRest(holder);
+
+    if (parked !== undefined) {
+      rest.restore(releaseMeshes);
+      if (bot.detail !== undefined) {
+        bot.detail.lod.autoUpdate = true;
+        bot.detail.show(0);
+      }
+    }
 
     // `Player::renderObject` and `renderMountedImage` fog the player and its weapon by the player origin's distance
     // (`bin:0x4a77b0`, `bin:0x4a7250`, `world-fog-shapes.ts`).
@@ -737,6 +814,11 @@ export const createMatchDriver = <Bot extends DriverBot>(
       shadow
     });
 
+    botsOf.set(object, bot);
+    object.botDef = entity.defId;
+    object.botRest = rest;
+    object.fade = parked?.fade;
+
     if (groundDrop !== undefined && bot.model !== undefined) {
       object.model = bot.model;
       object.ground = createBotGroundDrop();
@@ -744,7 +826,9 @@ export const createMatchDriver = <Bot extends DriverBot>(
     const mounts =
       droneModels === undefined ? [] : (droneMounts?.(entity.defId) ?? []);
 
-    if (droneModels !== undefined && mounts.length > 0) {
+    if (parked?.drones !== undefined) {
+      object.drones = parked.drones;
+    } else if (droneModels !== undefined && mounts.length > 0) {
       object.drones = new BotDrones(mounts, droneModels, {
         place: placeDrone,
         release: releaseHolder
@@ -974,12 +1058,14 @@ export const createMatchDriver = <Bot extends DriverBot>(
   /** Drops the entity object of an id the latest snapshot no longer holds (`place`'s second pass). */
   const dropIfGone = (object: EntityObject, id: number) => {
     if (object.seen !== placeEpoch) {
-      object.shadow?.release();
-      object.fade?.dispose();
-      object.shape?.release();
-      object.drones?.dispose();
-      releaseHolder(object.holder);
-      givePooledViewBack(object);
+      if (!parkBot(object)) {
+        object.shadow?.release();
+        object.fade?.dispose();
+        object.shape?.release();
+        object.drones?.dispose();
+        releaseHolder(object.holder);
+        givePooledViewBack(object);
+      }
       labels.remove(`bot-${String(id)}`);
       plates.remove(`bot-${String(id)}`);
       entities.delete(id);
@@ -1100,9 +1186,9 @@ export const createMatchDriver = <Bot extends DriverBot>(
         if (entity.opacity < 1) {
           object.fade ??= createActorFade();
           object.fade.update(object.holder, entity.opacity);
-        } else if (object.fade !== undefined) {
-          object.fade.dispose();
-          object.fade = undefined;
+        } else {
+          // T-552: the fade's twins stay with the bot, hidden, so its next teleport builds no pipeline.
+          object.fade?.end();
         }
       }
 
@@ -1226,8 +1312,16 @@ export const createMatchDriver = <Bot extends DriverBot>(
     }
   };
 
-  /** Releases every entity object: its shadow, its projectile shape and its holder, and empties the lists. */
+  /** Releases every entity object: its shadow, its projectile shape and its holder, the parked bot views, and empties the lists. */
   const clear = () => {
+    for (const list of parkedBots.values()) {
+      for (const parked of list) {
+        parked.fade?.dispose();
+        parked.drones?.dispose();
+        releaseHolder(parked.bot.holder);
+      }
+    }
+    parkedBots.clear();
     for (const object of entities.values()) {
       object.shadow?.release();
       object.fade?.dispose();

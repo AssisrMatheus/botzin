@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test';
-import { Group, Vector3, type WebGPURenderer } from 'three/webgpu';
+import {
+  BoxGeometry,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  Vector3,
+  type WebGPURenderer
+} from 'three/webgpu';
 
 import type { GroundHit } from './interior-ambient.ts';
 
@@ -62,4 +69,29 @@ test('an ambient actor keeps 0.5 with no ground, takes the ray hit, and casts ag
   expect(lighting.ambientColour(holder)?.toArray()).toEqual([0.1, 0.2, 0.3]);
   expect(lighting.ambientColour(new Group())).toBeUndefined();
   lighting.dispose();
+});
+
+// T-552: registering a root again (a pooled view) leaves its compiled materials alone; a flag that flips still rebuilds them.
+test('register bumps a material only when its mesh flags change', () => {
+  const lighting = createSceneLighting(
+    { shadowMap: { enabled: false } } as unknown as WebGPURenderer,
+    MATCH_LIGHTING
+  );
+  const material = new MeshBasicMaterial();
+  const mesh = new Mesh(new BoxGeometry(), material);
+  const holder = new Group();
+
+  holder.add(mesh);
+  lighting.setShadows(true);
+  lighting.register(holder, { cast: true, receive: true });
+  const compiled = material.version;
+
+  expect(mesh.castShadow).toBe(true);
+  expect(mesh.receiveShadow).toBe(true);
+  lighting.unregister(holder);
+  lighting.register(holder, { cast: true, receive: true });
+  expect(material.version).toBe(compiled);
+  lighting.setShadows(false);
+  expect(mesh.castShadow).toBe(false);
+  expect(material.version).toBeGreaterThan(compiled);
 });

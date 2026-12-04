@@ -146,7 +146,8 @@ export const createShapeDebris = (
         sets.push(set);
       }
       for (const part of set.parts) {
-        part.fade.dispose();
+        // T-552: a reused part draws itself again; its fade twin waits, hidden, for the part's last second.
+        part.fade.end();
         randomDirection(up, 0, 50, 0, 360, direction);
         set.rule.launch(position, direction, part.radius, yaw);
       }

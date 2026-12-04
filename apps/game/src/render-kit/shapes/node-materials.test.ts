@@ -3,6 +3,7 @@ import { materialColor } from 'three/tsl';
 import {
   AddEquation,
   AdditiveBlending,
+  Bone,
   BoxGeometry,
   CustomBlending,
   Group,
@@ -15,6 +16,8 @@ import {
   NodeFrame,
   NormalBlending,
   OneMinusSrcColorFactor,
+  Skeleton,
+  SkinnedMesh,
   Texture,
   type WebGPURenderer,
   ZeroFactor
@@ -26,6 +29,7 @@ import {
   applyDtsMaterialFlags,
   convertNodeMaterials,
   createActorFade,
+  FADE_TWIN_OF,
   mappedSurface
 } from './node-materials.ts';
 
@@ -81,7 +85,8 @@ describe('glTF node materials', () => {
     expect(second.material).toEqual([first.material, first.material]);
   });
 
-  test('teleport fades only the actor and restores its shared materials on removal', () => {
+  // T-552: a faded twin draws for each mesh, kept from one fade to the next, so no render object changes state.
+  test('teleport fades only the actor through kept twins and restores its shared materials', () => {
     const actor = new Group();
     const model = new Mesh(
       new BoxGeometry(),
@@ -97,21 +102,64 @@ describe('glTF node materials', () => {
     const shared = model.material;
     const fade = createActorFade();
     fade.update(actor, 0.25);
-    expect(model.material.opacity).toBe(0.2);
-    expect(peer.material.opacity).toBe(0.8);
-    expect(model.material.customProgramCacheKey()).toBe(
+    const twin = model.children[0] as Mesh<BoxGeometry, MeshStandardMaterial>;
+    expect(twin.userData[FADE_TWIN_OF]).toBe(model);
+    expect(twin.geometry).toBe(model.geometry);
+    expect(twin.visible).toBe(true);
+    expect(twin.material.opacity).toBe(0.2);
+    expect(twin.material.transparent).toBe(true);
+    expect(twin.material.customProgramCacheKey()).toBe(
       shared.customProgramCacheKey()
     );
+    // The mesh itself wears a never-drawn stand-in; the peer keeps the shared material.
+    expect(model.material.visible).toBe(false);
+    expect(peer.material).toBe(shared);
     const mounted = peer.clone();
     actor.add(mounted);
     fade.update(actor, 0.5);
-    expect(mounted.material.opacity).toBe(0.4);
+    expect(twin.material.opacity).toBe(0.4);
+    expect(
+      (mounted.children[0] as Mesh<BoxGeometry, MeshStandardMaterial>).material
+        .opacity
+    ).toBe(0.4);
+    // The fade ends: the meshes draw themselves, the twins wait hidden and come back unchanged at the next fade.
+    fade.end();
+    expect(model.material).toBe(shared);
+    expect(mounted.material).toBe(shared);
+    expect(twin.visible).toBe(false);
+    const faded = twin.material;
+    fade.update(actor, 0.5);
+    expect(model.children).toEqual([twin]);
+    expect(twin.material).toBe(faded);
+    expect(twin.visible).toBe(true);
     fade.dispose();
     expect(model.material).toBe(shared);
     expect(mounted.material).toBe(shared);
+    expect(model.children).toEqual([]);
+    expect(mounted.children).toEqual([]);
     shared.dispose();
     model.geometry.dispose();
     lighting.dispose();
+  });
+
+  test('a skinned twin binds the same skeleton and bind matrix', () => {
+    const bone = new Bone();
+    const skeleton = new Skeleton([bone]);
+    const body = new SkinnedMesh(new BoxGeometry(), new MeshStandardMaterial());
+    const actor = new Group();
+    body.add(bone);
+    body.bind(skeleton);
+    actor.add(body);
+    const fade = createActorFade();
+    fade.update(actor, 0.5);
+    const twin = body.children.find(
+      (child) => child.userData[FADE_TWIN_OF] === body
+    ) as SkinnedMesh;
+    expect(twin).toBeInstanceOf(SkinnedMesh);
+    expect(twin.skeleton).toBe(skeleton);
+    expect(twin.bindMatrix.equals(body.bindMatrix)).toBe(true);
+    fade.dispose();
+    body.geometry.dispose();
   });
 
   // spec: docs/modern-rendering/frame.md#the-frame-backbone-as-built
