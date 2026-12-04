@@ -111,3 +111,61 @@ restart` (`work/stutter/after/restart-*.log`). Unit tests beside every edited fi
   against a control on the same machine state before blaming the display.
 - **Next:** the restart check (`e2e/run.ts --mode restart`) and the teleport mode on the fixed tree; the open items of
   Attempt 2.
+
+### Validation (2026-12-04, Claude Opus 5.5 re-architect) - FAIL
+
+- **Citations.**
+  - The report's counts, recounted from `after/capture.jsonl`, `after/teleport/`, `pacing/fixed/` and
+    `final/teleport/` (`work/stutter/validator/recount.py`), match: 286/34 pipelines, 22 in the first 400 ms, 5 beside
+    owner events, 0 at shots, explosions and items.
+  - One mislabel: the 314.2 s weapon bitmap follows a spawn, not a select.
+  - CenterPrint keeps 477a80d0's anonymous CORS. Sheet requests in play: 0.
+  - doc-links: `PASS doc-links check: 9897 citations in 2153 files, 630 Covers entries, 0 broken`.
+- **Oracle.**
+  - `work/wt/stutter/work/runs/3988e983-0249e69df4ec9b8c/`, valid for HEAD.
+  - `classic.result` "5/10 PASS, 2 FAIL, 3 SKIP"; on main with its inputs, 8/10. Row 10 "`pipeline()` CHANGED" comes
+    from ed277bd6: the seam's `describe(true)` adds `lastRebuildAt`. Row 1 is a stale golden, older than the branch.
+  - `e2e.result` "FAIL game e2e": the same failures as the f9ca1a36 run, apart from fixed stage checks. Most are
+    missing inputs or older than the branch, but the allocation site `ambient.ts:752 sample.updateBefore` (11.3 kB per
+    frame) is B's new code.
+  - `e2e-levers.result` "PASS game e2e": 90 production files, 0 hits (INV-LEVERS-002).
+  - Unit: the 6 failing files pass on main (70/70).
+  - 30 Hz: `pacing/fixed` 0 frames of 32–35 ms (6fee4df8: 10); `final/teleport` 2.
+- **Frames.**
+  - Viewed `validator/classic-tick0-6fee4df8.png`, `classic-tick0-head.png` and `classic-shot-head.png`. Classic tick0
+    on HEAD against 6fee4df8 is within 1 LSB (2,612 px).
+  - No Modern pair exists, and no frame of the explosion, teleport fade, respawn or underwater states on either commit,
+    so the fading bot's shadow is unverified.
+- **Diff.**
+  - The 30 Hz mechanism is in the workers' own `console.json`: every 30 Hz run logs 1,000 `Texture "local-lights"`
+    usage-conflict errors and 2,000 invalid command buffers, and every clean run logs 0. Removing the compile is
+    sound, but no guard stops it returning (`test:stutter` passes with those errors).
+  - The `clear()` and `dispose()` ownership is sound in code and unit tests, but leaving to the menu and starting a
+    second match was not run.
+- **Verdict.** FAIL. The next attempt must:
+  - fix Classic row 10 without loosening it;
+  - accept or remove the `ambient.ts:752` allocation site;
+  - make 6fee4df8/HEAD frame pairs (Modern and Classic: idle, shot, explosion, teleport fade, respawn, under water);
+  - run a two-match menu round trip on different maps and rosters with renderer memory back at its baseline;
+  - make the stutter harness fail on GPUValidationError.
+  
+  Full notes: `work/stutter/validator.md`.
+
+### Attempt 4: 2026-12-04, re-analyst (Claude Opus 5.5): the validator's five gaps
+
+- **Classic row 10.** `describe()` is back to what it was before the branch; the rebuild count and time moved to
+  `pipeline.graphHistory()`, read through the new seam member `match.pipelineGraph()` (recorded in `e2e/match-seam.ts`).
+- **AO allocation.** The 11.3 kB per frame is three's own render work for the SSAO quads (`Renderer.render` →
+  `getDynamicCacheKey` → `LightsNode.getCacheKey(true)`, render contexts, pass descriptors), the same work as before
+  the branch, when `PassTextureNode.updateBefore` drew the pass under the accepted `render` engine entry. B's port
+  closure stood between the node frame and `SSAONode.updateBefore`, so the gate charged it to port code. The sample
+  node now takes the pass's own `updateBefore`, bound once at build; no material rebuilds the SSAO pipelines.
+- **WebGPU guard.** `test:stutter` drains agent-browser's bounded console at every look and FAILs on any
+  GPUValidationError, out-of-memory or internal error, uncaptured device error or invalid command buffer, printing the
+  first (`webgpuErrorsOf`, unit-tested on the logged `local-lights` texts).
+- **Frames.** `e2e/look-pairs.ts` poses a Modern sandbox match (owner's medium settings, fixed 0.87 scale, manual
+  clock, fixed cameras) in six states and reads each back; `--app` serves another checkout.
+- **Matches.** `e2e/match-memory.ts` alternates two maps and rosters three times, by page (menu round trip) and by
+  `loadScene` in one page (`reloadScene(search)`), and compares each visit with its match's first; `--plant` is the
+  positive control.
+- Evidence, run records and frame pairs: `work/stutter/round2/result.md`.

@@ -632,10 +632,7 @@ export const createPipeline = ({
       await ambient.bakeInitial(signal);
     },
     /** What a test reads: the stages and slots, the scene target, the output settings, the fog and the lighting. */
-    describe: (includeGraphHistory = false) => ({
-      ...(DEBUG_BUILD && includeGraphHistory
-        ? { graphRevision, lastRebuildAt }
-        : {}),
+    describe: () => ({
       features: {
         bloom:
           bloom === undefined
@@ -765,6 +762,11 @@ export const createPipeline = ({
     frameInputs: inputs,
     /** The frame setup built now. */
     frameSetup: () => frame,
+    /**
+     * How many times the output graph was rebuilt and when the last rebuild ran (debug builds only; zeros in production).
+     * Kept out of `describe`, whose result two page loads must report equal (Classic row 10).
+     */
+    graphHistory: () => ({ graphRevision, lastRebuildAt }),
     /**
      * The liquids feature (T-461): a scene attaches its water, acid and lava blocks (`attach`, returns the detach);
      * `stamp` adds a ripple from a presentation event; `describe` reads the level built now.
