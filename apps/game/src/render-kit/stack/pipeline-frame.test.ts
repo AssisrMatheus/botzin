@@ -83,6 +83,29 @@ const stage = () => {
 };
 
 describe('the frame backbone in the pipeline', () => {
+  // spec: docs/modern-rendering/frame.md#how-features-plug-in
+  test('changing the prepared additive composite leaves the output graph intact', () => {
+    const { lighting, pipeline } = stage();
+    let builds = 0;
+
+    pipeline.setExactAdditive(false);
+    pipeline.addStage({
+      /** Counts compositions after preparation. */
+      build: (color) => {
+        builds += 1;
+        return color;
+      },
+      enabled: true,
+      id: 'count',
+      slot: 'display'
+    });
+    pipeline.setExactAdditive(true);
+    pipeline.setExactAdditive(false);
+    expect(builds).toBe(1);
+    pipeline.dispose();
+    lighting.dispose();
+  });
+
   test('all-classic builds nothing: the description, the resources and the lights stay as they were', () => {
     const { lighting, material, pipeline, scene } = stage();
     const before = pipeline.describe();

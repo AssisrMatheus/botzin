@@ -236,7 +236,7 @@ resolve (TAAU, TRAA) and sets `ssao` otherwise.
 - **Nodes.** r187 `ssao()` (`SSAONode.js`, `intensity`, built-in depth-aware blur) and `ao()` (`GTAONode.js`, `scale`
   as `pow( ao, scale )` at `:582`, `useTemporalFiltering` on), over the pre-pass depth and view normal (frame inputs
   `prePassDepth`, `prePassNormal`; the resolver puts the pre-pass at the AO scale), `resolutionScale` the level's.
-  `getTextureNode()` exists on both in r187 (`SSAONode.js:244`).
+  The controller sets up the AO node once. Its first texture reader per renderer frame draws the AO and blur after the pre-pass. Lit materials sample the target texture at screen UV, so compiling a material leaves the AO and blur pipelines intact.
 - **Applied** through the `lighting` seam's `getAO` (slot `ao`), multiplied with sky visibility; three.js r187 multiplies
   the indirect diffuse only (`PhongLightingModel.indirect`, `PhysicalLightingModel.ambientOcclusion`), and the hook
   leaves transparent materials alone, as `builtinAOContext` does.

@@ -41,6 +41,7 @@ import {
   screenUV,
   smoothstep,
   sqrt,
+  texture,
   uniform,
   vec3,
   vec4
@@ -56,7 +57,8 @@ import {
   type Object3D,
   type PerspectiveCamera,
   Vector3,
-  type WebGPURenderer
+  type WebGPURenderer,
+  WGSLNodeBuilder
 } from 'three/webgpu';
 
 import type { LightingContribution } from '../lighting-contributions.ts';
@@ -384,7 +386,8 @@ export const createAmbient = (context: AmbientContext) => {
   /** Where the cascades end (`AmbientSetup.staticSunNear`), metres of view depth; 0 keeps the static term everywhere. */
   const sunNear = uniform(0);
 
-  // Screen-space AO.
+  // The material samples the baked texture. Its first reader drives the pass on the renderer's frame clock.
+  let aoSample: Node<'float'> | undefined;
   let aoNode: ReturnType<typeof gtao> | ReturnType<typeof ssao> | undefined;
   let aoBuilt: AmbientSetup['ao'] = null;
   // The screen-space bounce (T-464, `gi.bounce`): built only over the probes, its AO replaces `aoNode`'s.
@@ -739,9 +742,7 @@ export const createAmbient = (context: AmbientContext) => {
     // The bounce's AO takes the AO setting's place: the two never both run (global-illumination.md section 4).
     bounceNode !== undefined
       ? (bounceNode.getAONode().sample(screenUV) as unknown as Node<'vec4'>).r
-      : aoNode === undefined
-        ? undefined
-        : (aoNode.getTextureNode().sample(screenUV) as Node<'vec4'>).r;
+      : aoSample;
 
   /**
    * The micro-shadow of the sun at the fragment from the screen-space AO (T-450 fix wave, T-458): the AO's visibility
@@ -1153,6 +1154,7 @@ export const createAmbient = (context: AmbientContext) => {
     retire(aoNode);
     aoNode = undefined;
     aoBuilt = null;
+    aoSample = undefined;
 
     if (next === null) return undefined;
 
@@ -1183,6 +1185,16 @@ export const createAmbient = (context: AmbientContext) => {
       aoNode = node;
     }
 
+    // r187 SSAONode and GTAONode prepare their fullscreen materials in setup(). Give the pass its own builder
+    // once. A lit material then reads only its target and cannot invalidate the AO and blur shaders.
+    aoNode.setup(new WGSLNodeBuilder(camera, renderer));
+    const producer = aoNode;
+    const sample = texture(producer.getTextureNode().value, screenUV);
+
+    sample.updateBeforeType = NodeUpdateType.FRAME;
+    /** Draws in the first lit reader's pass, with its actual node frame (also during offscreen captures). */
+    sample.updateBefore = (frame) => producer.updateBefore(frame);
+    aoSample = sample.r;
     aoBuilt = next;
 
     return undefined;
@@ -1362,10 +1374,7 @@ export const createAmbient = (context: AmbientContext) => {
       if (mask !== 0) scheduler.runNow(mask);
       scheduler.flushNow();
     },
-    /**
-     * Draws the screen-space bounce for this frame, when built: at the top level, before the pipeline renders and
-     * before the scene pass draws (T-463).
-     */
+    /** Draws the bounce after the pre-pass, before lit materials sample its targets. */
     // spec: docs/modern-rendering/global-illumination.md#screen-space-bounce-as-built-t-464
     beforeFrame: () => {
       if (bounceNode === undefined) return;
@@ -1447,6 +1456,7 @@ export const createAmbient = (context: AmbientContext) => {
       probes.dispose();
       retire(aoNode);
       aoNode = undefined;
+      aoSample = undefined;
       retire(bounceNode);
       bounceNode = undefined;
       for (const item of retired) item.dispose();
@@ -1558,6 +1568,7 @@ export const createAmbient = (context: AmbientContext) => {
         retire(aoNode);
         aoNode = undefined;
         aoBuilt = null;
+        aoSample = undefined;
         retire(bounceNode);
         bounceNode = undefined;
         lighting.setRealtimeHemisphere(true);

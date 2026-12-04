@@ -1,85 +1,37 @@
-// T-184: the camera filter stage touches the pipeline only when the eye enters or leaves the water, not on every frame
-// (a pipeline touch rebuilds its output node, which stalls frames).
-import { describe, expect, test } from 'bun:test';
+// spec: docs/modern-rendering/fog.md#underwater
+import { expect, test } from 'bun:test';
+
+import type { PipelineStage } from '../stack/pipeline.ts';
 
 import {
   createUnderwaterSync,
-  lavaFilterStage,
-  UNDERWATER_FILTER_ID,
-  underwaterFilterStage
+  UNDERWATER_FILTER_ID
 } from './underwater-filter.ts';
 
-/** A pipeline that counts what it is asked. */
-const host = () => {
-  const calls: string[] = [];
-
-  return {
-    calls,
-    host: {
-      /** Records an add. */
-      addStage: (stage: { id: string }) => {
-        calls.push(`add:${stage.id}`);
-
-        return undefined;
-      },
-      /** Records a removal. */
-      removeStage: (id: string) => {
-        calls.push(`remove:${id}`);
-
-        return undefined;
-      }
+test('the match installs one display stage for clear air, water and lava before the first draw', () => {
+  const stages: PipelineStage[] = [];
+  const filter = createUnderwaterSync({
+    /** Records every stage the world installs. */
+    addStage: (stage) => {
+      stages.push(stage);
+      return undefined;
     }
-  };
-};
-
-describe('the underwater filter stage', () => {
-  test('it is a display-slot stage', () => {
-    expect(underwaterFilterStage.slot).toBe('display');
-    expect(underwaterFilterStage.id).toBe(UNDERWATER_FILTER_ID);
-    expect(lavaFilterStage.slot).toBe('display');
-    expect(lavaFilterStage.id).toBe(UNDERWATER_FILTER_ID);
   });
 
-  test('frames with an unchanged eye state do not touch the pipeline', () => {
-    const { calls, host: pipeline } = host();
-    const filter = createUnderwaterSync(pipeline);
-
-    for (let frame = 0; frame < 1000; frame += 1) {
-      filter.sync('none');
-    }
-    expect(calls).toHaveLength(0);
-
-    filter.sync('water');
-    for (let frame = 0; frame < 1000; frame += 1) {
-      filter.sync('water');
-    }
-    expect(calls).toEqual([`add:${UNDERWATER_FILTER_ID}`]);
-
-    filter.sync('none');
-    for (let frame = 0; frame < 1000; frame += 1) {
-      filter.sync('none');
-    }
-    expect(calls).toEqual([
-      `add:${UNDERWATER_FILTER_ID}`,
-      `remove:${UNDERWATER_FILTER_ID}`
-    ]);
-  });
-
-  test('a liquid change swaps the stage, and quicksand draws nothing', () => {
-    const { calls, host: pipeline } = host();
-    const filter = createUnderwaterSync(pipeline);
-
-    filter.sync('water');
-    filter.sync('lava');
-    filter.sync('none');
-    filter.sync('lava');
-    expect(calls).toEqual([
-      `add:${UNDERWATER_FILTER_ID}`,
-      `remove:${UNDERWATER_FILTER_ID}`,
-      `add:${UNDERWATER_FILTER_ID}`,
-      `remove:${UNDERWATER_FILTER_ID}`,
-      `add:${UNDERWATER_FILTER_ID}`
-    ]);
-    expect(filter.isOn()).toBe(true);
-  });
+  expect(filter.isOn()).toBe(false);
+  expect(stages).toMatchObject([
+    { id: UNDERWATER_FILTER_ID, order: 1, slot: 'display' }
+  ]);
+  for (const liquid of [
+    'water',
+    'water',
+    'lava',
+    'none',
+    'none',
+    'lava'
+  ] as const) {
+    filter.sync(liquid);
+    expect(filter.isOn()).toBe(liquid !== 'none');
+  }
+  expect(stages).toHaveLength(1);
 });
