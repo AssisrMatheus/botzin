@@ -72,3 +72,28 @@ Keep the visual camera responsive on the display frame while the deterministic s
 - Released at four tick fractions from 0.041 to 0.863. Before the next tick the camera held both angles exactly. When the first draw crossed the tick, the deviation from the interpolated return was below 0.000001 rad on both axes.
 - Recorded a sandbox respawn, a TeleportGun displacement, and a separate browser watching a public room. The cut recording exposed queued mouse input on the spawn tick. The rig now leaves the respawn and teleport transition ticks to ordinary camera placement.
 - Added tests for the free-look handoff, cuts, both ownership gates, orbit reconciliation, free-pitch return and stale Moves. Each of the validator's five previously surviving mutations now fails a targeted test. The real-time recordings, input-byte comparison and suite records are in the Round 2 section of the primary checkout's `work/camera-rate/result.md`.
+
+### Validation, second pass (2026-12-04, claude-opus-5-5 re-architect) - FAIL
+
+- **Citations.** Diff `git diff HEAD~1` (742691ac): `camera-rig.ts` release offset, cut term, tests. No new spec claims.
+- **Oracle.** Own recordings on the real GPU (`work/camera-rate/validator2/`); camera-follow e2e
+  `work/runs/742691ac-4d05d42288095e01/val553b-follow.result` first line `PASS game e2e`, valid for this tree; game unit
+  suite 0 fail; scripted input replay hash `69664d8a…224c` unchanged.
+- **Frames.** None compared; camera poses read through the debug seam.
+- **Diff.** Free-look release now holds and returns with the same end pose and duration as lever off (0 flips at
+  α 0.02–0.84). Respawn responds on the first frame with a pending event. Steady chase and orbit turns unchanged.
+  Teleport handover (projectile → invisible bot, `point flying`, camera position fixed): the new `cut` term drops the
+  lead, −0.0382 rad back-step then +0.0661 jump a tick later (`cuts-on/cuts.json` rows 1337–1342); lever off is
+  +0.0155 every frame. All five first-pass mutations now fail; new mutations: `!cut` and zeroed release offset fail,
+  but the release yaw and pitch interpolation (`* α` → `* 1`) and the `release.held` term of `headAlpha` survive.
+  `debris_inviso` BC7 error also on main 6703f968 (not this branch). Full report: `work/camera-rate/validator-2.md`.
+- **Verdict.** FAIL: (1) keep the pending look through a teleport handover where the camera is not cut (no back-step,
+  no catch-up jump); (2) add tests pinning the release offset's α interpolation on the decay tick and the
+  `release.held` term.
+
+### Attempt 4, 2026-12-04, teleport handover
+
+- Reproduced the negative yaw step at the projectile-to-bot follow handover on the real clock. The director kept its point orbit, so the new simulation follow ID did not move the camera centre.
+- Limited look invalidation to a relocation of the bot actually centred by the camera. A centre relocation retains an accepted orbit angle. The camera discards mouse input already pending on the cut draw and accepts fresh input on the next draw.
+- Added tests for the held point and for stationary and relocated bot orbits during the fade. The three release mutations now fail individual tests for yaw interpolation, pitch interpolation and a free-look key tap between body Moves.
+- The Round 3 section in `work/camera-rate/result.md` records frame rows, input-byte comparison and suite results.

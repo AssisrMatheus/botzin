@@ -986,9 +986,131 @@ describe('the match rig (T-385)', () => {
     expect(camera.quaternion.angleTo(held)).toBeLessThan(1e-7);
   });
 
+  // Mutations: replace snapshot.alpha with 1 in the release yaw or pitch correction.
+  // Input beyond a head clamp makes both corrections nonzero on the first decay tick.
+  test.each(['yaw', 'pitch'])(
+    'the clamped %s offset returns at the draw fraction',
+    (axis) => {
+      const pending = { pitch: 0.3, yaw: 0.4 };
+      const { camera, holders, rig, view } = build({ pending });
+      const holder = botHolder();
+      holders.set(1, holder);
+      const entity = { ...bot, life: 'alive', prev: bot.curr };
+      const before = { ...snapshotOf(1, [entity]), tick: 7 };
+      view.freeLook = true;
+      rig.routeLook({ ...before, tick: 6 }, { pitch: 2, yaw: 3 });
+      rig.frame(before);
+      const held = axis === 'yaw' ? bot.curr.yaw - MAX_FREELOOK : -LOOK_LIMIT;
+      view.freeLook = false;
+      rig.routeLook(before, pending);
+      const yaw = bot.curr.yaw - quantiseAngle(pending.yaw);
+      const pitch = bot.curr.pitch - quantiseAngle(pending.pitch);
+      pending.pitch = 0;
+      pending.yaw = 0;
+      const body = axis === 'yaw' ? yaw : pitch;
+      const retained = axis === 'yaw' ? params.headDecay : 1 - params.headDecay;
+      const end = body + (held - body) * retained;
+      for (const alpha of [0.1, 0.58, 0.9]) {
+        holder.rotation.y = bot.curr.yaw + (yaw - bot.curr.yaw) * alpha;
+        rig.frame({
+          ...snapshotOf(
+            1,
+            [{ ...entity, curr: { ...bot.curr, pitch, yaw } }],
+            'active',
+            alpha
+          ),
+          tick: 8
+        });
+        const forward = camera.getWorldDirection(new Vector3());
+        const drawn =
+          axis === 'yaw'
+            ? Math.atan2(-forward.x, -forward.z)
+            : Math.asin(forward.y);
+        expect(drawn).toBeCloseTo(held + (end - held) * alpha, 7);
+      }
+    }
+  );
+
+  // Mutation: remove release.held from headAlpha. A sub-tick key tap during a return
+  // has a drawn free-look pose even though the last routed Move was a body Move.
+  test('a free-look tap during decay releases from the eye just drawn', () => {
+    const pending = { pitch: 0, yaw: 0 };
+    const { camera, holders, rig, view } = build({ pending });
+    holders.set(1, botHolder());
+    const entity = { ...bot, life: 'alive', prev: bot.curr };
+    const snapshot = { ...snapshotOf(1, [entity], 'active', 0.25), tick: 3 };
+    view.freeLook = true;
+    rig.routeLook({ ...snapshot, tick: 1 }, { pitch: 0.2, yaw: 0.4 });
+    view.freeLook = false;
+    rig.routeLook({ ...snapshot, tick: 2 }, pending);
+    view.freeLook = true;
+    rig.frame(snapshot);
+    const held = camera.quaternion.clone();
+    view.freeLook = false;
+    rig.frame({ ...snapshot, alpha: 0.65 });
+    expect(camera.quaternion.angleTo(held)).toBeLessThan(1e-7);
+  });
+
+  test('a point orbit keeps its mouse turn when simulation follow returns to the hidden bot', () => {
+    const pending = { pitch: 0, yaw: 0 };
+    const { camera, holders, rig } = build({ pending });
+    holders.set(5, botHolder());
+    const projectile = { ...bot, id: 5, kind: 'projectile' };
+    const hidden = { ...bot, life: 'alive', opacity: 0, prev: bot.curr };
+    rig.frame({ ...snapshotOf(5, [projectile], 'flying'), tick: 5 });
+    const point = { ...snapshotOf(5, [], 'flying'), tick: 6 };
+    rig.frame(point);
+    const base = camera.getWorldDirection(new Vector3());
+    const start = Math.atan2(-base.x, -base.z);
+    rig.routeLook(point, { pitch: 0, yaw: 0.06 });
+    for (const alpha of [0.12, 0.38, 0.64, 0.9]) {
+      rig.frame({ ...snapshotOf(1, [hidden], 'flying', alpha), tick: 7 });
+      expect(rig.readout.mode()).toBe('point');
+      const forward = camera.getWorldDirection(new Vector3());
+      expect(Math.atan2(-forward.x, -forward.z)).toBeCloseTo(
+        start - 0.06 - pending.yaw,
+        8
+      );
+      pending.yaw += 0.015;
+    }
+  });
+
+  test.each([0, 35])(
+    'a fading bot orbit keeps its accepted yaw when its centre moves %i units',
+    (distance) => {
+      const pending = { pitch: 0, yaw: 0.06 };
+      const { camera, holders, rig } = build({ pending });
+      holders.set(1, botHolder());
+      const entity = { ...bot, life: 'alive', opacity: 0.04, prev: bot.curr };
+      const before = { ...snapshotOf(1, [entity], 'releasing'), tick: 6 };
+      rig.frame(before);
+      const dir = camera.getWorldDirection(new Vector3());
+      const heldYaw = Math.atan2(-dir.x, -dir.z);
+      rig.routeLook(before, pending);
+      pending.yaw = 0.015;
+      const after = {
+        ...entity,
+        curr: { ...entity.curr, position: [distance, 0, 0] },
+        opacity: 0
+      };
+      const snapshot = {
+        ...snapshotOf(1, [after], 'releasing', 0.12),
+        tick: 7
+      };
+      rig.frame(snapshot);
+      camera.getWorldDirection(dir);
+      const cutYaw = heldYaw - (distance === 0 ? pending.yaw : 0);
+      expect(Math.atan2(-dir.x, -dir.z)).toBeCloseTo(cutYaw, 7);
+      pending.yaw += 0.015;
+      rig.frame({ ...snapshot, alpha: 0.38 });
+      camera.getWorldDirection(dir);
+      expect(Math.atan2(-dir.x, -dir.z)).toBeCloseTo(cutYaw - 0.015, 7);
+    }
+  );
+
   // The followed bot respawns or reaches the hidden tick of a teleport while mouse input is queued.
   test.each(['respawn', 'teleport'])(
-    '%s cut takes the ordinary camera for the entire tick',
+    '%s relocation discards stale look and accepts the next mouse event',
     (cut) => {
       const pending = { pitch: 0.1, yaw: 0.2 };
       const liveParams = { ...params };
@@ -1003,7 +1125,11 @@ describe('the match rig (T-385)', () => {
         { ...snapshotOf(1, [before]), tick: 6 },
         { pitch: 0, yaw: 0 }
       );
-      const after = { ...entity, opacity: cut === 'teleport' ? 0 : 1 };
+      const after = {
+        ...entity,
+        curr: { ...bot.curr, position: [35, 0, 0] },
+        opacity: cut === 'teleport' ? 0 : 1
+      };
       for (const alpha of [0.1, 0.8]) {
         const snapshot = {
           ...snapshotOf(1, [after], 'active', alpha),
@@ -1015,6 +1141,10 @@ describe('the match rig (T-385)', () => {
         liveParams.immediateLook = true;
         rig.frame(snapshot);
         expect(camera.quaternion.angleTo(ordinary)).toBeLessThan(1e-7);
+        pending.yaw += 0.015;
+        rig.frame(snapshot);
+        expect(camera.quaternion.angleTo(ordinary)).toBeGreaterThan(0.01);
+        pending.yaw -= 0.015;
       }
     }
   );
