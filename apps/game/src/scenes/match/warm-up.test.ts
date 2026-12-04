@@ -28,8 +28,6 @@ const STAGE_DEPS = {
   /** Frames nothing and restores nothing. */
   camera: () => () => undefined,
   driver: {
-    /** Releases nothing. */
-    clear: () => undefined,
     /** Has nothing to load. */
     loaded: () => Promise.resolve(),
     /** Places nothing. */
@@ -333,12 +331,39 @@ describe('the stage after the reveal frame (T-503)', () => {
     expect(calls.filter((call) => call === 'idle').length).toBeGreaterThan(0);
   });
 
-  test('runs with no snapshot (a networked match whose session starts later): no base draw, the stage alone', async () => {
+  // spec: docs/specs/game/engine/shader-warm-up.md#the-stage
+  test('runs with no snapshot (a networked match whose session starts later): no base draw, the stage alone, inside the scenery reveal (T-552)', async () => {
     const { calls, deps, signal } = make({ noSnapshot: true, stage: true });
 
     await warmUpMatch(deps, signal);
 
-    expect(calls).toEqual(['stage.deps spent=false', 'idle']);
+    expect(calls).toEqual([
+      'stage.deps spent=false',
+      'statics.in',
+      'sceneObjects.in',
+      'sceneObjects.out',
+      'statics.out',
+      'idle'
+    ]);
+  });
+
+  // spec: docs/specs/game/engine/shader-warm-up.md#the-step
+  test('the scenery is in the reveal frame even past the optional budget (T-552)', async () => {
+    const { calls, deps, signal } = make();
+    const real = performance.now.bind(performance);
+    let reads = 0;
+
+    /** Every read after the start is 3 s later: past the optional 2 s, inside the 8 s limit. */
+    performance.now = () => real() + (reads++ > 0 ? 3_000 : 0);
+    try {
+      await warmUpMatch(deps, signal);
+    } finally {
+      performance.now = real;
+    }
+
+    expect(calls).toContain('statics.in');
+    expect(calls).toContain('sceneObjects.in');
+    expect(calls.filter((call) => call === 'pipeline.render')).toHaveLength(1);
   });
 
   test('the manual clock skips the base draws and the reveal frame but still runs the stage, and an aborted transition never builds it', async () => {

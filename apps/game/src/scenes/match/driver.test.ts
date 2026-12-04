@@ -503,6 +503,38 @@ describe('a dropped entity', () => {
     expect(disposed).toBe(1);
   });
 
+  // spec: docs/specs/game/engine/shader-warm-up.md#the-stage
+  test('the warm-up stage keeps its released meshes, once, until the driver is disposed (T-552)', () => {
+    const { driver, holders } = setup();
+    let disposed = 0;
+    /** Counts the dispose events of the meshes under the latest holder. */
+    const watch = () => {
+      holders.at(-1)?.traverse((node) => {
+        node.addEventListener('dispose', () => {
+          disposed += 1;
+        });
+      });
+    };
+
+    driver.place(snapshotOf(1, [entityOf(1, 'bot')]));
+    watch();
+    driver.keepReleased(true);
+    driver.place(snapshotOf(2, []));
+    driver.keepReleased(false);
+    expect(disposed).toBe(0);
+
+    // A second stage (the benchmark's next trial) keeps nothing more.
+    driver.place(snapshotOf(3, [entityOf(2, 'bot')]));
+    watch();
+    driver.keepReleased(true);
+    driver.place(snapshotOf(4, []));
+    driver.keepReleased(false);
+    expect(disposed).toBe(1);
+
+    driver.dispose();
+    expect(disposed).toBe(2);
+  });
+
   test('is not dropped while the snapshot holds it', () => {
     const { driver, events } = setup();
 
