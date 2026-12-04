@@ -146,7 +146,7 @@ pub async fn fetch(req: Request, env: Env, _ctx: Context) -> worker::Result<Resp
         .secret("TURNSTILE_SECRET_KEY")
         .ok()
         .map(|s| s.to_string());
-    let site_url = env.var("ACCOUNT_SITE_URL").ok().map(|v| v.to_string());
+    let var = |name: &str| env.var(name).ok().map(|value| value.to_string());
 
     let service_secret = resolve_service_secret(
         env.secret("ACCOUNTS_SERVICE_SECRET")
@@ -162,8 +162,9 @@ pub async fn fetch(req: Request, env: Env, _ctx: Context) -> worker::Result<Resp
         WorkerEntropy,
         WorkerTurnstile::from_secret(turnstile_secret, environment.as_deref()),
         select_email_adapter_from_env(&env),
-        site_url,
+        var("ACCOUNT_SITE_URL"),
     )
+    .with_assets_base(var("PUBLIC_ASSETS_BASE_URL"))
     .with_service_secret(service_secret);
     let http_resp = service.handle(&http_req).await;
     to_worker_response(http_resp)

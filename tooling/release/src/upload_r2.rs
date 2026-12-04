@@ -43,6 +43,16 @@ fn is_pointer(file: &str) -> Result<bool, String> {
         {
             dated("offline", version).map(|()| false)
         }
+        ["email", hash, name]
+            if hash.len() == 16
+                && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                && matches!(
+                    *name,
+                    "logo.png" | "mascot.png" | "backdrop.png" | "steel.png"
+                ) =>
+        {
+            Ok(false)
+        }
         ["validation", "content" | "terrain" | "shapes" | "blobs", _]
         | ["bootstrap-clients.sha256"] => Ok(false),
         _ => Err(format!("unexpected public export path: {file}")),
@@ -336,6 +346,13 @@ mod tests {
         assert_eq!(is_pointer("sim/channels/stable.json"), Ok(true));
         assert_eq!(is_pointer("sim/2026-12-3-16.45.0/release.json"), Ok(false));
         assert!(is_pointer("sim/channels/error.log").is_err());
+        assert_eq!(is_pointer("email/0123456789abcdef/logo.png"), Ok(false));
+        assert!(is_pointer("email/0123456789ABCDEF/logo.png").is_err());
+        assert!(is_pointer("email/0123456789abcdef/other.png").is_err());
+        assert_eq!(
+            headers("email/0123456789abcdef/logo.png", false).0,
+            "image/png"
+        );
         assert!(is_pointer("assets/latest/private.txt").is_err());
         assert!(is_pointer("private/recovery.tar.zst").is_err());
         assert!(is_pointer("bootstrap-clients.sha256/../private.sqlite").is_err());

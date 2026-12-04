@@ -41,6 +41,14 @@ const descriptor = new RegExp(
   'u'
 );
 
+/**
+ * The reset e-mail's four pictures. Mail clients fetch them with no Origin, Referer or fetch metadata, so these
+ * immutable keys are the only public objects; the hash is the pictures' content hash.
+ * spec: docs/specs/networking/accounts.md#password-reset
+ */
+const emailArt =
+  /^\/botzin\/email\/[0-9a-f]{16}\/(?:logo|mascot|backdrop|steel)[.]png$/u;
+
 /** Browser embeds can omit Origin. In that case only the game page's own Referer is accepted. */
 const gameRequest = (request: Request, origin: string): boolean => {
   if (request.headers.get('Sec-Fetch-Mode') === 'navigate') return false;
@@ -189,7 +197,10 @@ export default {
       return new Response(null, { status: 400 });
     }
     const origin = env.GAME_ORIGIN;
-    const allowed = gameRequest(request, origin);
+    const publicArt =
+      emailArt.test(url.pathname) && ['GET', 'HEAD'].includes(request.method);
+    const fromGame = gameRequest(request, origin);
+    const allowed = publicArt || fromGame;
     const metadata =
       request.headers.get('Sec-Fetch-Mode') !== 'navigate' &&
       descriptor.test(url.pathname) &&
@@ -208,7 +219,7 @@ export default {
       key.split('/').some((part) => part.startsWith('.') || part.includes('\\'))
     )
       return new Response(null, { headers, status: 404 });
-    if (allowed) {
+    if (fromGame) {
       headers.set('Access-Control-Allow-Origin', origin);
       headers.set('Timing-Allow-Origin', origin);
       headers.set(
@@ -216,7 +227,7 @@ export default {
         'ETag, Content-Range, Accept-Ranges'
       );
     }
-    if (allowed && request.method === 'OPTIONS') {
+    if (fromGame && request.method === 'OPTIONS') {
       headers.set('Access-Control-Allow-Methods', 'GET, HEAD');
       headers.set(
         'Access-Control-Allow-Headers',

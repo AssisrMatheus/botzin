@@ -3,7 +3,7 @@
 
 /** Runtime placeholders left in the generated templates for the Rust worker to substitute. */
 export const PLACEHOLDERS = Object.freeze({
-  /** Base URL of the pictures the account worker serves (`<site>/api/account/email/<version>`). */
+  /** Base URL of the pinned artwork for both account e-mails. */
   assets: '{{assets}}',
   /** The verify-email link's lifetime in hours. */
   hours: '{{hours}}',

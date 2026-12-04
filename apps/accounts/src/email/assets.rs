@@ -1,10 +1,12 @@
-//! The reset e-mail's pictures, cropped from the original login art by `build.rs` and served by the account worker
-//! at `/api/account/email/<version>/<name>` (T-515). E-mail clients load them over HTTPS: background pictures cannot
-//! come from `cid:` attachments. A checkout without `originals/` builds them empty and the routes answer 404.
+//! Account e-mail artwork. Production mail links directly to four versioned CDN images. For local development
+//! the account Worker serves the crops from `build.rs` under `/api/account/email/<version>/<name>` (T-515).
 //! spec: docs/specs/networking/accounts.md#password-reset
 
 /// The content hash that versions the picture URLs, so a changed crop is never served from a stale cache.
 pub const VERSION: &str = include_str!(concat!(env!("OUT_DIR"), "/email-version.txt"));
+
+/// Content hash of the four published CDN pictures, also available in builds without the originals.
+pub const CDN_VERSION: &str = include_str!("../../email-art-version.txt").trim_ascii();
 
 /// The route prefix the pictures live under.
 pub const ROUTE: &str = "/api/account/email/";
@@ -29,10 +31,15 @@ const PICTURES: [(&str, &[u8]); 4] = [
     ),
 ];
 
-/// The base URL the template's `{{assets}}` placeholder becomes: `<site>/api/account/email/<version>`.
+/// Resolves e-mail artwork beside the game's CDN assets directory or under the local account Worker.
 #[must_use]
-pub fn base_url(site: &str) -> String {
-    format!("{}{ROUTE}{VERSION}", site.trim_end_matches('/'))
+pub fn base_url(site: &str, assets_base: Option<&str>) -> String {
+    match assets_base.and_then(|base| base.trim().trim_end_matches('/').strip_suffix("/assets")) {
+        Some(root) if root.starts_with("https://") || root.starts_with("http://") => {
+            format!("{root}/email/{CDN_VERSION}")
+        }
+        _ => format!("{}{ROUTE}{VERSION}", site.trim_end_matches('/')),
+    }
 }
 
 /// The picture a request path names (`/api/account/email/<version>/<name>`), when it exists and is not empty. Any
@@ -51,6 +58,15 @@ pub fn picture(path: &str) -> Option<&'static [u8]> {
 mod tests {
     use super::*;
 
+    /// A relative game asset path in development still produces an absolute URL in the message.
+    #[test]
+    fn relative_assets_use_local_crops() {
+        assert_eq!(
+            base_url("http://localhost:4321/", Some("/assets")),
+            format!("http://localhost:4321{ROUTE}{VERSION}")
+        );
+    }
+
     /// Pictures resolve by name under any version, and only under the e-mail route.
     // spec: docs/specs/networking/accounts.md#password-reset
     #[test]
@@ -64,10 +80,13 @@ mod tests {
                 let path = format!("{ROUTE}{VERSION}/{name}");
                 assert!(picture(&path).is_some_and(|bytes| bytes.starts_with(b"\x89PNG")));
             }
-            assert_eq!(VERSION.len(), 16);
+            assert_eq!(
+                VERSION, CDN_VERSION,
+                "publish the new crops and update the CDN pin"
+            );
         }
         assert_eq!(
-            base_url("https://botzin.example/"),
+            base_url("https://botzin.example/", None),
             format!("https://botzin.example/api/account/email/{VERSION}")
         );
     }

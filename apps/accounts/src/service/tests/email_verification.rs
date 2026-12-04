@@ -146,7 +146,8 @@ fn register_refuses_a_missing_or_bad_email() {
 fn register_answers_202_without_cookie_and_sends_one_link() {
     let clock = FakeClock::new(1_700_000_000);
     let email = CaptureEmailAdapter::new();
-    let svc = service(&clock, &email);
+    let svc = service(&clock, &email)
+        .with_assets_base(Some("https://cdn.example/botzin/assets".to_owned()));
 
     let resp = register(&svc, "Bot_One", &json!("Player@Example.COM"), false, "br");
     assert_eq!(resp.status, 202);
@@ -161,6 +162,7 @@ fn register_answers_202_without_cookie_and_sends_one_link() {
     assert!(message.text.contains(&format!("{SITE}/br/#verify={token}")));
     assert!(message.html.contains(&format!("{SITE}/br/#verify={token}")));
     assert!(message.html.contains("Bot_One"));
+    assert_cdn_art(&message.html);
 
     let account = block_on(svc.store().find_account_by_canonical("bot_one"))
         .unwrap()

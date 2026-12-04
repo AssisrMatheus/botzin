@@ -44,6 +44,39 @@ const ctx = {
   }
 };
 
+/** Mail clients send no Origin or Referer, so only the four hashed e-mail pictures are public. */
+// spec: docs/specs/networking/accounts.md#password-reset
+describe('public e-mail art', () => {
+  const art = 'https://assets.assisr.com/botzin/email/0123456789abcdef/';
+  test('serves each picture to a bare GET and HEAD', async () => {
+    for (const name of ['logo', 'mascot', 'backdrop', 'steel']) {
+      for (const method of ['GET', 'HEAD']) {
+        const response = await cdn.fetch(
+          new Request(art + name + '.png', { method }),
+          env,
+          ctx,
+          edgeCache()
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get('Cache-Control')).toContain('immutable');
+      }
+    }
+  });
+  test('refuses every other key without game headers', async () => {
+    for (const [url, method] of [
+      [art + 'other.png', 'GET'],
+      [art + 'logo.png/extra', 'GET'],
+      ['https://assets.assisr.com/botzin/email/xyz/logo.png', 'GET'],
+      ['https://assets.assisr.com/botzin/email/0123456789abcdef/', 'GET'],
+      [art + 'logo.png', 'OPTIONS'],
+      [art + 'logo.png', 'PUT']
+    ] as const) {
+      const response = await cdn.fetch(new Request(url, { method }), env, ctx);
+      expect(response.status).toBe(403);
+    }
+  });
+});
+
 /** Denial must precede both cache and bucket access, including for a cached texture. */
 // spec: docs/specs/release/versions.md#serving
 describe('private game content', () => {

@@ -257,6 +257,8 @@ pub struct AccountService<E, C, R, T, M> {
     email: M,
     /// Public site origin for password-reset links (`ACCOUNT_SITE_URL`), or `None` to use the request origin.
     site_url: Option<String>,
+    /// The game's public assets directory, used to locate the e-mail artwork.
+    assets_base_url: Option<String>,
     /// Secret that authorises `/internal/progression/` calls and signs seat tickets; `None` disables them.
     service_secret: Option<Vec<u8>>,
 }
@@ -283,8 +285,16 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             turnstile,
             email,
             site_url,
+            assets_base_url: None,
             service_secret: None,
         }
+    }
+
+    /// Configures e-mail pictures from the same public assets base as the game.
+    #[must_use]
+    pub fn with_assets_base(mut self, assets_base: Option<String>) -> Self {
+        self.assets_base_url = assets_base;
+        self
     }
 
     /// Sets the service secret that authorises `/internal/progression/` calls and signs seat tickets
@@ -556,7 +566,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             &account.username_display,
             &link,
             VERIFY_TOKEN_EXPIRY_HOURS,
-            &crate::email::assets::base_url(site),
+            &crate::email::assets::base_url(site, self.assets_base_url.as_deref()),
         );
         if let Err(err) = self.email.send(&message).await {
             #[cfg(target_arch = "wasm32")]
@@ -972,7 +982,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             &account.username_display,
             &link,
             RESET_TOKEN_EXPIRY_MINUTES,
-            &crate::email::assets::base_url(site),
+            &crate::email::assets::base_url(site, self.assets_base_url.as_deref()),
         );
 
         if let Err(err) = self.email.send(&message).await {
@@ -2335,6 +2345,17 @@ mod tests {
         assert_eq!((fresh.failed_attempts, fresh.locked_until), (1, 0));
     }
 
+    /// Every image in a delivered message uses the configured CDN and the published art pin.
+    fn assert_cdn_art(html: &str) {
+        for name in ["logo", "mascot", "steel", "backdrop"] {
+            assert!(html.contains(&format!(
+                "https://cdn.example/botzin/email/{}/{name}.png",
+                crate::email::assets::CDN_VERSION
+            )));
+        }
+        assert!(!html.contains("/api/account/email/"));
+    }
+
     /// Verifies full password reset flow: `reset/check`, `reset` drops all sessions, single use,
     /// new password login, and 30-minute token expiry.
     // spec: docs/specs/networking/accounts.md#password-reset
@@ -2348,7 +2369,8 @@ mod tests {
             &email,
             Some("https://botzin.example".to_owned()),
         )
-        .unwrap();
+        .unwrap()
+        .with_assets_base(Some("https://cdn.example/botzin/assets/".to_owned()));
         let old_key = derive_client_key_base64url("Reset_1", "old secret pass").unwrap();
         let new_key = derive_client_key_base64url("Reset_1", "new secret pass").unwrap();
 
@@ -2371,6 +2393,7 @@ mod tests {
         assert_eq!(post_forgot(&svc, "Reset_1", "en", None).status, 202);
         let msg = email.sent.borrow()[0].clone();
         assert!(msg.text.contains("https://botzin.example/en/#reset="));
+        assert_cdn_art(&msg.html);
         let token = extract_reset_token(&msg).unwrap();
 
         let check = post_reset_check(&svc, &token);

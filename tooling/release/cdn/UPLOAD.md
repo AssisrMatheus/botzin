@@ -23,3 +23,13 @@ pnpm --filter @botzin/classic-directory-worker exec wrangler r2 object put "botz
 ```
 
 For a GLB use `model/gltf-binary`. Use the bulk publisher for collision detection, verification and channel updates. [Wrangler object commands](https://developers.cloudflare.com/r2/reference/wrangler-commands/#r2-object-put)
+
+## Account e-mail artwork
+
+Mail clients fetch images with no `Origin`, `Referer` or fetch metadata, so the read-only Worker serves exactly four public, immutable keys, `botzin/email/<hash>/{logo,mascot,backdrop,steel}.png`, to bare GET and HEAD (`<hash>` is 16 lowercase hex digits). Everything else under `botzin/` stays private. The account worker builds the URLs as `<PUBLIC_ASSETS_BASE_URL minus /assets>/email/<hash>/<name>`.
+
+The pictures are cropped from the original login art by `apps/accounts/build.rs`, so they exist only where `originals/` is checked out, never in CI. After a crop change, on the workstation:
+
+1. `cargo check -p botzin-accounts` (the script writes `email-*.png` and `email-version.txt` under that crate's build `OUT_DIR`; read it with `cargo check -p botzin-accounts --message-format json`).
+2. Put each with `wrangler r2 object put "botzin-game-content/botzin/email/<hash>/<name>.png" --file <file> --content-type image/png --cache-control "public, max-age=31536000, immutable" --remote`. For a complete export, stage the files at `email/<hash>/<name>.png` and run `upload-r2` as above.
+3. Read each object back (`wrangler r2 object get ... --remote --file <out>`) and compare it with the local file, then pin the hash in `apps/accounts/email-art-version.txt`.

@@ -143,8 +143,10 @@ in the same SQL write (migration `0005_credential_revocation.sql`).
   HTML-escaped in the HTML.
 - **Pictures.** `apps/accounts/build.rs` crops the wordmark, the mascot (its bottom and right edges faded to
   transparent), the backdrop light and the panel steel from the original Portuguese login art; nothing derived from
-  the originals is committed. The worker serves them at `/api/account/email/<version>/<name>.png` with a one-year
-  cache; `<version>` is a hash of their bytes, and `{{assets}}` is `<site>/api/account/email/<version>`.
+  the originals is committed. Verification and reset e-mails use the game’s `PUBLIC_ASSETS_BASE_URL`.
+  For a base ending in `/assets`, the four public PNGs live in the sibling `/email/<version>/` directory.
+  `apps/accounts/email-art-version.txt` pins the hash of their bytes even when the release builds without originals.
+  With the CDN unset, the local Worker serves the pictures at `<site>/api/account/email/<version>/<name>.png`.
 
 ### E-mail adapters
 

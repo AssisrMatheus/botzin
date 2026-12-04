@@ -18,6 +18,8 @@ Optional account service running on Cloudflare Workers (Rust / `workers-rs`) and
   the e-mail adapter. Registration needs an adapter: without one `register` answers 503 `email_unavailable`. Without
   `ACCOUNT_SITE_URL` the worker builds links only for a loopback request origin (local development), never for a
   forged `Host`.
+- `PUBLIC_ASSETS_BASE_URL` supplies the game CDN’s assets directory. Both e-mails load their pinned artwork from
+  its sibling `email/` directory. Local development can omit it to serve the crops through the account Worker.
 
 ## E-mail verification
 

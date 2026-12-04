@@ -1,7 +1,7 @@
 //! Crops the reset e-mail's artwork from the original Portuguese login art (T-515, owner 2026-11-28): the
 //! BOTZIN!!! wordmark from the panel, the yellow mascot from the left half, the brushed backdrop and the panel's
 //! steel gradient. Nothing derived from the originals is
-//! committed (spec: docs/specs/release/versions.md#static-release-staging); a checkout without `originals/` builds with empty images and the e-mail drops them.
+//! committed (spec: docs/specs/release/versions.md#static-release-staging); a checkout without `originals/` uses the published CDN art pin and omits the local picture bytes.
 //! spec: docs/specs/networking/accounts.md#password-reset
 
 use std::env;
@@ -127,7 +127,7 @@ fn main() {
     println!("cargo::rerun-if-changed={}", art.display());
     println!("cargo::rerun-if-changed=build.rs");
     let pictures = crops(&art).unwrap_or_else(|| {
-        println!("cargo::warning=no login art at {ART}: the reset e-mail has no pictures");
+        println!("cargo::warning=no login art at {ART}: local picture routes unavailable");
         Default::default()
     });
     for (name, bytes) in NAMES.iter().zip(&pictures) {
