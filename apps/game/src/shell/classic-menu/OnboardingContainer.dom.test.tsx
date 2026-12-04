@@ -61,7 +61,11 @@ test('both experiences are offered with their own thumbnail, and nothing is appl
 });
 
 test('Modern applies the Modern values in one transaction, turns Foot IK on and marks the profile onboarded', async () => {
-  writePlayerSettings({ ...readPlayerSettings(), footIk: false });
+  writePlayerSettings({
+    ...readPlayerSettings(),
+    footIk: false,
+    positionalAudio: false
+  });
   const { batches, detach, done, view } = await mount();
   try {
     const user = setupUser();
@@ -73,6 +77,7 @@ test('Modern applies the Modern values in one transaction, turns Foot IK on and 
     expect(batches).toEqual([modernExperienceSettings()]);
     expect(done).toEqual(['modern']);
     expect(readPlayerSettings().footIk).toBe(true);
+    expect(readPlayerSettings().positionalAudio).toBe(true);
     expect(onboarded()).toBe(true);
   } finally {
     detach();
@@ -99,6 +104,7 @@ test("Classic applies the same values as the Options screen's Classic settings b
     ]);
     expect(done).toEqual(['classic']);
     expect(readPlayerSettings().footIk).toBe(true);
+    expect(readPlayerSettings().positionalAudio).toBe(false);
   } finally {
     detach();
     view.unmount();

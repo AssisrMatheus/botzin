@@ -17,6 +17,7 @@ import {
   materialMapLevers
 } from '../../engine/textures/material-map-params.ts';
 import { groundDropParams } from '../../render-kit/animation/ground-drop-params.ts';
+import { audioParams } from '../../render-kit/audio/audio-params.ts';
 import { detailFadeParams } from '../../render-kit/shapes/detail-fade.ts';
 import { bloomParams } from '../../render-kit/stack/features/bloom-params.ts';
 import { lensParams } from '../../render-kit/stack/features/lens-params.ts';
@@ -143,7 +144,8 @@ describe('the match binds its lever groups with the scene', () => {
       'radar',
       'detailFade',
       'netSmoothing',
-      'groundDrop'
+      'groundDrop',
+      'audio'
     ]);
 
     for (const path of [
@@ -167,7 +169,8 @@ describe('the match binds its lever groups with the scene', () => {
       'netSmoothing.tauMs',
       'netSmoothing.snapDistance',
       'groundDrop.mode',
-      'groundDrop.clearance'
+      'groundDrop.clearance',
+      'audio.positional'
     ]) {
       expect(paths).toContain(path);
     }
@@ -176,6 +179,7 @@ describe('the match binds its lever groups with the scene', () => {
   test('every match lever writes the params key of its own name, in its group’s params and nowhere else', async () => {
     /** The params object each group's levers write. */
     const paramsOf: Record<string, Record<string, unknown>> = {
+      audio: audioParams,
       bloom: bloomParams,
       camera: cameraParams,
       detailFade: detailFadeParams,

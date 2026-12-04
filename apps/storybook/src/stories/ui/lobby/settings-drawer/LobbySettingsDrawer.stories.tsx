@@ -11,6 +11,7 @@ const meta = preview.meta({
       graphicsQuality: 'high' as const,
       masterVolume: 80,
       musicVolume: 55,
+      positionalAudio: true,
       postProcessing: true,
       sfxVolume: 90,
       shadows: true
@@ -33,6 +34,23 @@ export const FootIkOff = meta.story({
       graphicsQuality: 'high' as const,
       masterVolume: 80,
       musicVolume: 55,
+      positionalAudio: true,
+      postProcessing: true,
+      sfxVolume: 90,
+      shadows: true
+    }
+  }
+});
+
+/** T-554: Positional audio switched off (the blimp loop plays as the original does). */
+export const PositionalAudioOff = meta.story({
+  args: {
+    value: {
+      footIk: true,
+      graphicsQuality: 'high' as const,
+      masterVolume: 80,
+      musicVolume: 55,
+      positionalAudio: false,
       postProcessing: true,
       sfxVolume: 90,
       shadows: true

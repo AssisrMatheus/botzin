@@ -49,7 +49,7 @@ const fake = () => {
   }[] = [];
   const made = { gains: 0, panners: 0, sources: 0 };
   const gains: Param[] = [];
-  const panners: { positionY: Param }[] = [];
+  const panners: { distanceModel: string; positionY: Param }[] = [];
   const listener = Object.fromEntries(
     [
       'positionX',
@@ -341,6 +341,64 @@ describe('createSoundPlayer', () => {
     expect(sources[0]?.disconnects).toBe(1);
     expect(player.stats().tracked).toBe(0);
     expect(player.stats().idleVoices).toBe(player.stats().voices);
+  });
+
+  // T-554
+  test('a tracked loop takes its distance model from its holder and writes the panner only when it changes', async () => {
+    const { panners, player, settle } = setup();
+    const model: { distance: 'inverse' | 'linear' } = { distance: 'linear' };
+    let writes = 0;
+
+    player.trackLoop({
+      delayMs: 0,
+      file: 'a.ogg',
+      model,
+      name: 'x',
+      /** Test double. */
+      position: () => [1, 2, 3],
+      sound: LOOP
+    });
+    await settle();
+    const panner = panners.find((item) => item.distanceModel !== '');
+    expect(panner?.distanceModel).toBe('linear');
+
+    if (panner === undefined) return;
+    let current: string = panner.distanceModel;
+    Object.defineProperty(panner, 'distanceModel', {
+      /** Test double. */
+      get: () => current,
+      /** Test double. */
+      set: (next: string) => {
+        writes += 1;
+        current = next;
+      }
+    });
+    player.update();
+    player.update();
+    expect(writes).toBe(0);
+    model.distance = 'inverse';
+    player.update();
+    player.update();
+    expect(current).toBe('inverse');
+    expect(writes).toBe(1);
+  });
+
+  // A sound with no holder keeps the original's model.
+  test('a tracked loop without a holder is inverse', async () => {
+    const { panners, player, settle } = setup();
+
+    player.trackLoop({
+      delayMs: 0,
+      file: 'a.ogg',
+      name: 'x',
+      /** Test double. */
+      position: () => [1, 2, 3],
+      sound: LOOP
+    });
+    await settle();
+    expect(
+      panners.find((item) => item.distanceModel !== '')?.distanceModel
+    ).toBe('inverse');
   });
 
   // T-387

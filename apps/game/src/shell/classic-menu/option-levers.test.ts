@@ -114,3 +114,35 @@ describe('Classic options Texture quality row', () => {
     expect(textureQualityRow(0)?.value).toBe('high');
   });
 });
+
+/** The Positional audio row of a tab, if it shows one, with its group's name. */
+const positionalAudioRow = (tab: number) => {
+  for (const group of optionLeverGroups(tab)) {
+    const control = group.controls.find(
+      (row) => row.id === 'player.positionalAudio'
+    );
+    if (control !== undefined) return { control, group: group.name };
+  }
+  return undefined;
+};
+
+// spec: docs/specs/ui/classic-menu.md#options-access
+describe('Classic options Positional audio row (T-554)', () => {
+  test('shows in an Audio group on the Video tab only', () => {
+    expect(positionalAudioRow(0)).toMatchObject({
+      control: { kind: 'boolean', label: 'Positional audio', value: true },
+      group: 'Audio'
+    });
+    expect(positionalAudioRow(3)).toBeUndefined();
+  });
+
+  test('stores the choice in the player settings the lobby drawer uses', async () => {
+    expect(await setOptionLever('player.positionalAudio', false)).toBe(true);
+    expect(readPlayerSettings().positionalAudio).toBe(false);
+    expect(positionalAudioRow(0)?.control.value).toBe(false);
+    expect(await setOptionLever('player.positionalAudio', 'on')).toBe(false);
+    expect(readPlayerSettings().positionalAudio).toBe(false);
+    expect(await setOptionLever('player.positionalAudio', true)).toBe(true);
+    expect(readPlayerSettings().positionalAudio).toBe(true);
+  });
+});

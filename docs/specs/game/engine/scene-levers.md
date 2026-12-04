@@ -27,7 +27,8 @@ contract, the registry and the console commands are on the levers page.
   also exposes, the setting writes it in every build and an explicit lever write overrides the setting until the page
   reloads; the lever reads the value in use. The binding is a small cell beside the schema, not a plain `cell`
   (`groundDropModeCell` in `render-kit/animation/ground-drop-params.ts`, for the
-  [Foot IK setting](animation.md#foot-ik-setting)).
+  [Foot IK setting](animation.md#foot-ik-setting); `positionalModeCell` in `render-kit/audio/audio-params.ts`, for the
+  [Positional audio setting](audio.md#positional-audio-setting), T-554).
 - **No lever changes what the simulation reads in a networked match** (INV-LEVERS-001). Sim content levers exist only in a
   local debug match scene.
 - **As built (T-391).** The page (`shell/Game.tsx`) installs the registry in a debug session before the engine

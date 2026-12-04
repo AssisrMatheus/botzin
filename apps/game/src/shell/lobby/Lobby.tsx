@@ -485,6 +485,9 @@ export function Lobby(props: {
             onFootIkChange={(footIk) => {
               configure({ footIk });
             }}
+            onPositionalAudioChange={(positionalAudio) => {
+              configure({ positionalAudio });
+            }}
             onMasterVolumeChange={(masterVolume) => {
               configure({ masterVolume });
             }}

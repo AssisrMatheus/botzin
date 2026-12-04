@@ -66,6 +66,23 @@ The music start delay, spatial attenuation and scene disposal still follow the s
 Development reads sounds from the dev route. Production looks up sound paths in the client's pinned assets index,
 including bundles reused from an earlier version. An absent file is handled by the existing playback failure path.
 
+## Positional audio setting
+
+T-554 (owner, 2026-12-04). The player setting `positionalAudio` (`PlayerSettings`, both menus) changes one sound: the
+blimp's engine loop (`SFX_Dirigible`, the tracked loop, `AudioActorHalfLooping3d`: reference 50, maximum 100).
+
+- **Off** (the original): the loop's panner is `inverse` with the datablock's distances, and the per-tick gate sets its
+  gain to 0 at or beyond the maximum. This is today's graph and gains, unchanged.
+- **On**: the panner is `linear` with the same distances, so the gain falls from full at the reference distance to 0 at
+  the maximum, with no step there. The gate stays.
+- No other sound changes in either state.
+- A stored change applies to the running loop on the next tick (`onPlayerSettingsChange`); the match stops following
+  when it is disposed. The panner is written only when the model changes, and nothing allocates per tick.
+- A stored profile without the field reads off when its `onboarding` record says `classic`, else on. Onboarding stores
+  Classic off and Modern on ([classic-menu.md](../../ui/classic-menu.md#onboarding)).
+- Development and debug builds have the lever `audio.positional` (`setting`, `off`, `on`): `off` or `on` wins over the
+  setting until the page reloads. A production build has no lever (INV-LEVERS-002).
+
 ## Today
 
 Built by T-387 from `apps/game/src/audio/`, which is gone:
@@ -101,6 +118,7 @@ only the non-zero ones; later writes are unchanged.
 - `apps/game/src/render-kit/audio/voice-pool.ts` the voice pool: reused gain and panner nodes, the cap (T-387)
 - `apps/game/src/render-kit/audio/listener.ts` the listener binding and the maximum-distance test (T-387)
 - `apps/game/src/render-kit/audio/sound-player.ts` decoding, starts through voices, fixed and tracked loops, disposal (T-387)
+- `apps/game/src/render-kit/audio/audio-params.ts` the Positional audio setting, its lever and followers (T-554)
 - `apps/game/src/scenes/match/audio.ts` the match's audio: cues from the tables per tick, thunder, blimp loop, mission sounds (T-387)
 - `apps/game/src/scenes/match/audio.test.ts` the match's cue routing and player volume checks
 - `apps/game/src/scenes/match/audio/` the part that reads the sim: footsteps, water sounds, mission audio, the listener's follow rule (T-387)

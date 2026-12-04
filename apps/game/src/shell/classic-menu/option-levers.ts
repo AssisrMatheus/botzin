@@ -63,6 +63,8 @@ const labels: Record<string, () => string> = {
 let debug: typeof DebugBindings | undefined;
 /** T-537: the Foot IK row's id; it writes the player settings the lobby drawer writes, not a lever. */
 const FOOT_IK_ROW = 'player.footIk';
+/** T-554: the Positional audio row's id; it writes the player settings, like Foot IK. */
+const POSITIONAL_AUDIO_ROW = 'player.positionalAudio';
 
 /** The production build discards this import regardless of the current URL. */
 export async function loadOptionLevers() {
@@ -134,6 +136,19 @@ export function optionLeverGroups(tab: number): OptionGroup[] {
       ],
       name: m.menu_section_animation()
     });
+  // T-554: Positional audio, a player setting in every build.
+  if (tab === 0)
+    groups.push({
+      controls: [
+        {
+          id: POSITIONAL_AUDIO_ROW,
+          kind: 'boolean',
+          label: m.menu_audio_positional_audio(),
+          value: readPlayerSettings().positionalAudio
+        }
+      ],
+      name: m.menu_section_audio()
+    });
   const extra = new Map<string, OptionLeverControl[]>();
   for (const row of debug?.debugOptionRows() ?? []) {
     const [group = '', field = ''] = row.path.split('.');
@@ -182,6 +197,11 @@ export async function setOptionLever(id: string, value: LeverValue) {
   if (id === FOOT_IK_ROW) {
     if (typeof value !== 'boolean') return false;
     writePlayerSettings({ ...readPlayerSettings(), footIk: value });
+    return true;
+  }
+  if (id === POSITIONAL_AUDIO_ROW) {
+    if (typeof value !== 'boolean') return false;
+    writePlayerSettings({ ...readPlayerSettings(), positionalAudio: value });
     return true;
   }
   const key = id.startsWith('graphics.') ? id.slice('graphics.'.length) : '';

@@ -16,7 +16,15 @@ import {
   devicePreferences,
   writePreferences
 } from '../../engine/device-preferences.ts';
-import { readPlayerSettings } from '../../engine/player-settings.ts';
+import {
+  playerSettingsFollowers,
+  readPlayerSettings,
+  writePlayerSettings
+} from '../../engine/player-settings.ts';
+import {
+  positionalAudioFollowers,
+  resetPositionalAudio
+} from '../../render-kit/audio/audio-params.ts';
 import { createWaterVolume } from '../../render-kit/effects/water-volume.ts';
 import { WORLD_1_WATER } from '../../render-kit/world/world-environment.ts';
 import { createMatchAudio, soundOf } from './audio.ts';
@@ -688,7 +696,9 @@ describe('createMatchAudio', () => {
 
 describe('a loop that follows a moving object (the blimp, T-110)', () => {
   test('it waits for the gesture, loops through a PannerNode with the AudioActorHalfLooping3d distances and follows the object', async () => {
-    const { audio, fake, fetched, settle, target } = setup();
+    const { audio, fake, fetched, settle, target } = setup({
+      settings: { ...readPlayerSettings(), positionalAudio: false }
+    });
     const panners: ReturnType<typeof fake.context.createPanner>[] = [];
     const gains: { gain: Param }[] = [];
     const createPanner = fake.context.createPanner.bind(fake.context);
@@ -1234,5 +1244,102 @@ describe('fresh device volumes', () => {
     } finally {
       writePreferences(before);
     }
+  });
+});
+
+// spec: docs/specs/game/engine/audio.md#positional-audio-setting
+describe('T-554: the blimp loop and the Positional audio setting', () => {
+  /** Starts the blimp loop and returns its panner and the tick that follows the blimp. */
+  const startBlimp = async (positionalAudio: boolean) => {
+    const made = setup({
+      settings: { ...readPlayerSettings(), positionalAudio }
+    });
+    const panners: { distanceModel: string }[] = [];
+    const createPanner = made.fake.context.createPanner.bind(made.fake.context);
+
+    /** Test double. */
+    made.fake.context.createPanner = () => {
+      const panner = createPanner();
+
+      panners.push(panner);
+
+      return panner;
+    };
+    made.audio.trackLoop({
+      delayMs: 0,
+      /** Test double. */
+      position: () => [0, 5, 0],
+      profile: 'SFX_Dirigible'
+    });
+    made.target.dispatchEvent(new Event('keydown'));
+    await made.settle();
+    made.audio.handleTick(report([], 1, [bot(1, [0, 0, 0])]));
+
+    return { ...made, panner: panners.at(-1) };
+  };
+
+  test('off keeps the original inverse model; on fades linearly to 0 at the maximum distance', async () => {
+    const off = await startBlimp(false);
+
+    expect(off.fake.started[0]?.panner?.model).toBe('inverse');
+    off.audio.dispose();
+    const on = await startBlimp(true);
+
+    expect(on.fake.started[0]?.panner).toMatchObject({
+      maxDistance: 100,
+      model: 'linear',
+      refDistance: 50
+    });
+    on.audio.dispose();
+    resetPositionalAudio();
+  });
+
+  test('a stored change applies to the running loop and stops following with the scene', async () => {
+    const running = await startBlimp(false);
+
+    expect(running.panner?.distanceModel).toBe('inverse');
+    writePlayerSettings({ ...readPlayerSettings(), positionalAudio: true });
+    running.audio.handleTick(report([], 2, [bot(1, [0, 0, 0])]));
+    expect(running.panner?.distanceModel).toBe('linear');
+    writePlayerSettings({ ...readPlayerSettings(), positionalAudio: false });
+    running.audio.handleTick(report([], 3, [bot(1, [0, 0, 0])]));
+    expect(running.panner?.distanceModel).toBe('inverse');
+    running.audio.dispose();
+    writePlayerSettings({ ...readPlayerSettings(), positionalAudio: true });
+    running.audio.handleTick(report([], 4, [bot(1, [0, 0, 0])]));
+    expect(running.panner?.distanceModel).toBe('inverse');
+    resetPositionalAudio();
+  });
+
+  test('a disposed scene leaves no follower of the setting or of the resolved value', async () => {
+    const before = positionalAudioFollowers();
+    const stored = playerSettingsFollowers();
+    const running = await startBlimp(false);
+
+    expect(positionalAudioFollowers()).toBe(before + 1);
+    expect(playerSettingsFollowers()).toBe(stored + 1);
+    running.audio.dispose();
+    expect(positionalAudioFollowers()).toBe(before);
+    expect(playerSettingsFollowers()).toBe(stored);
+    resetPositionalAudio();
+  });
+
+  test('on changes no other tracked loop: one of another profile keeps the inverse model', async () => {
+    const { audio, fake, settle, target } = setup({
+      settings: { ...readPlayerSettings(), positionalAudio: true }
+    });
+
+    audio.trackLoop({
+      delayMs: 0,
+      /** Test double. */
+      position: () => [0, 5, 0],
+      profile: 'ThunderCrash1Sound'
+    });
+    target.dispatchEvent(new Event('keydown'));
+    await settle();
+    expect(fake.started).toHaveLength(1);
+    expect(fake.started[0]?.panner?.model).toBe('inverse');
+    audio.dispose();
+    resetPositionalAudio();
   });
 });

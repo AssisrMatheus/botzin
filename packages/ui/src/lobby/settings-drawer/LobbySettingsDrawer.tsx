@@ -62,6 +62,8 @@ export type LobbySettingsDrawerProps = Omit<
     readonly onMusicVolumeChange?: (volume: number) => void;
     /** Called when the drawer opens or closes. */
     readonly onOpenChange?: (open: boolean) => void;
+    /** Called when the Positional audio switch changes. */
+    readonly onPositionalAudioChange?: (enabled: boolean) => void;
     /** Called when the post-processing switch changes. */
     readonly onPostProcessingChange?: (enabled: boolean) => void;
     /** Called when the sound effects volume slider changes (0–100). */
@@ -89,6 +91,7 @@ export function LobbySettingsDrawer(props: LobbySettingsDrawerProps) {
     'onMasterVolumeChange',
     'onMusicVolumeChange',
     'onOpenChange',
+    'onPositionalAudioChange',
     'onPostProcessingChange',
     'onSfxVolumeChange',
     'onShadowsChange',
@@ -356,6 +359,24 @@ export function LobbySettingsDrawer(props: LobbySettingsDrawerProps) {
                   </SliderTrack>
                 </SliderControl>
               </Slider>
+            </Field>
+            <Field class={lobbySettingsDrawerParts.row}>
+              <FieldLabel class="text-game-fg-inverse typo-body">
+                {resolveText(
+                  messages,
+                  'port_lobby_settings_positional_audio',
+                  {}
+                )}
+              </FieldLabel>
+              <Switch
+                checked={props.value.positionalAudio}
+                class={lobbySettingsDrawerParts.switchRoot}
+                onCheckedChange={(checked) =>
+                  props.onPositionalAudioChange?.(checked)
+                }
+              >
+                <SwitchThumb class={lobbySettingsDrawerParts.switchThumb} />
+              </Switch>
             </Field>
           </section>
         </div>
