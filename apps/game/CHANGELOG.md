@@ -1,5 +1,16 @@
 # @botzin/game
 
+## 2026.12.4-22.45.21
+
+### Patch Changes
+
+- Restore the original localized room cards in the Classic server list.
+- Keep shader warm-up hidden behind the loading screen until the first match frame is drawn, including during graphics benchmarks.
+- Publish main commit `240e77db2c0ec17c85e7497d907e24b3e99f7262`.
+- Draw the trajectory dots with bilinear filtering again, as the original does, instead of blocky point sampling.
+- Updated dependencies
+  - @botzin/ui@2026.12.4-22.45.21
+
 ## 2026.12.4-22.37.16
 
 ### Patch Changes
