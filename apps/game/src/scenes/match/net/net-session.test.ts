@@ -963,6 +963,23 @@ describe('createMatchNet: the pump', () => {
     expect(run.time.deltaMs).toBe(MAX_FRAME_MS);
   });
 
+  test('drawing between pumps advances only the displayed fraction and stops at the current tick', () => {
+    const run = fixture({ session: { tickMs: 32 } });
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    run.clock.now = 100;
+    run.timers[0]?.work();
+    const snapshot = { alpha: 0.5 } as Parameters<
+      typeof run.net.presentation
+    >[0];
+    run.clock.now = 104;
+    expect(run.net.presentation(snapshot).alpha).toBe(0.625);
+    run.clock.now = 121;
+    expect(run.net.presentation(snapshot).alpha).toBe(1);
+    expect(snapshot.alpha).toBe(0.5);
+    expect(run.advances()).toBe(1);
+  });
+
   test('a join restarts the pump clock: its first run feeds no time', () => {
     const run = fixture();
 

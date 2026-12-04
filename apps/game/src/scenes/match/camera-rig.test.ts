@@ -18,6 +18,7 @@ import {
   forwardOf,
   LOOK_LIMIT,
   MAX_FREELOOK,
+  ORBIT_MAX_PITCH,
   orbitPose,
   type RayCast,
   SAMPLE_BLIMP,
@@ -29,6 +30,7 @@ import {
   thirdPersonPose,
   type Vec3
 } from './camera-rig.ts';
+import { quantiseAngle } from './controls.ts';
 
 const params: CameraParams = {
   blimpHeight: 150,
@@ -40,6 +42,7 @@ const params: CameraParams = {
   cameraRadius: 0.05,
   collisionAdjust: 0.1,
   headDecay: 0.5,
+  immediateLook: true,
   itemMaxDist: 8,
   itemMinDist: 0.2,
   itemRotPitch: 0.5,
@@ -683,9 +686,12 @@ describe('the match rig (T-385)', () => {
       firstPerson?: boolean;
       localClient?: () => null | number;
       noParser?: boolean;
+      ownsLook?: (client: null | number) => boolean;
       params?: CameraParams;
+      pending?: { pitch: number; yaw: number };
     } = {}
   ) => {
+    const pending = overrides.pending;
     const camera = new PerspectiveCamera(60, 1, 0.1, 500);
     const view = {
       blimp: false,
@@ -703,6 +709,12 @@ describe('the match rig (T-385)', () => {
     const rig = createMatchRig({
       camera,
       controls: {
+        ...(pending === undefined
+          ? {}
+          : {
+              /** Current unconsumed test input. */
+              pendingLook: () => pending
+            }),
         /** Records the current FOV delivered to device input. */
         setCameraFov: (fov) => lens.push(fov),
         /** The key and mouse view. */
@@ -717,6 +729,7 @@ describe('the match rig (T-385)', () => {
       /** A local match unless a test names its client. */
       localClient: overrides.localClient ?? (() => null),
       maxFrameMs: 250,
+      ownsLook: overrides.ownsLook,
       params: overrides.params ?? params,
       parseDevCamera: overrides.noParser === true ? undefined : parseDevCamera,
       rayCast: open,
@@ -816,6 +829,235 @@ describe('the match rig (T-385)', () => {
     forward[2],
     -forward[1]
   ];
+
+  // spec: docs/specs/game/engine/camera-rigs.md#local-mouse-look
+  test('pending look clamps the eye, reverses before the tick and respects the camera lever', () => {
+    const pending = { pitch: 0, yaw: 0 };
+    const liveParams = { ...params };
+    const { camera, holders, rig } = build({ params: liveParams, pending });
+    holders.set(1, botHolder());
+    const entity = { ...bot, life: 'alive', prev: bot.curr };
+    const snapshot = snapshotOf(1, [entity]);
+    rig.frame(snapshot);
+    const base = camera.quaternion.clone();
+    pending.pitch = 2;
+    pending.yaw = 0.1;
+    rig.frame(snapshot);
+    const dir = camera.getWorldDirection(new Vector3());
+    expect(Math.asin(dir.y)).toBeCloseTo(-LOOK_LIMIT);
+    expect(camera.quaternion.equals(base)).toBe(false);
+    liveParams.immediateLook = false;
+    rig.frame(snapshot);
+    expect(camera.quaternion.angleTo(base)).toBeCloseTo(0);
+    liveParams.immediateLook = true;
+    pending.pitch = 0;
+    pending.yaw = 0;
+    rig.frame(snapshot);
+    expect(camera.quaternion.angleTo(base)).toBeCloseTo(0);
+  });
+
+  test('orbit and free look preview local movement up to their clamps', () => {
+    const pending = { pitch: -3, yaw: 4 };
+    const { camera, holders, rig, view } = build({ pending });
+    holders.set(1, botHolder());
+    const entity = { ...bot, life: 'alive', prev: bot.curr };
+    const forward = new Vector3();
+    rig.frame(snapshotOf(1, [entity], 'pending'));
+    expect(Math.asin(camera.getWorldDirection(forward).y)).toBeCloseTo(
+      ORBIT_MAX_PITCH
+    );
+    view.freeLook = true;
+    rig.frame(snapshotOf(1, [entity]));
+    camera.getWorldDirection(forward);
+    expect(Math.asin(forward.y)).toBeCloseTo(LOOK_LIMIT);
+    expect(Math.atan2(forward.x, -forward.z)).toBeCloseTo(
+      MAX_FREELOOK - bot.curr.yaw
+    );
+  });
+
+  // Mutations: replace ownsLook with true (CPU or spectator), or !waitingClient with true (other seat).
+  test.each(['CPU', 'spectator', 'other seat'])(
+    '%s has no pending look',
+    (role) => {
+      const pending = { pitch: 0, yaw: 0 };
+      const { camera, holders, rig } = build({
+        /** The remote turn belongs to seat 1. */
+        localClient: () => (role === 'other seat' ? 2 : null),
+        /** Seat 2 is the human in the CPU fixture. The spectator owns no seat. */
+        ownsLook: (client) =>
+          role === 'other seat' || (role === 'CPU' && client === 2),
+        pending
+      });
+      holders.set(1, botHolder());
+      const entity = { ...bot, life: 'alive', prev: bot.curr };
+      const snapshot = snapshotOf(1, [entity], 'active', 0.3, 1);
+      rig.frame(snapshot);
+      const baseline = camera.quaternion.clone();
+      pending.yaw = 0.25;
+      pending.pitch = 0.2;
+      rig.frame(snapshot);
+      expect(camera.quaternion.angleTo(baseline)).toBeCloseTo(0, 7);
+    }
+  );
+
+  // Mutations: drop the state.orbit.yaw reconcile or accept every routed.tick as a match.
+  test.each([
+    [4, 1],
+    [5, 0.25]
+  ])('orbit at tick %i uses the matching Move only', (tick, fraction) => {
+    const pending = { pitch: 0, yaw: 0 };
+    const { camera, holders, rig } = build({ pending });
+    holders.set(1, botHolder());
+    const snapshot = { ...snapshotOf(1, [bot], 'releasing', 0.25), tick: 3 };
+    rig.routeLook(snapshot, { pitch: 0.1, yaw: 0.4 });
+    rig.frame({ ...snapshot, tick });
+    const forward = camera.getWorldDirection(new Vector3());
+    expect(Math.atan2(-forward.x, -forward.z)).toBeCloseTo(
+      bot.curr.yaw - 0.4 * fraction,
+      7
+    );
+  });
+
+  // Mutation: drop the interpolated freePitch return. Both components start at the last
+  // draw on release, including a pending mouse Move that body control will consume next tick.
+  test.each([0.03, 0.37, 0.59])(
+    'free-look release at alpha %f holds until the decay tick',
+    (alpha) => {
+      const pending = { pitch: 0, yaw: 0 };
+      const { camera, holders, rig, view } = build({ pending });
+      const holder = botHolder();
+      holders.set(1, holder);
+      const entity = { ...bot, life: 'alive', prev: bot.curr };
+      const snapshot = { ...snapshotOf(1, [entity], 'active', alpha), tick: 2 };
+      view.freeLook = true;
+      rig.routeLook({ ...snapshot, tick: 1 }, { pitch: 0.2, yaw: 0.4 });
+      pending.pitch = quantiseAngle(0.01);
+      pending.yaw = quantiseAngle(0.02);
+      rig.frame(snapshot);
+      const held = camera.quaternion.clone();
+      view.freeLook = false;
+      rig.frame({ ...snapshot, alpha: alpha + 0.1 });
+      expect(camera.quaternion.angleTo(held)).toBeLessThan(1e-7);
+      rig.routeLook(snapshot, pending);
+      const yaw = bot.curr.yaw - quantiseAngle(pending.yaw);
+      const pitch = bot.curr.pitch - quantiseAngle(pending.pitch);
+      pending.yaw = 0;
+      pending.pitch = 0;
+      holder.rotation.y = bot.curr.yaw + (yaw - bot.curr.yaw) * alpha;
+      rig.frame({
+        ...snapshotOf(
+          1,
+          [{ ...entity, curr: { ...entity.curr, pitch, yaw } }],
+          'active',
+          alpha
+        ),
+        tick: 3
+      });
+      const forward = camera.getWorldDirection(new Vector3());
+      expect(Math.asin(forward.y)).toBeCloseTo(
+        pitch - 0.2 * (1 - params.headDecay * alpha),
+        4
+      );
+      expect(Math.atan2(-forward.x, -forward.z)).toBeCloseTo(
+        yaw - 0.4 * (1 - (1 - params.headDecay) * alpha),
+        4
+      );
+    }
+  );
+
+  test('releasing against the free-look clamps preserves the last drawn pose', () => {
+    const pending = { pitch: 0.3, yaw: 0.4 };
+    const { camera, holders, rig, view } = build({ pending });
+    holders.set(1, botHolder());
+    const entity = { ...bot, life: 'alive', prev: bot.curr };
+    const snapshot = { ...snapshotOf(1, [entity], 'active', 0.59), tick: 7 };
+    view.freeLook = true;
+    rig.routeLook({ ...snapshot, tick: 6 }, { pitch: 2, yaw: 3 });
+    rig.frame(snapshot);
+    const direction = camera.getWorldDirection(new Vector3());
+    expect(Math.asin(direction.y)).toBeCloseTo(-LOOK_LIMIT, 7);
+    expect(Math.atan2(-direction.x, -direction.z)).toBeCloseTo(
+      bot.curr.yaw - MAX_FREELOOK,
+      7
+    );
+    const held = camera.quaternion.clone();
+    view.freeLook = false;
+    rig.frame({ ...snapshot, alpha: 0.85 });
+    expect(camera.quaternion.angleTo(held)).toBeLessThan(1e-7);
+  });
+
+  // The followed bot respawns or reaches the hidden tick of a teleport while mouse input is queued.
+  test.each(['respawn', 'teleport'])(
+    '%s cut takes the ordinary camera for the entire tick',
+    (cut) => {
+      const pending = { pitch: 0.1, yaw: 0.2 };
+      const liveParams = { ...params };
+      const { camera, holders, rig } = build({ params: liveParams, pending });
+      holders.set(1, botHolder());
+      const entity = { ...bot, life: 'alive', opacity: 1, prev: bot.curr };
+      const before = {
+        ...entity,
+        life: cut === 'respawn' ? 'destroyed' : 'alive'
+      };
+      rig.routeLook(
+        { ...snapshotOf(1, [before]), tick: 6 },
+        { pitch: 0, yaw: 0 }
+      );
+      const after = { ...entity, opacity: cut === 'teleport' ? 0 : 1 };
+      for (const alpha of [0.1, 0.8]) {
+        const snapshot = {
+          ...snapshotOf(1, [after], 'active', alpha),
+          tick: 7
+        };
+        liveParams.immediateLook = false;
+        rig.frame(snapshot);
+        const ordinary = camera.quaternion.clone();
+        liveParams.immediateLook = true;
+        rig.frame(snapshot);
+        expect(camera.quaternion.angleTo(ordinary)).toBeLessThan(1e-7);
+      }
+    }
+  );
+
+  test('a packed three-frame turn stays at the accepted body heading across the tick boundary', () => {
+    const pending = { pitch: 0, yaw: quantiseAngle(0.03) };
+    const { camera, holders, rig } = build({ pending });
+    const holder = botHolder();
+    holders.set(1, holder);
+    const entity = { ...bot, life: 'alive', prev: bot.curr };
+    const before = { ...snapshotOf(1, [entity], 'active', 0), tick: 3 };
+    rig.frame(before);
+    const base = camera.quaternion.clone();
+    rig.routeLook(before, pending);
+    const yaw = Math.fround(bot.curr.yaw - quantiseAngle(pending.yaw));
+    pending.yaw = 0;
+    rig.frame({
+      ...snapshotOf(
+        1,
+        [{ ...entity, curr: { ...entity.curr, yaw } }],
+        'active',
+        0
+      ),
+      tick: 4
+    });
+    expect(camera.quaternion.angleTo(base)).toBeLessThan(0.000001);
+  });
+
+  test('a rejected body turn delegates heading to the interpolated holder', () => {
+    const pending = { pitch: 0, yaw: 0 };
+    const { camera, holders, rig } = build({ pending });
+    holders.set(1, botHolder());
+    const entity = { ...bot, life: 'alive', prev: bot.curr };
+    const before = { ...snapshotOf(1, [entity], 'active', 0.25), tick: 20 };
+    rig.frame(before);
+    const base = camera.quaternion.clone();
+    rig.routeLook(before, { pitch: 0, yaw: 0.2 });
+    rig.frame({ ...before, tick: 21 });
+    expect(camera.quaternion.angleTo(base)).toBeCloseTo(0);
+    pending.yaw = 0.1;
+    rig.frame(snapshotOf(1, [{ ...entity, life: 'dead' }]));
+    expect(camera.quaternion.angleTo(base)).toBeCloseTo(0);
+  });
 
   test('has the contract: camera, update, cut, onCameraChange, dispose', () => {
     const { camera, rig } = build();

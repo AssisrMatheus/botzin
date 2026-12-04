@@ -56,6 +56,8 @@ export type FrameDeps = Readonly<{
       windY: number;
     };
   };
+  /** Samples a rollback snapshot at draw time between the pump's fixed-tick updates. */
+  presentation?: ((snapshot: RenderSnapshot) => RenderSnapshot) | undefined;
   /** The profile marks and the GPU timing, present only with `?debug&performance` (dev). */
   profile: FrameProfile | undefined;
   /** The sim's terrain and static ray cast, the sun's line of sight. */
@@ -255,10 +257,11 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
     }
 
     profile?.simEnd();
-    const drawn = simLoop.latest();
+    const latest = simLoop.latest();
 
-    if (drawn !== undefined) {
-      simLoop.recordAlpha();
+    if (latest !== undefined) {
+      const drawn = deps.presentation?.(latest) ?? latest;
+      simLoop.recordAlpha(drawn);
 
       const submitStart = profile?.renderStart() ?? 0;
 

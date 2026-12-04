@@ -234,12 +234,12 @@ export const createSimLoop = ({
   };
 
   /** Writes the drawn snapshot's tick fraction into the ring. */
-  const recordAlpha = () => {
-    if (latest === undefined) {
+  const recordAlpha = (drawn = latest) => {
+    if (drawn === undefined) {
       return;
     }
 
-    alphas[alphaCount % ALPHA_TRAIL] = latest.alpha;
+    alphas[alphaCount % ALPHA_TRAIL] = drawn.alpha;
     alphaCount += 1;
   };
 

@@ -120,6 +120,7 @@ export const bindMatchLevers = (binder: EngineLevers) => [
     cameraRadius: cell(cameraParams, 'cameraRadius'),
     collisionAdjust: cell(cameraParams, 'collisionAdjust'),
     headDecay: cell(cameraParams, 'headDecay'),
+    immediateLook: cell(cameraParams, 'immediateLook'),
     itemMaxDist: cell(cameraParams, 'itemMaxDist'),
     itemMinDist: cell(cameraParams, 'itemMinDist'),
     itemRotPitch: cell(cameraParams, 'itemRotPitch'),
