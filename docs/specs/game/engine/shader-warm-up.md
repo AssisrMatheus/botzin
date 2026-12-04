@@ -148,22 +148,23 @@ for the whole match, one entry at a time.
 - **Who registers.** The entity driver, for each weapon, projectile and item shape it loads: one instance of the
   template (`create()`), registered before the template is stored. The driver uses a shape only once its entry is done,
   so a shape that finishes loading in play is shown after its upload and compile, not compiled by the frame that shows it.
-- **An entry.** `renderer.initTexture` for every texture the instance's materials sample (each texture once), then the
-  stack's compile of the instance: `pipeline.compileAsync(object)` (`render-kit/stack/compile-object.ts`) compiles it
-  against the real scene pass, then the pre-pass when one is mounted, one pass after the other. Per pass it does what
-  r187 `PassNode.compileAsync` does for a whole scene: the pass's render target sized like the frame and its samples,
-  its MRT, its opaque and transparent switches and its merged context node go on the renderer, then
-  `renderer.compileAsync(object, camera, passScene)` builds the pipelines with the pass scene's lights and environment.
-  Culling is off for the compile. The renderer's own state goes back as soon as three.js has taken it (the call is
-  synchronous up to its first await), so a frame drawn while the pipelines compile keeps its own target. three.js builds
-  each object's nodes in later work items, between which the page may draw; the renderer's `contextNode` is part of the
-  render object's key and a work item does not restore it, so `compile-object.ts` wraps the renderer's pre-compile hooks
-  to put the pass's context node on the renderer while one of the compiled object's items runs, and the frame's back
-  when it stops. A failed upload or compile resolves the entry.
+- **An entry.** `renderer.initTexture` for every texture the instance's materials sample (each texture once). A failed
+  upload resolves the entry.
+- **No compile.** The match's queue compiles nothing (`compile` is left out). Every shape the match loads before play is
+  drawn by the stage frames, which compile what play draws. T-552 measured a compile of each instance against the real
+  scene pass and pre-pass (`renderer.compileAsync(object, camera, passScene)` with the pass's target, MRT, switches and
+  context node on the renderer, as r187 `PassNode.compileAsync` does for a scene): with it, play ran at 30 Hz for 5 to 7 s
+  after each shot (1,186 frames of 32 to 35 ms in 150 s, `work/stutter/control/after-code`); without it, 0
+  (`work/stutter/pacing/ab-nocompile`), and play created fewer pipelines (20 against 26 to 33). A plain
+  `renderer.compileAsync(object, camera, scene)` against the output target did not slow play (2 frames,
+  `work/stutter/pacing/ab-plain`) but builds pipelines play never draws. Neither the pass target's size and samples, nor
+  its context node, nor asynchronous pipeline creation alone caused it; the frame's CPU stayed at 6 to 7 ms and its GPU
+  passes at 2 to 4 ms, all slower together, so the frame waited on presentation. The exact mechanism is not determined
+  (`work/stutter/pacing/result.md`).
 - **Shadow flags.** The driver gives the instance the shadow flags its live instances get before it registers it
   (`lighting.register` then `unregister`: an item casts and receives, a projectile casts, a weapon keeps none because it
-  is mounted after its bot registered). The flags pick the program's shadow nodes, so an instance compiled without them
-  would build another pipeline than the one play draws.
+  is mounted after its bot registered). The flags pick the program's shadow nodes, so a queue given a compile would build
+  the pipeline play draws.
 - **Kept.** The queue keeps every registered instance, out of the scene, until the match ends (`dispose` then tells the
   renderer their meshes are gone).
 
@@ -195,10 +196,8 @@ The engine times its one existing `Scene.warmUp` call in development and debug b
 - `apps/game/src/scenes/match/warm-up-stage.ts` the roster, the synthetic row, its events and the stage's build, draw and teardown (T-503)
 - `apps/game/src/scenes/match/warm-up-stage.test.ts` the row's contents, the order of the stage and its teardown, the restored random state (T-503)
 - `apps/game/src/scenes/match/warm-up-camera.ts` the match camera pointed at the row and restored (T-503)
-- `apps/game/src/scenes/match/warm-up-queue.ts` the match's warm-up queue: texture uploads, the stack compile, entries one at a time, kept instances (T-552)
+- `apps/game/src/scenes/match/warm-up-queue.ts` the match's warm-up queue: texture uploads, an optional compile the match leaves out, entries one at a time, kept instances (T-552)
 - `apps/game/src/scenes/match/warm-up-queue.test.ts` the queue's order, its single upload per texture, failures that resolve and the kept instances (T-552)
-- `apps/game/src/render-kit/stack/compile-object.ts` one object compiled against one pass with the pass's target, MRT, switches and context node, and `pipeline.compileAsync` over the scene pass and the pre-pass (T-552)
-- `apps/game/src/render-kit/stack/compile-object.test.ts` the pass state handed to three.js, the renderer's state put back at once, and the pass context held only inside the object's work items (T-552)
 - `apps/game/src/scenes/match/world/match-scene-objects.ts` `warm`: the blimp and the outdoor flashes drawn with culling off in the reveal frame (T-552)
 - `apps/game/src/scenes/match/warm-up.test.ts` the warm-up frames' order, the stage's place after the reveal frame, its run with no snapshot and no time budget (T-393, T-503, T-552)
 - `apps/game/src/scenes/match/scene.compose.test.ts` the stage's wiring, the networked connect at `activate` and the local sim never advancing in the warm-up (T-503)

@@ -146,8 +146,6 @@ const bed = (options: Options = {}) => {
 
         return Promise.resolve();
       },
-      /** Records one object compiled against the stack's passes (T-552). */
-      compileAsync: () => Promise.resolve(),
       /** Records the particle layers dressed before the warm-up draws (T-552). */
       dressParticles: () => {
         order.push('dressParticles');

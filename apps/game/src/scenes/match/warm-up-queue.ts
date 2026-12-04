@@ -1,8 +1,8 @@
 // The match's warm-up queue (T-552): one queue for the whole match, in the shape of the skate note's loader
 // (`docs/modern-rendering/research/shopify-skate-game.md`, "Textures and loading"). Each shape a loader produces registers
-// one instance of itself; the queue uploads every texture the instance samples (`renderer.initTexture`) and compiles it,
-// one entry at a time, and resolves the entry only then, so the caller shows the shape after its upload and compile, not
-// in the frame that first draws it. The instance stays alive, unseen and out of the scene, until the queue is disposed:
+// one instance of itself; the queue uploads every texture the instance samples (`renderer.initTexture`), and compiles it
+// when given a compile (the match gives none, T-552), one entry at a time, and resolves the entry only then, so the
+// caller shows the shape after its upload, not in the frame that first draws it. The instance stays alive, unseen and out of the scene, until the queue is disposed:
 // three.js frees a pipeline when its last render object goes (`Pipelines.delete`), so a kept instance keeps its pipelines
 // for every later instance of the same template.
 import type { Material, Object3D, Texture } from 'three/webgpu';

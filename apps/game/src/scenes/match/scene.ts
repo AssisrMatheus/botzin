@@ -712,11 +712,11 @@ export const composeMatch = async (
   const deployedShapes = deployedShapeUrls(content);
   // The room roster's bots and weapons, staged by the warm-up (T-503).
   const stageRoster = rosterOf(seats.clients);
-  // The match's warm-up queue (T-552): every shape the driver loads uploads its textures and compiles before it is used.
+  // The match's warm-up queue (T-552): every shape the driver loads uploads its textures before it is used. It compiles
+  // nothing: the stage frames draw every shape the match loads before play, and compiling the instances against the scene
+  // pass in the queue made play run at 30 Hz for seconds after each shot (measured, the queue's "No compile" rule).
   // spec: docs/specs/game/engine/shader-warm-up.md#the-queue
   const warmQueue = createWarmUpQueue({
-    /** Compiles one instance against the frame's scene pass and pre-pass (`render-kit/stack/compile-object.ts`). */
-    compile: (object) => pipeline.compileAsync(object),
     /** Uploads one texture ahead of the first frame that samples it. */
     initTexture: (texture) => {
       renderer.initTexture(texture);

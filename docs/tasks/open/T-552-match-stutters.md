@@ -88,3 +88,26 @@ restart` (`work/stutter/after/restart-*.log`). Unit tests beside every edited fi
   at 30 Hz for long stretches (33.3 ms frames, CPU 8 ms); frame timing needs a quiet display.
 - **Next:** the River as two meshes, one per side; find why the stage's bots draw no projected-shadow bitmap; warm the
   FSR1/RTT chain over successive frames; then a timing run on a display that does not pace the window.
+
+### Attempt 3: 2026-12-04, worker F (Claude Opus 5.5): the 30 Hz stretches
+
+- **Tried:** a control on one machine state (`work/stutter/control/`: 6fee4df8 10 frames of 32–35 ms in 150 s,
+  bca59259 1,186) refuted the compositor-pacing reading of Attempt 2. Bisect with 150 s captures: C 3, A 0, B 3, their
+  merge f9ca1a36 1; E (bca59259) is the first bad commit. A/B inside E: particle dressing 1,326, stage drones and slot
+  order 1,536, **queue without a compile 0**, plain `renderer.compileAsync(object, camera, scene)` 2, scene pass only
+  1,039, pass state without samples and size 1,107, without the context node 1,148, sync pipeline creation 1,328,
+  restoring the target and MRT that r187 work items leave on the renderer 1,173.
+- **Oracle:** `bun run test:stutter --out <dir> --seconds 150` (real GPU, nvidia/ampere) and
+  `work/stutter/pacing/count.ts`; per-pass GPU from `window.botzin.perf.snapshot` with the Inspector
+  (`work/stutter/pacing/head-perf/perf.jsonl`).
+- **Output:** the match's warm-up queue compiles nothing (`scene.ts`); `compile-object.ts`, its test and
+  `pipeline.compileAsync` are removed; `shader-warm-up.md` "The queue" says why. Fixed tree, 150 s: 0 frames of
+  32–35 ms in 18,684 (HEAD 1,186 in 14,676), 1 over 40 ms; pipelines in play 20 (HEAD 26), loading 194 (HEAD 277), no new
+  kind in the play list. Results: `work/stutter/pacing/result.md`; `work/stutter/after/report.md` "Frame timing"
+  corrected.
+- **Learned:** inside a stretch the CPU stayed at 6–7 ms and every GPU pass slowed by the same factor (all passes 2–4 ms),
+  so the frame waited on presentation, not on work it measured. Compiling shapes against the scene pass's target and MRT
+  in the queue caused it; why is not determined (a Chrome GPU-process trace did not finish). Measure frame timing
+  against a control on the same machine state before blaming the display.
+- **Next:** the restart check (`e2e/run.ts --mode restart`) and the teleport mode on the fixed tree; the open items of
+  Attempt 2.
