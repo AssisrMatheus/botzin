@@ -71,7 +71,7 @@ export type WarmUpDeps = Readonly<{
   worldEmitters: () => Pick<WorldEmitterSet, 'warm'> | undefined;
 }>;
 
-/** Past this time, warm only the projectile and its effects. */
+/** Past this time, skip the second base frame. */
 const OPTIONAL_WARM_UP_MS = 2_000;
 /**
  * Stop submitting warm-up frames at this deadline. Submitted GPU work still drains before activation. T-503 widened it from
@@ -90,14 +90,15 @@ export const warmUpMatch = async (
   deps: WarmUpDeps,
   signal: AbortSignal
 ): Promise<void> => {
-  const { driver, effects, hud, scene, sceneObjects, statics } = deps;
+  const { driver, effects, hud, scene } = deps;
   const warmed = deps.latest();
 
   // Without a snapshot (a networked match whose session starts after the warm-up) or under the manual clock (which draws
   // nothing before the test feeds it) only the stage can be drawn: it needs no snapshot and leaves no trace (T-503).
   if (warmed === undefined || deps.manualClock) {
     if (deps.stage !== undefined && !signal.aborted) {
-      await warmStage(deps, performance.now(), signal);
+      // The manual clock (tests, captures) keeps its frames as before: no scenery reveal, which shows every static level.
+      await warmStage(deps, performance.now(), signal, !deps.manualClock);
     }
 
     return;
@@ -130,7 +131,6 @@ export const warmUpMatch = async (
     return;
   }
 
-  const warmScenery = elapsed() < OPTIONAL_WARM_UP_MS;
   // The projectile, explosion, debris and particle materials are not in a frame until the first shot (T-158).
   const loadedWeapon = driver.weaponShape(EFFECT_WEAPON);
   const warmWeapon =
@@ -163,27 +163,13 @@ export const warmUpMatch = async (
     }
   };
 
-  /** The cannon's layers and the world emitters' are all in the warm-up frame. */
+  /**
+   * The cannon's layers, the world emitters, the statics and the scene objects are all in the warm-up frame. The scenery
+   * is always in it, not only inside the optional budget: a static, the blimp or an outdoor flash left out compiled when
+   * the camera first turned to it in play (T-552, cause 5).
+   */
   const drawAll = () => {
-    if (!warmScenery) {
-      drawWarm();
-
-      return;
-    }
-
-    /** Includes statics and scene objects in the same reveal frame. */
-    const drawScenery = () => {
-      statics.warm(() => {
-        sceneObjects.warm(drawWarm);
-      });
-    };
-    const emitters = deps.worldEmitters();
-
-    if (emitters === undefined) {
-      drawScenery();
-    } else {
-      emitters.warm(drawScenery);
-    }
+    revealScenery(deps, drawWarm);
   };
 
   if (effects === undefined) {
@@ -199,18 +185,58 @@ export const warmUpMatch = async (
   await deps.idle();
 };
 
-/** Draws the roster's stage until `WARM_UP_LIMIT_MS` after `started`, then awaits the GPU. */
+/** Runs `draw` with the world emitters, the statics (every level, never culled) and the scene objects revealed. */
+// spec: docs/specs/game/engine/shader-warm-up.md#the-step
+const revealScenery = (
+  deps: Pick<WarmUpDeps, 'sceneObjects' | 'statics' | 'worldEmitters'>,
+  draw: () => void
+) => {
+  /** Includes statics and scene objects in the same frames. */
+  const drawScenery = () => {
+    deps.statics.warm(() => {
+      deps.sceneObjects.warm(draw);
+    });
+  };
+  const emitters = deps.worldEmitters();
+
+  if (emitters === undefined) {
+    drawScenery();
+  } else {
+    emitters.warm(drawScenery);
+  }
+};
+
+/**
+ * Draws the roster's stage until `WARM_UP_LIMIT_MS` after `started`, then awaits the GPU. Without the reveal frame (no
+ * snapshot yet) the stage frames reveal the scenery too (`withScenery`).
+ */
 // spec: docs/specs/game/engine/shader-warm-up.md#the-stage
 const warmStage = async (
   deps: WarmUpDeps,
   started: number,
-  signal: AbortSignal
+  signal: AbortSignal,
+  withScenery = false
 ) => {
   const { stage } = deps;
 
   if (stage === undefined) return;
+
+  const stageDeps = stage.deps(
+    () => performance.now() - started >= WARM_UP_LIMIT_MS
+  );
+
   await runStage(
-    stage.deps(() => performance.now() - started >= WARM_UP_LIMIT_MS),
+    withScenery
+      ? {
+          ...stageDeps,
+          /** The stage's own reveal, inside the scenery's. */
+          reveal: (draw) => {
+            revealScenery(deps, () => {
+              stageDeps.reveal(draw);
+            });
+          }
+        }
+      : stageDeps,
     stage.roster,
     signal
   );

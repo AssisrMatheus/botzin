@@ -186,6 +186,11 @@ export type MatchDriverDeps<Bot extends DriverBot> = Readonly<{
           }
         ): ShadowSlot | undefined;
       };
+  /**
+   * The match's warm-up queue (T-552): each weapon, projectile and item shape registers one instance of itself on load,
+   * and the driver uses the shape only once that entry is uploaded and compiled. Absent: a shape is used on load.
+   */
+  warmQueue?: Readonly<{ register: (object: Object3D) => Promise<void> }>;
   /** Whether the dev server has the weapon shapes. */
   weaponsAvailable: boolean;
 }>;
@@ -374,6 +379,8 @@ export const createMatchDriver = <Bot extends DriverBot>(
   /** The tick the lists describe; the lists empty when `place` sees another. */
   let listTick = -1;
   let disposed = false;
+  /** Whether the driver was disposed, read after an await (a direct read there stays narrowed to its earlier value). */
+  const isDisposed = () => disposed;
   // The field-item shape (T-145), loaded on the first item: a model, or null once the dev server had no file for it.
   const itemShapes = new Map<string, LoadedShape<ItemModel>>();
   // Weapon shapes, loaded on first use: a model, or null once the dev server had no file for it.
@@ -406,13 +413,38 @@ export const createMatchDriver = <Bot extends DriverBot>(
     return found;
   };
 
-  /** Tells the renderer the meshes under a holder are gone, so it frees their render objects (and uniform buffers). */
+  /**
+   * The meshes the warm-up stage released, kept with their render objects until the driver is disposed (T-552). three.js
+   * frees a pipeline when its last render object goes (`Pipelines.delete`), so a stage whose meshes were disposed left
+   * nothing compiled for play: every bot, weapon, item and projectile the stage drew compiled again at first use.
+   * `kept` is the list while a stage is torn down, `undefined` otherwise.
+   */
+  const keptMeshes: Object3D[] = [];
+  let kept: Object3D[] | undefined;
+  /** Whether a stage's meshes are already kept: a repeated warm-up (the benchmark's trials) keeps no second set. */
+  let keptOnce = false;
+
+  /**
+   * Tells the renderer the meshes under a holder are gone, so it frees their render objects (and uniform buffers); while a
+   * stage is torn down, keeps them instead.
+   */
   const releaseMeshes = (holder: Object3D) => {
     holder.traverse((node) => {
       if ('isMesh' in node) {
-        node.dispatchEvent({ type: 'dispose' } as never);
+        if (kept === undefined)
+          node.dispatchEvent({ type: 'dispose' } as never);
+        else kept.push(node);
       }
     });
+  };
+
+  /** Frees the kept stage meshes' render objects (the driver's end). */
+  const releaseKept = () => {
+    kept = undefined;
+    for (const mesh of keptMeshes) {
+      mesh.dispatchEvent({ type: 'dispose' } as never);
+    }
+    keptMeshes.length = 0;
   };
 
   /** Puts a holder back as `new Group()` has it: shown, at the origin, unturned. */
@@ -609,10 +641,18 @@ export const createMatchDriver = <Bot extends DriverBot>(
       itemShapes.set(
         url,
         loaders.item(url).then(
-          (model) => {
+          async (model) => {
             if (disposed) {
               model.dispose();
               return;
+            }
+            if (deps.warmQueue !== undefined) {
+              await deps.warmQueue.register(model.create().holder);
+              if (isDisposed()) {
+                model.dispose();
+
+                return;
+              }
             }
             itemShapes.set(url, model);
             for (const found of entities.values()) {
@@ -847,13 +887,21 @@ export const createMatchDriver = <Bot extends DriverBot>(
     projectileModels.set(
       shapePath,
       loaders.projectile(gameFileUrl(`${shapePath}.ktx2.glb`)).then(
-        (model) => {
+        async (model) => {
           if (disposed) {
             model.dispose();
 
             return;
           }
 
+          if (deps.warmQueue !== undefined) {
+            await deps.warmQueue.register(model.create().holder);
+            if (isDisposed()) {
+              model.dispose();
+
+              return;
+            }
+          }
           projectileModels.set(shapePath, model);
         },
         () => {
@@ -981,13 +1029,21 @@ export const createMatchDriver = <Bot extends DriverBot>(
     weaponModels.set(
       mounted,
       loaders.weapon(gameFileUrl(`${shape}/weapon.ktx2.glb`)).then(
-        (model) => {
+        async (model) => {
           if (disposed) {
             model.dispose();
 
             return;
           }
 
+          if (deps.warmQueue !== undefined) {
+            await deps.warmQueue.register(model.create().root);
+            if (isDisposed()) {
+              model.dispose();
+
+              return;
+            }
+          }
           weaponModels.set(mounted, model);
         },
         () => {
@@ -1360,6 +1416,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
   /** Releases the entities, the item shape, every weapon shape, and the loads still running (their model is freed on arrival). */
   const dispose = () => {
     clear();
+    releaseKept();
     disposed = true;
     droneModels?.dispose();
     projectilePool.dispose();
@@ -1410,6 +1467,19 @@ export const createMatchDriver = <Bot extends DriverBot>(
     /** The entity objects by id, for the camera, the seam and the checks. */
     entities: entities as ReadonlyMap<number, EntityObject>,
     holderOf,
+    /**
+     * Keeps the render objects of the meshes released between `keepReleased(true)` and `keepReleased(false)` until the
+     * driver is disposed, so the pipelines the warm-up stage compiled survive its teardown (T-552). Only the first stage
+     * is kept.
+     */
+    keepReleased: (on: boolean) => {
+      if (on) {
+        if (!keptOnce) kept = keptMeshes;
+      } else if (kept !== undefined) {
+        kept = undefined;
+        keptOnce = true;
+      }
+    },
     /** The ids that appeared and disappeared this tick, in two lists emptied when the tick changes. */
     lists: lists as Readonly<EntityLists>,
     /**

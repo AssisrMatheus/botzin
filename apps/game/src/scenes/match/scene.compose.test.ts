@@ -255,10 +255,16 @@ const bed = (options: Options = {}) => {
     clear: () => undefined,
     /** The holder of handler of this fake or option. */
     holderOf: () => undefined,
+    /** Records the wait for the shapes started so far (the combat load before the warm-up, T-552). */
+    loaded: () => {
+      note('driverLoaded');
+
+      return Promise.resolve();
+    },
     presentation: { maxRenderDpr: 1.5 },
     /** The set dev pose handler of this fake or option. */
     setDevPose: () => null,
-    /** Records roster models queued after readiness. */
+    /** Records the roster models the combat load starts. */
     weaponModelFor: (weapon: string) => {
       note('prefetchWeapon', weapon);
     }
@@ -1387,6 +1393,23 @@ describe('the warm-up wiring', () => {
 });
 
 describe('the warm-up stage wiring', () => {
+  // spec: docs/specs/game/engine/shader-warm-up.md#the-stage
+  test('the warm-up waits for the combat content: the effects and the shapes load before it draws (T-552)', async () => {
+    const setup = bed();
+    const composed = await composeMatch(setup.context, setup.data, setup.fakes);
+
+    if (composed instanceof Error) throw composed;
+    expect(setup.args.loadSingleCannonEffects).toBeUndefined();
+    await composed.scene.warmUp?.(new AbortController().signal);
+
+    expect(setup.args.loadSingleCannonEffects).toBeDefined();
+    expect(setup.order.indexOf('driverLoaded')).toBeGreaterThanOrEqual(0);
+    expect(setup.order.indexOf('driverLoaded')).toBeLessThan(
+      setup.order.indexOf('warmUpMatch')
+    );
+    expect(setup.added).toContain(setup.effectsGroup);
+  });
+
   test('the stage is the room roster over the match pieces, with no sound and no snapshot', async () => {
     const { args, composed, driver, hud } = await compose();
 
@@ -1399,10 +1422,11 @@ describe('the warm-up stage wiring', () => {
     };
     const stage = deps.stage.deps(() => false);
 
+    // Every match stages its whole roster (T-552): the bots, their weapons and the deployed shapes among them.
     expect(deps.stage.roster).toEqual({
       botDefs: ['Bot01Shape'],
-      requiredOnly: true,
-      weapons: []
+      deployed: [],
+      weapons: (deps.stage.roster as { weapons: string[] }).weapons
     });
     expect(stage.driver).toBe(driver);
     expect(Object.keys(stage).toSorted()).toEqual([

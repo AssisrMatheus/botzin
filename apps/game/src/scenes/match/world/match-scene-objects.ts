@@ -676,17 +676,32 @@ export const createMatchSceneObjects = (
     }
   };
 
+  /** The meshes `warm` stopped culling, and whether each was culled before; reused by every warm-up. */
+  const unculled: { culled: boolean; mesh: Object3D }[] = [];
+
   /**
    * Runs `drawFrame` once with the blimp's smoke trail and the sun flare in view, drawn empty, so their pipelines are
-   * built before play and not when the trail first spawns a particle or the flare first has a size (T-158).
+   * built before play and not when the trail first spawns a particle or the flare first has a size (T-158). The blimp and
+   * the outdoor flashes are drawn wherever the camera looks (culling off for the frame, shadow passes included), so they
+   * do not compile when the camera first turns to them in play (T-552, cause 5). Hidden nodes (other detail levels,
+   * collision) stay hidden: they never draw.
    */
   const warm = (drawFrame: () => void) => {
     smoke?.mesh.prime(true);
     flare?.prime(true);
+    unculled.length = 0;
+    group.traverse((node) => {
+      if (node instanceof Mesh) {
+        unculled.push({ culled: node.frustumCulled, mesh: node });
+        node.frustumCulled = false;
+      }
+    });
 
     try {
       drawFrame();
     } finally {
+      for (const { culled, mesh } of unculled) mesh.frustumCulled = culled;
+      unculled.length = 0;
       smoke?.mesh.prime(false);
       flare?.prime(false);
     }

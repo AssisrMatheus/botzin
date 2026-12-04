@@ -1412,6 +1412,11 @@ export const loadSingleCannonEffects = async ({
    * play, not at the first shot, explosion or splash (T-158). The match state and the pools are left as they were.
    */
   const warm = (drawFrame: () => void) => {
+    // The first match frame (`advanceFrom`) moves the additive layers to the exact accumulation's pass and rebuilds the
+    // graph; done here, the warm-up draws them in the pass play draws them in (T-552: before, `WeaponBoltEmitter5` and the
+    // explosion's smoke and spark layers compiled at the first shot and explosion).
+    applyExact(effectsParams.exactAdditive);
+    encodedAdditive.value = exactOn || effectsParams.encodedAdditive ? 1 : 0;
     const holders = [
       explosionShapes[0]?.holder,
       explosionShapes.find((shape) => shape.file === 'sphere.dts')?.holder,

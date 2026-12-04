@@ -263,7 +263,7 @@ session ([below](#the-net-session)) drives it:
 
 ## Assets
 
-The map and roster needed for the first frame finish loading before scene readiness. The `scene:ready` event starts roster weapon and combat-effect requests. Until those arrive, the driver can draw a plain projectile. Scope cancellation releases effects arriving after the match ends. Field items and deployed shapes request their models on first appearance.
+The map and roster needed for the first frame finish loading before scene readiness. The roster's weapon, projectile and combat-effect requests start with the warm-up, which waits for them and stages them (T-552; `scene:ready` starts them only when the warm-up is skipped). Until those arrive, the driver can draw a plain projectile. Scope cancellation releases effects arriving after the match ends. Field items and deployed shapes request their models on first appearance.
 
 `scenes/match/plan-assets.ts` is the match's `planAssets`. Both lanes are empty while the match fetches each file from
 the dev server's `/__dev/` routes ([asset-bundles.md](../engine/asset-bundles.md)); the world boot (T-389) and the dev
@@ -672,7 +672,7 @@ a touchpad's pan and the pad's right stick and D-pad all pass through `mouseAmou
 - `packages/sim/src/net/resume.rs` the hand-over format, merged by `NetSession::merge_resume` in `packages/sim/src/net/session.rs`
 - `apps/game/src/scenes/match/correction-smoothing.ts`, `correction-params.ts` the rollback correction smoothing and its `netSmoothing` levers (T-516)
 - `packages/sim/src/net/correction_fixture_tests.rs` the writer of the correction smoothing's recorded frames (T-516)
-- `apps/game/src/scenes/match/driver.ts` the match's entity driver: views on first sight, placement, the appeared and disappeared lists, the dev pose and the shape loads (T-382)
+- `apps/game/src/scenes/match/driver.ts` the match's entity driver: views on first sight, placement, the appeared and disappeared lists, the dev pose and the shape loads (T-382), each shape registered with the warm-up queue before use and the stage's released meshes kept (T-552)
 - `apps/game/src/scenes/match/effect-triggers.ts` the match's effect triggers: the cannon's (wind, control object, trails, explosion and blow-up events), the footprint steps, the lightning wiring and ground ray, and the drive of the effect parts in one order (T-386)
 - `apps/game/src/scenes/match/singlecannon-effects.ts` the cannon's effects built from the render kit's effect kits and the match's datablocks (T-386)
 - `apps/game/src/scenes/match/explosion-director.ts` the match's explosion rules (T-386)

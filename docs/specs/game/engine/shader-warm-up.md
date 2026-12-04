@@ -1,6 +1,6 @@
 # Shader warm-up
 
-> **Status:** Partly built (the match's warm-up, T-393, and its roster stage, T-503; its time and first-frame cost are measured and logged in development builds, T-371; the other scenes have none yet). Page 10 of the [engine series](index.md). Depends on [`scene-management.md`](scene-management.md)
+> **Status:** Partly built (the match's warm-up, T-393, its roster stage, T-503, and the queue and whole-roster stage, T-552; its time and first-frame cost are measured and logged in development builds, T-371; the other scenes have none yet). Page 10 of the [engine series](index.md). Depends on [`scene-management.md`](scene-management.md)
 > and [`render-kit.md`](render-kit.md).
 
 Compiling a scene's GPU pipelines after it is built and before it is shown, so the first visible frames do not stall.
@@ -48,13 +48,20 @@ stack render and the removal of the ball and the weapon. T-503 adds the roster's
 frames above are unchanged, and without a snapshot they are skipped.
 
 The match prioritizes the main render stack and the projectile, weapon and cannon effect pipelines. It adds the second
-base frame and scenery coverage while elapsed submission time is under two seconds. It stops submitting additional
+base frame while elapsed submission time is under two seconds. The scenery (the world emitters, every static at every
+level and the scene objects: the blimp and the outdoor flashes, culling off for the frame, shadow passes included) is
+always in the reveal frame (T-552: outside the budget, `dirigible`, `alientree`, `Woodark`, `advertise` and `fxscan`
+compiled in play when the camera first turned to them). It stops submitting additional
 warm-up frames at eight seconds (five before T-503, see [The stage](#the-stage)) and awaits work already submitted. A single renderer call or GPU drain can extend
 elapsed wall time. Pipelines outside the sampled frames compile on first use.
 
 ## The stage
 
-Normal match startup stages the visible bots. Once the manager emits `scene:ready`, the match requests roster weapons, projectile models and combat effects in the background. Field items and deployed shapes load when their entities first appear. The benchmark retains the complete synthetic roster stage described below.
+Every match stages its whole roster (T-552; before it a normal match staged its bots only and loaded the rest after
+`scene:ready`, and every first weapon select, shot, explosion and care package compiled in play, 55 to 105 ms each,
+`work/stutter/before/report.md`). The warm-up first starts the roster's weapon shapes (each starts its projectile
+shapes) and the combat effects, and waits for both (`loadCombat` in `scene.ts`; a failed load leaves the plain ball, as
+before). The stage then places the field items and deployed shapes, which load there.
 
 **The stage (T-503).** After the reveal frame, the match's warm-up builds a stage under the loading overlay and draws it
 through the real pipeline, so the pipelines of every bot, weapon and effect this match's roster can show exist before the
@@ -89,12 +96,20 @@ sim starts (`warm-up-stage.ts`, `warm-up-camera.ts`).
 - **Frames.** The camera is pointed at the row (`frameStage`) and `STAGE_FRAMES` (6) stack renders are drawn inside the cannon
   effects' reveal (`effects.warm`), the cannon kits aged `STAGE_STEP_MS` (48 ms) after each through `stageAdvance` (the
   world emitters and the decals are not aged), then the GPU queue is awaited.
+- **Kept for play (T-552).** three.js frees a pipeline and its shader programs when the last render object using it is
+  disposed (r187 `Pipelines.delete`), and the driver tells the renderer a released holder's meshes are gone. So the
+  teardown's placement runs inside `driver.keepReleased(true)`…`(false)`: the meshes it releases keep their render objects, out of
+  the scene and never drawn, until the driver is disposed. Every later instance of the same material and pass then
+  finds its pipeline in the cache. Only the first stage is kept (a benchmark's repeated warm-ups keep no second set).
+  The faded bots' material copies and the drones are freed by their own owners and are not kept.
+- **Without a snapshot** (a networked match, not the manual clock) the stage frames are drawn inside the scenery reveal
+  too, since the reveal frame did not run.
 - **Teardown, always (a `finally`).** The HUD feedback is cleared, the cannon kits return to the baseline (`stageEnd`: the
   trigger queue is cleared, every pool, layer, flash light, shake, debris render object and the explosion-created counter
   is reset), the render-side random state is put back
   (the TypeScript generator of the explosion, debris, splash and shake rules by `renderRandom`; the particle layers' own
   generators are reseeded by the layer reset, which is their state before play, since the stage runs before any effect),
-  the driver releases the row (`driver.clear`) and the camera pose is restored. Nothing the stage added stays in the scene.
+  the driver drops the row with a placement of no entities (no `driver.clear` since T-552: the placement already drops every entity, and a clear would also free views a driver parks for reuse) and the camera pose is restored. Nothing the stage added stays in the scene.
   A warm-up that runs again with live effects (the benchmark's repeated warm-up) resets them, which its own match reset does anyway.
 - **No snapshot, no clock needed.** The stage needs no sim snapshot and no running clock. A networked match, whose rollback
   session has no snapshot at `warmUp`, and a match on the manual clock (which draws nothing before the test feeds it) skip the
@@ -111,6 +126,23 @@ sim starts (`warm-up-stage.ts`, `warm-up-camera.ts`).
   deadline is widened from 5 s to 8 s because the stage adds frames the old budget did not have: it keeps its shape
   (priority frames first, the stage last, the loaded roster always draws its first frame through the active stack with its actual pass attachments, additional frames check the deadline, and submitted work still drains). No measured
   stage time exists yet; the first real-GPU `stage` run sets it (`HYPOTHESIS`: under 8 s on the RTX 3070).
+
+## The queue
+
+The match's warm-up queue (`scenes/match/warm-up-queue.ts`, T-552) has the shape of the skate note's loader
+([shopify-skate-game.md](../../../modern-rendering/research/shopify-skate-game.md), "Textures and loading"): one queue
+for the whole match, one entry at a time.
+
+- **Who registers.** The entity driver, for each weapon, projectile and item shape it loads: one instance of the
+  template (`create()`), registered before the template is stored. The driver uses a shape only once its entry is done,
+  so a shape that finishes loading in play is shown after its upload and compile, not compiled by the frame that shows it.
+- **An entry.** `renderer.initTexture` for every texture the instance's materials sample (each texture once), then the
+  stack's compile of the instance against the scene pass and the pre-pass when the stack offers one (`compileAsync(object)`
+  on the pipeline, `stackCompile`). The r187 stack has none yet: `PassNode.compileAsync` compiles the pass's whole scene,
+  and the stack does not expose its passes, so today an entry uploads its textures only and its pipelines compile in the
+  stage frames (before play) or at first draw (a load that ends in play). A failed upload or compile resolves the entry.
+- **Kept.** The queue keeps every registered instance, out of the scene, until the match ends (`dispose` then tells the
+  renderer their meshes are gone).
 
 ## Rules
 
@@ -140,6 +172,9 @@ The engine times its one existing `Scene.warmUp` call in development and debug b
 - `apps/game/src/scenes/match/warm-up-stage.ts` the roster, the synthetic row, its events and the stage's build, draw and teardown (T-503)
 - `apps/game/src/scenes/match/warm-up-stage.test.ts` the row's contents, the order of the stage and its teardown, the restored random state (T-503)
 - `apps/game/src/scenes/match/warm-up-camera.ts` the match camera pointed at the row and restored (T-503)
+- `apps/game/src/scenes/match/warm-up-queue.ts` the match's warm-up queue: texture uploads, the stack compile, entries one at a time, kept instances (T-552)
+- `apps/game/src/scenes/match/warm-up-queue.test.ts` the queue's order, its single upload per texture, failures that resolve, the kept instances and the stack compile switch (T-552)
+- `apps/game/src/scenes/match/world/match-scene-objects.ts` `warm`: the blimp and the outdoor flashes drawn with culling off in the reveal frame (T-552)
 - `apps/game/src/scenes/match/warm-up.test.ts` the warm-up frames' order, the stage's place after the reveal frame, its run with no snapshot and the widened budget (T-393, T-503)
 - `apps/game/src/scenes/match/scene.compose.test.ts` the stage's wiring, the networked connect at `activate` and the local sim never advancing in the warm-up (T-503)
 - `apps/game/src/engine/scenes/scene-definition.ts` `Scene.warmUp` and `apps/game/src/engine/engine.ts` the manager's `warmUp` option that calls it (T-393)

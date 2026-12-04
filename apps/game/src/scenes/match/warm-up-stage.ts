@@ -321,7 +321,11 @@ export type StageDeps = Readonly<{
   camera: (center: Vec3, width: number) => () => void;
   /** The entity driver's own placement of a snapshot, its release, and the wait for the shapes it started loading. */
   driver: {
-    clear: () => void;
+    /**
+     * Keeps the render objects of the meshes the teardown releases, so the pipelines the stage compiled survive into play
+     * (T-552); absent in drivers that free them.
+     */
+    keepReleased?: (on: boolean) => void;
     loaded: () => Promise<void>;
     place: (snapshot: RenderSnapshot) => void;
   };
@@ -389,9 +393,16 @@ export const runStage = async (
     hud.clearFeedback();
     effects?.end();
     if (random !== undefined) effects?.randomState.restore(random);
-    // A placement of no entities drops the row's plates and labels as a tick without them does; then the pools are given back.
-    deps.driver.place({ ...setup.snapshot, entities: [] });
-    deps.driver.clear();
+    // A placement of no entities drops the row as a tick without them does: plates, labels and views go, pooled views go
+    // back to their pools. No `driver.clear()` after it (T-552): the placement already dropped every entity, and a clear
+    // also frees the views a driver parks for reuse (worker C's parked bot views), which would free their pipelines.
+    // The released meshes keep their render objects, and so their pipelines, for the match's life.
+    deps.driver.keepReleased?.(true);
+    try {
+      deps.driver.place({ ...setup.snapshot, entities: [] });
+    } finally {
+      deps.driver.keepReleased?.(false);
+    }
     restoreCamera?.();
   }
 };

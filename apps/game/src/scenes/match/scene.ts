@@ -126,6 +126,7 @@ import { createSpectatorView } from './spectator-view.ts';
 import { createDispose, createFailBoot } from './teardown.ts';
 import { createTickFanout } from './tick-fanout.ts';
 import { frameStage } from './warm-up-camera.ts';
+import { createWarmUpQueue, stackCompile } from './warm-up-queue.ts';
 import { rosterOf } from './warm-up-stage.ts';
 import { gpuIdle, warmUpMatch } from './warm-up.ts';
 import { createMatchWorld } from './world.ts';
@@ -711,6 +712,17 @@ export const composeMatch = async (
   const deployedShapes = deployedShapeUrls(content);
   // The room roster's bots and weapons, staged by the warm-up (T-503).
   const stageRoster = rosterOf(seats.clients);
+  // The match's warm-up queue (T-552): every shape the driver loads uploads its textures and compiles before it is used.
+  // spec: docs/specs/game/engine/shader-warm-up.md#the-queue
+  const warmQueue = createWarmUpQueue({
+    compile: stackCompile(pipeline),
+    /** Uploads one texture ahead of the first frame that samples it. */
+    initTexture: (texture) => {
+      renderer.initTexture(texture);
+    }
+  });
+
+  disposer.add(warmQueue.dispose);
   const driver = modules.createMatchDriver<BotInstance>({
     /** The plain ball a projectile with no shape of its own is drawn as. */
     ball: () => new Mesh(projectileGeometry, projectileMaterial),
@@ -798,6 +810,7 @@ export const composeMatch = async (
       return bounds && facts ? { ...bounds, ...facts } : undefined;
     },
     shadows: projectedShadows,
+    warmQueue,
     weaponsAvailable: manifest.weapons
   });
   const { presentation } = driver;
@@ -1088,15 +1101,35 @@ export const composeMatch = async (
   });
 
   matchEffects.attachWorldEmitters(cells.worldEmitters);
+  /**
+   * The roster's weapons (with their projectiles) and the combat effects, started once and awaited before the warm-up, so
+   * the stage compiles them under the loading overlay instead of the first weapon select, shot or explosion compiling them
+   * in play (T-552, causes 1 and 9).
+   */
+  let combatLoad: Promise<void> | undefined;
+  /** Starts the combat content's load once and resolves when it settled (a failed load leaves the plain ball). */
+  const loadCombat = () => {
+    combatLoad ??= (async () => {
+      for (const weapon of stageRoster.weapons) driver.weaponModelFor(weapon);
+      // A failed shape load leaves its shape out (the plain ball, no weapon), as a load in play did.
+      await Promise.all([
+        prefetchCombat(),
+        driver.loaded().catch(() => undefined)
+      ]);
+    })();
+
+    return combatLoad;
+  };
+
   context.events.on('scene:ready', () => {
     lane = 'prefetch';
-    for (const weapon of stageRoster.weapons) driver.weaponModelFor(weapon);
     void modules.loadFootprintTextures(combatTextures).then((loaded) => {
       if (context.signal.aborted) {
         for (const map of Object.values(loaded)) map?.dispose();
       } else decals.attachTextures(loaded);
     });
-    void prefetchCombat();
+    // A scene that reaches readiness without its warm-up (`?skipwarmup`) still loads the combat content.
+    void loadCombat();
     lane = 'deferred';
   });
 
@@ -1369,8 +1402,17 @@ export const composeMatch = async (
     world: matchWorld
   });
 
-  /** Compiles the match's pipelines before its first visible frame (and before each benchmark trial). */
-  const warmMatch = (signal: AbortSignal) =>
+  /**
+   * Compiles the match's pipelines before its first visible frame (and before each benchmark trial), once the combat
+   * content has loaded (T-552).
+   */
+  const warmMatch = async (signal: AbortSignal) => {
+    await loadCombat();
+    if (signal.aborted) return;
+    await warmLoaded(signal);
+  };
+  /** The warm-up over the loaded match. */
+  const warmLoaded = (signal: AbortSignal) =>
     modules.warmUpMatch(
       {
         draw,
@@ -1443,15 +1485,14 @@ export const composeMatch = async (
             },
             spent
           }),
-          // The roster's weapons that deploy a shape (the wall gun's wall) are staged as that shape too (T-505).
-          roster: benchmark
-            ? {
-                ...stageRoster,
-                deployed: stageRoster.weapons.filter((weapon) =>
-                  deployedShapes.has(weapon)
-                )
-              }
-            : { botDefs: stageRoster.botDefs, requiredOnly: true, weapons: [] }
+          // Every match stages its whole roster: bots, weapons, projectiles, effects, care package items, and the weapons
+          // that deploy a shape (the wall gun's wall) as that shape too (T-505, T-552).
+          roster: {
+            ...stageRoster,
+            deployed: stageRoster.weapons.filter((weapon) =>
+              deployedShapes.has(weapon)
+            )
+          }
         },
         statics,
         /** The world emitters handler of this fake or option. */

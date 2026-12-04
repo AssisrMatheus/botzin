@@ -204,10 +204,6 @@ const make = (
       };
     },
     driver: {
-      /** Releases the row. */
-      clear: () => {
-        log.push('driver.clear');
-      },
       /** The shapes are loaded after one tick. */
       loaded: () => {
         log.push('driver.loaded');
@@ -304,9 +300,37 @@ describe('running the stage', () => {
       'effects.end',
       'random.restore',
       'driver.place false',
-      'driver.clear',
       'camera.restore'
     ]);
+  });
+
+  // spec: docs/specs/game/engine/shader-warm-up.md#the-stage
+  test('the teardown keeps the released meshes of a driver that can keep them, around the release only (T-552)', async () => {
+    const { deps, log, signal } = make();
+
+    await runStage(
+      {
+        ...deps,
+        driver: {
+          ...deps.driver,
+          /** Records the keep switch. */
+          keepReleased: (on) => {
+            log.push(`driver.keep ${String(on)}`);
+          }
+        }
+      },
+      ROSTER,
+      signal
+    );
+
+    expect(log.slice(-4)).toEqual([
+      'driver.keep true',
+      'driver.place false',
+      'driver.keep false',
+      'camera.restore'
+    ]);
+    // The placement already dropped the row; a clear would also free the views a driver parks for reuse.
+    expect(log).not.toContain('driver.clear');
   });
 
   test('the render-side random state is what it was before the stage', async () => {
@@ -325,11 +349,7 @@ describe('running the stage', () => {
 
     expect(log).toContain('frame');
     expect(log).not.toContain('effects.start');
-    expect(log.slice(-3)).toEqual([
-      'driver.place false',
-      'driver.clear',
-      'camera.restore'
-    ]);
+    expect(log.slice(-2)).toEqual(['driver.place false', 'camera.restore']);
   });
 
   test('an aborted transition draws no frame and still leaves nothing behind', async () => {
@@ -339,7 +359,7 @@ describe('running the stage', () => {
 
     expect(log).not.toContain('frame');
     expect(log).not.toContain('camera.frame 3');
-    expect(log).toContain('driver.clear');
+    expect(log).toContain('driver.place false');
     expect(log).toContain('effects.end');
   });
 
@@ -385,7 +405,7 @@ describe('running the stage', () => {
     expect(log).toContain('camera.restore');
     expect(log).toContain('effects.end');
     expect(log).toContain('hud.clear');
-    expect(log).toContain('driver.clear');
+    expect(log).toContain('driver.place false');
     expect(random.state()).toBe(before);
   });
 
