@@ -153,6 +153,8 @@ export type LobbySettingsValue = {
   readonly masterVolume: number;
   /** Music volume, 0 to 100. */
   readonly musicVolume: number;
+  /** Whether the blimp engine loop fades with distance (T-554). */
+  readonly positionalAudio: boolean;
   /** Whether post-processing effects are enabled. */
   readonly postProcessing: boolean;
   /** Sound effects volume, 0 to 100. */

@@ -6,6 +6,8 @@ Update this file whenever a task changes state. Figures come from `tasks/`, neve
 
 _Last updated: 2026-12-04_
 
+T-554 adds the Positional audio player setting (owner, 2026-12-04): off plays the blimp loop as the original does, on fades it linearly to 0 at its maximum distance; Classic onboarding stores off, Modern on. [Audio spec](specs/game/engine/audio.md#positional-audio-setting).
+
 T-553 shows the local player's camera look in the frame the mouse moves (owner decision, INV-PLATFORM-007 amended) and computes a rollback room's tick fraction at the frame. It stays open until the owner confirms the feel. Measurements: `work/camera-rate/result.md`.
 
 T-552 removes the first-use shader compiles behind match stutters and adds a stutter capture and harness. It stays open on two residual compiles and the look check. [Match stutters](handoff/2026-12-04-match-stutters.md).

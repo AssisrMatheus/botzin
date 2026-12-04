@@ -18,7 +18,11 @@ import { createLogger } from '@botzin/log/logger';
 
 import type { EngineAudio } from '../../engine/audio-context.ts';
 import type { PlayerSettings } from '../../engine/player-settings.ts';
-import type { FetchBytes, Sound } from '../../render-kit/audio/sound-player.ts';
+import type {
+  DistanceModel,
+  FetchBytes,
+  Sound
+} from '../../render-kit/audio/sound-player.ts';
 import type { WaterVolume } from '../../render-kit/effects/water-volume.ts';
 import type { MissionSounds } from './audio/mission-audio.ts';
 import type {
@@ -39,12 +43,21 @@ import {
   devicePreferences,
   watchPreferences
 } from '../../engine/device-preferences.ts';
-import { readSavedPlayerSettings } from '../../engine/player-settings.ts';
+import {
+  onPlayerSettingsChange,
+  readPlayerSettings,
+  readSavedPlayerSettings
+} from '../../engine/player-settings.ts';
 import {
   ASSETS_BASE,
   assetsFolderUrl,
   BUILD_RELEASE
 } from '../../engine/versions/build-versions.ts';
+import {
+  onPositionalAudioChange,
+  positionalAudioOn,
+  setPositionalAudioSetting
+} from '../../render-kit/audio/audio-params.ts';
 import {
   createSoundPlayer,
   fetchBytes
@@ -307,11 +320,26 @@ export const createMatchAudio = ({
   const missionAudio: MissionSounds | undefined =
     read === null || read instanceof Error ? undefined : read;
 
+  /**
+   * T-554: the blimp loop's distance model. Off keeps the original's `inverse`; on is `linear`, which reaches 0 at the
+   * maximum distance without a step. Follows the setting and the `audio.positional` lever, live.
+   */
+  const blimpModel: { distance: DistanceModel } = { distance: 'inverse' };
+  setPositionalAudioSetting((settings ?? readPlayerSettings()).positionalAudio);
+  blimpModel.distance = positionalAudioOn() ? 'linear' : 'inverse';
+  const stopPositional = onPositionalAudioChange((on) => {
+    blimpModel.distance = on ? 'linear' : 'inverse';
+  });
+  const stopSettings = onPlayerSettingsChange((value) => {
+    setPositionalAudioSetting(value.positionalAudio);
+  });
+
   /** Starts a moving loop of the table's profile. */
   const trackLoop = (loop: TrackedLoop) => {
     player.trackLoop({
       delayMs: loop.delayMs,
       file: PROFILES[loop.profile].file,
+      ...(loop.profile === 'SFX_Dirigible' ? { model: blimpModel } : {}),
       name: loop.profile,
       position: loop.position,
       sound: profileSound(loop.profile),
@@ -550,6 +578,8 @@ export const createMatchAudio = ({
     soundTriggers.dispose();
     stopWaiting();
     stopMix();
+    stopSettings();
+    stopPositional();
     player.dispose();
     botLoops.clear();
     flights.clear();

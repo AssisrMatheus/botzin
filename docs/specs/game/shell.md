@@ -363,6 +363,7 @@ T-079; split by T-387 into the engine's context, the render kit's player and the
 from `/__dev/sound/<dir>/<name>.ogg` (allow-listed in `astro.config.mjs`; the converted Ogg of `work/converted/data/sound`, else the
 original of `work/assets/data/sound`), so no sound file is in the build ([release asset staging](../release/versions.md#static-release-staging)). The player holds no rule
 (INV-STRUCTURE-005): the simulation says what happened, `audio-table.ts` says what the original plays for it.
+The **Positional audio** switch (T-554; lobby drawer and Classic Options, More settings, Audio group) only changes the blimp loop's distance model; the [audio spec](engine/audio.md#positional-audio-setting) owns the rule.
 
 | Event (snapshot)                                    | Original profile                                                       | File                                 | Plays as                                                              | Evidence                                                                                                                                                                    |
 | --------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

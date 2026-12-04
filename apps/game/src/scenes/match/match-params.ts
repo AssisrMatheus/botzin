@@ -13,6 +13,10 @@ import {
   groundDropParams
 } from '../../render-kit/animation/ground-drop-params.ts';
 import {
+  audioLevers,
+  positionalModeCell
+} from '../../render-kit/audio/audio-params.ts';
+import {
   detailFadeLevers,
   detailFadeParams
 } from '../../render-kit/shapes/detail-fade.ts';
@@ -79,7 +83,8 @@ export const MATCH_LEVER_GROUPS: readonly string[] = [
   radarLevers.name,
   detailFadeLevers.name,
   netSmoothingLevers.name,
-  groundDropLevers.name
+  groundDropLevers.name,
+  audioLevers.name
 ];
 
 /** T-457: the lens look values; the lens stages read `lensParams` each frame (also bound by the feature scenes). */
@@ -242,5 +247,7 @@ export const bindMatchLevers = (binder: EngineLevers) => [
     plantHigh: cell(groundDropParams, 'plantHigh'),
     plantLow: cell(groundDropParams, 'plantLow'),
     rate: cell(groundDropParams, 'rate')
-  })
+  }),
+  // T-554: a written `audio.positional` overrides the player's Positional audio setting.
+  binder.bind(audioLevers, { positional: positionalModeCell })
 ];

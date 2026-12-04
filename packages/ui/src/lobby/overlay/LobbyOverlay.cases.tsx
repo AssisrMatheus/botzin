@@ -22,6 +22,7 @@ export default {
         graphicsQuality: 'high',
         masterVolume: 80,
         musicVolume: 60,
+        positionalAudio: true,
         postProcessing: true,
         sfxVolume: 85,
         shadows: true

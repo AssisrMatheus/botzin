@@ -59,6 +59,7 @@ const meta = preview.meta({
       graphicsQuality: 'high' as const,
       masterVolume: 80,
       musicVolume: 55,
+      positionalAudio: true,
       postProcessing: true,
       sfxVolume: 90,
       shadows: true

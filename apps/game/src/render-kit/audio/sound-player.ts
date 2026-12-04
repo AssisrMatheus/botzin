@@ -34,6 +34,9 @@ export const fetchBytes: FetchBytes = async (url) => {
   }
 };
 
+/** The PannerNode distance model of a sound: `inverse` (the original's) or `linear` (a fade to 0 at the maximum). */
+export type DistanceModel = 'inverse' | 'linear';
+
 /** The counts a restart check reads. */
 export type PlayerStats = {
   readonly emitters: number;
@@ -63,6 +66,8 @@ export type TrackedLoop = {
   /** Delay before it starts, ms. */
   readonly delayMs: number;
   readonly file: string;
+  /** T-554: a holder the owner rewrites to change the loop's distance model live; `inverse` when absent. */
+  readonly model?: { distance: DistanceModel };
   /** The profile's name, for the log line only. */
   readonly name: string;
   /** Where the source is now, in Torque coordinates; `undefined` while it has no place. */
@@ -100,11 +105,14 @@ export const createSoundPlayer = ({
     readonly gain: GainNode;
     readonly handle: number;
     readonly maxDistance: number;
+    readonly model: TrackedLoop['model'];
     readonly panner: PannerNode;
     /** The scene position last written (`NaN` before the first), so an unchanged value is not set again. */
     placed: [number, number, number];
     readonly position: () => Triple | undefined;
     shown: number;
+    /** The distance model last written to the panner. */
+    shownModel: DistanceModel;
     readonly source: AudioBufferSourceNode;
     readonly stop: TrackedLoop['stop'];
     volume: number;
@@ -154,9 +162,10 @@ export const createSoundPlayer = ({
     sound: Sound & { positional: true },
     x: number,
     y: number,
-    z: number
+    z: number,
+    model: DistanceModel = 'inverse'
   ) => {
-    panner.distanceModel = 'inverse';
+    panner.distanceModel = model;
     panner.maxDistance = sound.maxDistance;
     panner.panningModel = 'equalpower';
     panner.positionX.value = x;
@@ -313,7 +322,9 @@ export const createSoundPlayer = ({
 
       node.buffer = buffer;
       node.loop = sound.isLooping;
-      aim(panner, sound, x, y, z);
+      const distance = loop.model?.distance ?? 'inverse';
+
+      aim(panner, sound, x, y, z, distance);
       active.set(gain, sound);
       gain.gain.value = sound.volume;
       node.connect(panner);
@@ -322,10 +333,12 @@ export const createSoundPlayer = ({
         gain,
         handle,
         maxDistance: sound.maxDistance,
+        model: loop.model,
         panner,
         placed: [Number.NaN, Number.NaN, Number.NaN],
         position: loop.position,
         shown: Number.NaN,
+        shownModel: distance,
         source: node,
         stop: loop.stop,
         volume: sound.volume
@@ -450,8 +463,15 @@ export const createSoundPlayer = ({
           continue;
         }
 
-        const { gain, maxDistance, panner, placed, position, volume } = entry;
+        const { gain, maxDistance, model, panner, placed, position, volume } =
+          entry;
         const place = position();
+
+        // T-554: written only when the owner changed it.
+        if (model !== undefined && entry.shownModel !== model.distance) {
+          entry.shownModel = model.distance;
+          panner.distanceModel = model.distance;
+        }
 
         if (place === undefined) {
           if (entry.shown !== 0) {

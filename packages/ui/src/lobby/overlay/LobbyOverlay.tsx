@@ -98,6 +98,8 @@ export type LobbyOverlayProps = Omit<ElementProps<'div'>, 'children'> &
     readonly onNicknameChange?: (nickname: string) => void;
     /** Called when launching local practice from the Private tab. */
     readonly onPlayLocal?: () => void;
+    /** Called when the Positional audio switch changes. */
+    readonly onPositionalAudioChange?: (enabled: boolean) => void;
     /** Called when post-processing switch changes in settings. */
     readonly onPostProcessingChange?: (enabled: boolean) => void;
     /** Called when selected matchmaking modes change. */
@@ -163,6 +165,7 @@ export function LobbyOverlay(props: LobbyOverlayProps) {
     'onDismissMotd',
     'onFindMatch',
     'onFootIkChange',
+    'onPositionalAudioChange',
     'onGraphicsQualityChange',
     'onInviteByNickname',
     'onInvitePlayer',
@@ -201,6 +204,7 @@ export function LobbyOverlay(props: LobbyOverlayProps) {
     <Show when={props.activeDialog === parent}>
       <LobbySettingsDrawer
         onFootIkChange={props.onFootIkChange}
+        onPositionalAudioChange={props.onPositionalAudioChange}
         onGraphicsQualityChange={props.onGraphicsQualityChange}
         onMasterVolumeChange={props.onMasterVolumeChange}
         onMusicVolumeChange={props.onMusicVolumeChange}

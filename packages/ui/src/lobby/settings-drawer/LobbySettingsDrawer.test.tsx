@@ -14,6 +14,7 @@ const SETTINGS = {
   graphicsQuality: 'high' as const,
   masterVolume: 80,
   musicVolume: 55,
+  positionalAudio: true,
   postProcessing: true,
   sfxVolume: 90,
   shadows: true
@@ -25,10 +26,12 @@ describe('LobbySettingsDrawer', () => {
     const shadows: boolean[] = [];
     const post: boolean[] = [];
     const footIk: boolean[] = [];
+    const positional: boolean[] = [];
     const view = renderGame(() => (
       <LobbySettingsDrawer
         onFootIkChange={(v) => footIk.push(v)}
         onGraphicsQualityChange={(q) => qualities.push(q)}
+        onPositionalAudioChange={(v) => positional.push(v)}
         onPostProcessingChange={(v) => post.push(v)}
         onShadowsChange={(v) => shadows.push(v)}
         open
@@ -41,12 +44,15 @@ describe('LobbySettingsDrawer', () => {
     await user.click(screen.getByRole('switch', { name: 'Shadows' }));
     await user.click(screen.getByRole('switch', { name: 'Post-processing' }));
     await user.click(screen.getByRole('switch', { name: 'Foot IK' }));
+    await user.click(screen.getByRole('switch', { name: 'Positional audio' }));
 
     expect(qualities).toEqual(['ultra']);
     expect(shadows).toEqual([false]);
     expect(post).toEqual([false]);
     // T-537: the Foot IK switch shows the value it is given and reports the flip.
     expect(footIk).toEqual([false]);
+    // T-554: the Positional audio switch reports the flip.
+    expect(positional).toEqual([false]);
     await checkAccessibility(view.container);
   });
 

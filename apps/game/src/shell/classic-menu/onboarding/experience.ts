@@ -23,7 +23,7 @@ export const onboarded = () => readPlayerValue(FIELD, DEVICE_KEY) !== null;
 
 /**
  * Applies a starting experience to the saved graphics settings and marks the local profile as onboarded.
- * Classic is the Options screen's "Classic settings"; Modern is `modernExperienceSettings`. Foot IK is on in both.
+ * Classic is the Options screen's "Classic settings"; Modern is `modernExperienceSettings`. Foot IK is on in both; Positional audio is off in Classic and on in Modern (T-554).
  * @param choice the experience the player picked
  * @returns whether the graphics settings were accepted; the profile is marked either way
  */
@@ -33,7 +33,9 @@ export const chooseExperience = (choice: Experience) => {
       ? resetClassicVideoSettings()
       : applyModernVideoSettings();
   const settings = readPlayerSettings();
-  if (!settings.footIk) writePlayerSettings({ ...settings, footIk: true });
+  const positionalAudio = choice === 'modern';
+  if (!settings.footIk || settings.positionalAudio !== positionalAudio)
+    writePlayerSettings({ ...settings, footIk: true, positionalAudio });
   writePlayerValue(
     FIELD,
     JSON.stringify({ experience: choice, version: 1 }),

@@ -43,6 +43,7 @@ describe('player preferences', () => {
       graphicsQuality: 'low',
       masterVolume: 100,
       musicVolume: 60,
+      positionalAudio: true,
       postProcessing: false,
       sfxVolume: 100,
       shadows: true
@@ -74,6 +75,7 @@ describe('player preferences', () => {
         footIk: true,
         graphicsQuality: 'low',
         masterVolume: 100,
+        positionalAudio: true,
         postProcessing: false,
         sfxVolume: 0,
         shadows: true
@@ -92,5 +94,21 @@ describe('player preferences', () => {
     stop();
     writePlayerSettings({ ...readPlayerSettings(), footIk: true });
     expect(seen).toEqual([false]);
+  });
+
+  // T-554: a stored profile without the field reads off after a Classic onboarding, else on.
+  test('a stored profile without positionalAudio follows its onboarding record', () => {
+    writePlayerSettings(readPlayerSettings());
+    const key = [...entries.keys()].find((name) => name.includes('settings'));
+    expect(key).toBeDefined();
+    if (key === undefined) return;
+    entries.set(key, '{"footIk":true}');
+    expect(readPlayerSettings().positionalAudio).toBe(true);
+    entries.set('botzin.onboarding.v1', '{"experience":"modern","version":1}');
+    expect(readPlayerSettings().positionalAudio).toBe(true);
+    entries.set('botzin.onboarding.v1', '{"experience":"classic","version":1}');
+    expect(readPlayerSettings().positionalAudio).toBe(false);
+    entries.set(key, '{"footIk":true,"positionalAudio":true}');
+    expect(readPlayerSettings().positionalAudio).toBe(true);
   });
 });

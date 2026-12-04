@@ -13,18 +13,23 @@ export type PlayerSettings = Readonly<{
   graphicsQuality: 'high' | 'low' | 'medium' | 'ultra';
   masterVolume: number;
   musicVolume: number;
+  /** T-554: whether the blimp's engine loop fades to 0 at its maximum distance (`linear`), else the original's `inverse` model. */
+  positionalAudio: boolean;
   postProcessing: boolean;
   sfxVolume: number;
   shadows: boolean;
 }>;
 
 const STORAGE_KEY = 'botzin.player-settings.v1';
+/** The device-wide key of the onboarding record (`onboarding/experience.ts`). */
+const ONBOARDING_KEY = 'botzin.onboarding.v1';
 const MAX_VOLUME = 100;
 const DEFAULT_SETTINGS: PlayerSettings = {
   footIk: true,
   graphicsQuality: 'low',
   masterVolume: MAX_VOLUME,
   musicVolume: 60,
+  positionalAudio: true,
   postProcessing: false,
   sfxVolume: MAX_VOLUME,
   shadows: true
@@ -39,12 +44,29 @@ const volume = (value: unknown, fallback: number) =>
     ? Math.max(0, Math.min(MAX_VOLUME, value))
     : fallback;
 
+/** T-554: whether the profile's `onboarding` record says it chose the Classic experience. */
+const onboardedClassic = () => {
+  try {
+    const saved = readPlayerValue('onboarding', ONBOARDING_KEY);
+    if (saved === null) return false;
+    const value: unknown = JSON.parse(saved);
+    return (
+      typeof value === 'object' &&
+      value !== null &&
+      Reflect.get(value, 'experience') === 'classic'
+    );
+  } catch {
+    return false;
+  }
+};
+
 /** Validates each saved field independently so partial settings can gain new defaults. */
 const parseSettings = (data: object): PlayerSettings => {
   const graphicsQuality: unknown = Reflect.get(data, 'graphicsQuality');
   const shadows: unknown = Reflect.get(data, 'shadows');
   const postProcessing: unknown = Reflect.get(data, 'postProcessing');
   const footIk: unknown = Reflect.get(data, 'footIk');
+  const positionalAudio: unknown = Reflect.get(data, 'positionalAudio');
 
   return {
     footIk: typeof footIk === 'boolean' ? footIk : DEFAULT_SETTINGS.footIk,
@@ -60,6 +82,12 @@ const parseSettings = (data: object): PlayerSettings => {
       Reflect.get(data, 'musicVolume'),
       DEFAULT_SETTINGS.musicVolume
     ),
+    // spec: docs/specs/game/engine/audio.md#positional-audio-setting
+    // A stored profile without the field reads off when it chose Classic, else on.
+    positionalAudio:
+      typeof positionalAudio === 'boolean'
+        ? positionalAudio
+        : !onboardedClassic(),
     postProcessing:
       typeof postProcessing === 'boolean'
         ? postProcessing
@@ -94,7 +122,10 @@ export const readSavedPlayerSettings = () => {
 
 /** Supplies the settings the lobby controls display on startup. */
 export const readPlayerSettings = () =>
-  readSavedPlayerSettings() ?? { ...DEFAULT_SETTINGS };
+  readSavedPlayerSettings() ?? {
+    ...DEFAULT_SETTINGS,
+    positionalAudio: !onboardedClassic()
+  };
 
 /** Stores the current preferences, retaining them in this page if storage is unavailable. */
 export const writePlayerSettings = (value: PlayerSettings) => {
@@ -104,6 +135,9 @@ export const writePlayerSettings = (value: PlayerSettings) => {
   else sessionSettings = settings;
   for (const listener of listeners) listener(settings);
 };
+
+/** How many followers of stored changes are registered, for the check that a disposed scene left none. */
+export const playerSettingsFollowers = () => listeners.size;
 
 /** T-537: calls `listener` with every stored change; the returned function stops it. */
 // spec: docs/modern-rendering/quality-tiers.md#player-preferences
