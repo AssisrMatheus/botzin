@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.12.5-0.57.15
+
+### Patch Changes
+
+- Bot01's idle foot knock plays again with Foot IK on: the heel lifts off the planted toe as animated, on flat ground and on slopes.
+- Publish main commit `30d10216adac98a631bb205382b91fde2b9fc083`.
+
 ## 2026.12.5-0.33.28
 
 ### Minor Changes
