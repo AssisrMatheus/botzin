@@ -29,6 +29,17 @@ export const Searching = meta.story({
   }
 });
 
+/** Idle with the whole status line linking back to a match this device can still rejoin. */
+export const RejoinLink = meta.story({
+  args: {
+    queue: {
+      state: 'idle' as const,
+      statusHref: 'https://botzin.test/?match#r=room&s=secret',
+      statusText: 'Return to your match in room 68f562cbe1c9a37f.'
+    }
+  }
+});
+
 /** Match found state before connecting. */
 export const MatchFound = meta.story({
   args: {

@@ -69,6 +69,12 @@ export function Lobby(props: {
   );
   const [state, setState] = createSignal<LobbyState>();
   const [notice, setNotice] = createSignal('');
+  /** The match this device can still return to: its link stands in the status line while no other notice does. */
+  const [rejoin, setRejoin] = createSignal<{
+    readonly href: string;
+    readonly text: string;
+  }>();
+  let rejoinExpiry: ReturnType<typeof setTimeout> | undefined;
   const [dialog, setDialog] = createSignal<LobbyDialogKind>(null);
   const [tab, setTab] = createSignal<LobbyModeTab>('matchmaking');
   const [settingsOpen, setSettingsOpen] = createSignal(false);
@@ -125,6 +131,13 @@ export function Lobby(props: {
   createEffect(lineup, (roster) => {
     scene?.update(roster);
   });
+  /** The status line: the latest notice, else the rejoin link of a match this device can still return to. */
+  const status = () => {
+    const link = rejoin();
+    return notice() || link === undefined
+      ? { statusText: notice() }
+      : { statusHref: link.href, statusText: link.text };
+  };
   /** The service orders the party leader first. */
   const leader = () => state()?.party[0]?.id === state()?.self;
   /** Persists preferences and publishes the fields shared with the party. */
@@ -232,7 +245,7 @@ export function Lobby(props: {
       let mounted = true;
       /** Checks release compatibility and starts presence and scene loading. */
       const start = async () => {
-        const { bootNotice, runBootCheck } =
+        const { bootLink, bootNotice, runBootCheck } =
           await import('../../engine/engine.ts');
         const decision = await runBootCheck({
           baseUri: document.baseURI,
@@ -248,8 +261,20 @@ export function Lobby(props: {
           setNotice(m.port_status_error());
           return;
         }
-        const bootMessage = bootNotice(decision);
-        if (bootMessage) setNotice(bootMessage);
+        const link = bootLink(decision);
+        if (link) {
+          setRejoin({ href: link.href, text: link.text });
+          // The seat's grace ends while the lobby is open: the room is gone, so the link goes.
+          rejoinExpiry = setTimeout(
+            () => {
+              setRejoin(undefined);
+            },
+            Math.max(0, link.until - Date.now())
+          );
+        } else {
+          const bootMessage = bootNotice(decision);
+          if (bootMessage) setNotice(bootMessage);
+        }
         void connect();
         await loadLobbyScene().then(({ mountLobbyScene: mount }) => {
           if (mounted && canvas)
@@ -284,6 +309,7 @@ export function Lobby(props: {
         mounted = false;
         generation++;
         clearTimeout(retry);
+        clearTimeout(rejoinExpiry);
         client?.close();
         scene?.dispose();
         scene = undefined;
@@ -433,7 +459,7 @@ export function Lobby(props: {
                   : state()?.activity === 'launching'
                     ? 'match-found'
                     : 'idle',
-              statusText: notice()
+              ...status()
             }}
             findMatchDisabled={
               !state() ||

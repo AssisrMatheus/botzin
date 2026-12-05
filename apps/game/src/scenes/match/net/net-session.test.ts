@@ -5,7 +5,11 @@ import type { RecordStorage } from '../../../engine/versions/active-match.ts';
 import type { Versions } from '../../../engine/versions/versions.ts';
 import type { NetSession } from '../sim/sim-wasm.ts';
 
-import { ACTIVE_MATCH_KEY } from '../../../engine/versions/active-match.ts';
+import {
+  ACTIVE_MATCH_KEY,
+  REJOIN_HEARTBEAT_MS,
+  REJOIN_KEY
+} from '../../../engine/versions/active-match.ts';
 import { MAX_FRAME_MS } from '../sim/sim-loop.ts';
 import { SimStepError } from '../sim/sim-wasm.ts';
 import {
@@ -50,6 +54,8 @@ const fixture = (
     readonly people?: number;
     /** The ranked side of the match (T-528). */
     readonly ranked?: MatchNetOptions['ranked'];
+    /** The page's link the session keeps as the rejoin entry. */
+    readonly rejoinLink?: string;
     readonly roomId?: null | string;
     /** The room seat the device plays (a leave before the first join names it). */
     readonly seat?: number;
@@ -86,6 +92,8 @@ const fixture = (
   const store = { cleared: 0 };
   const created: number[] = [];
   const clock = { now: 0 };
+  /** The wall clock (epoch ms) the rejoin entry uses. */
+  const wall = { now: 1_000_000 };
   const time = { alpha: 0, deltaMs: 0 };
   let advances = 0;
   let loopFailure: Error | undefined;
@@ -280,6 +288,12 @@ const fixture = (
     ...(options.people === undefined ? {} : { people: options.people }),
     ...(options.seat === undefined ? {} : { seat: options.seat }),
     ...(options.ranked === undefined ? {} : { ranked: options.ranked }),
+    ...(options.rejoinLink === undefined
+      ? {}
+      : {
+          /** The page's link the test names. */
+          rejoinLink: () => options.rejoinLink ?? ''
+        }),
     /** A timer the test fires by hand. */
     schedule: (work, everyMs) => {
       const timer = { everyMs, stopped: false, work };
@@ -301,7 +315,9 @@ const fixture = (
       };
     },
     storage: recordStorage,
-    versions: VERSIONS
+    versions: VERSIONS,
+    /** The wall clock the test sets. */
+    wallNow: () => wall.now
   });
   const link = {
     /** Records a seat the link no longer holds. */
@@ -404,7 +420,8 @@ const fixture = (
     store,
     time,
     timers,
-    updates
+    updates,
+    wall
   };
 };
 
@@ -464,6 +481,38 @@ describe('createMatchNet: joining', () => {
       versions: VERSIONS
     });
     expect(run.logs).toEqual(['debug opponent joined']);
+  });
+
+  // spec: docs/specs/release/versions.md#carrying-the-versions
+  test('the record comes with the rejoin entry, refreshed while the match runs and cleared with it', () => {
+    const link = 'https://botzin.test/?match&slot=1#r=room-1&s=secret';
+    const run = fixture({ rejoinLink: link });
+    /** The stored rejoin entry. */
+    const entry = (): unknown =>
+      JSON.parse(run.storage.get(REJOIN_KEY) ?? 'null');
+
+    run.connect();
+    expect(run.storage.has(REJOIN_KEY)).toBe(false);
+    run.handlers()?.onJoin(JOIN);
+
+    expect(entry()).toEqual({
+      format: 1,
+      link,
+      room: 'room-1',
+      seen: 1_000_000
+    });
+    expect(run.storage.get(ACTIVE_MATCH_KEY)).not.toContain('secret');
+
+    run.wall.now += REJOIN_HEARTBEAT_MS - 1;
+    run.timers[0]?.work();
+    expect(entry()).toMatchObject({ seen: 1_000_000 });
+    run.wall.now += 1;
+    run.timers[0]?.work();
+    expect(entry()).toMatchObject({ seen: 1_000_000 + REJOIN_HEARTBEAT_MS });
+
+    run.net.leave();
+    expect(run.storage.has(REJOIN_KEY)).toBe(false);
+    expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(false);
   });
 
   test('the driver sends through the link', () => {

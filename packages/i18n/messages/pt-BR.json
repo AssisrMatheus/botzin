@@ -477,6 +477,7 @@
   "port_aria_wind_direction": "Direção do vento",
   "port_boot_cleared": "A partida na sala {room} requer a versão {required} do jogo, que não está mais disponível.",
   "port_boot_invite": "Você está em uma partida na sala {room}. Abra o link do convite para voltar.",
+  "port_boot_rejoin": "Voltar para a sua partida na sala {room}.",
   "port_boot_unavailable": "A partida na sala {room} requer a versão {required} do jogo. Não foi possível consultar a lista de versões disponíveis.",
   "port_contacts": "Contatos",
   "port_debug_active": "Ativo",

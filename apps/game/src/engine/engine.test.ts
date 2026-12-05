@@ -50,6 +50,8 @@ const harness = () => {
   } as unknown as GameBus;
   const page: EnginePage = {
     hash: '#r=room&s=secret',
+    /** The page's current link. */
+    link: () => 'https://botzin.test/?match#r=room&s=secret',
     /** Records the listener; `hide()` below fires it. */
     onHide: (listener) => {
       hideListeners.add(listener);

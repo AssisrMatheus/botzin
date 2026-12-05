@@ -22,6 +22,23 @@ describe('LobbyPlayDock', () => {
     expect(screen.getByRole('button', { name: 'Find Match' })).toBeEnabled();
   });
 
+  test('links the whole status line when it carries a link', () => {
+    renderGame(() => (
+      <LobbyPlayDock
+        queue={{
+          state: 'idle',
+          statusHref: 'https://botzin.test/?match#r=room&s=secret',
+          statusText: 'Return to your match in room room.'
+        }}
+        selectedModes={['1x1']}
+      />
+    ));
+
+    expect(
+      screen.getByRole('link', { name: 'Return to your match in room room.' })
+    ).toHaveAttribute('href', 'https://botzin.test/?match#r=room&s=secret');
+  });
+
   test('opens modes and starts matchmaking when modes are selected', async () => {
     let modesOpened = 0;
     let findClicks = 0;
@@ -84,6 +101,6 @@ describe('LobbyPlayDock', () => {
       await checkServerRendering(
         new URL('LobbyPlayDock.cases.tsx', import.meta.url)
       )
-    ).toEqual(['idle', 'searching']);
+    ).toEqual(['idle', 'rejoin', 'searching']);
   });
 });

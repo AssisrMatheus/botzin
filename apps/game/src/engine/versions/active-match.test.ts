@@ -4,8 +4,13 @@ import {
   ACTIVE_MATCH_KEY,
   clearActiveMatch,
   readActiveMatch,
+  readRejoin,
   type RecordStorage,
-  writeActiveMatch
+  REJOIN_KEY,
+  REJOIN_WINDOW_MS,
+  rejoinLink,
+  writeActiveMatch,
+  writeRejoin
 } from './active-match.ts';
 
 /** A storage over a map. */
@@ -87,10 +92,16 @@ describe('the active-match record', () => {
     expect(readActiveMatch(storage)?.versions.sim).toBeNull();
   });
 
-  test('clears at the end of the match', () => {
+  test('clears at the end of the match, with its rejoin entry', () => {
     const { items, storage } = memory();
 
     writeActiveMatch(storage, 'room-1', VERSIONS);
+    writeRejoin(
+      storage,
+      'room-1',
+      'https://botzin.test/?match#r=room-1&s=x',
+      1
+    );
     clearActiveMatch(storage);
 
     expect(items.size).toBe(0);
@@ -123,6 +134,61 @@ describe('the active-match record', () => {
 
       expect(readActiveMatch(storage)).toBeUndefined();
       expect(items.has(ACTIVE_MATCH_KEY)).toBe(false);
+    }
+  });
+});
+
+const LINK = 'https://botzin.test/client/1/?match&slot=0#r=room-1&s=secret';
+
+// spec: docs/specs/release/versions.md#carrying-the-versions
+describe('the rejoin entry', () => {
+  test('round-trips under its own key and leaves the frozen record alone', () => {
+    const { items, storage } = memory();
+
+    writeActiveMatch(storage, 'room-1', VERSIONS);
+    writeRejoin(storage, 'room-1', LINK, 1234);
+
+    expect(readRejoin(storage)).toEqual({
+      format: 1,
+      link: LINK,
+      room: 'room-1',
+      seen: 1234
+    });
+    expect(readActiveMatch(storage)).toEqual({
+      format: 1,
+      room: 'room-1',
+      versions: VERSIONS
+    });
+    expect(items.get(ACTIVE_MATCH_KEY)).not.toContain('secret');
+  });
+
+  test('offers its link for its own room only while the seat grace lasts', () => {
+    const entry = { format: 1, link: LINK, room: 'room-1', seen: 0 } as const;
+
+    expect(rejoinLink(entry, 'room-1', REJOIN_WINDOW_MS - 1)).toEqual({
+      link: LINK,
+      until: REJOIN_WINDOW_MS
+    });
+    expect(rejoinLink(entry, 'room-1', REJOIN_WINDOW_MS)).toBeUndefined();
+    expect(rejoinLink(entry, 'room-2', 0)).toBeUndefined();
+    expect(rejoinLink(undefined, 'room-1', 0)).toBeUndefined();
+  });
+
+  test('a link that is not an http(s) URL with a fragment, or any other shape, is refused and removed', () => {
+    for (const entry of [
+      { format: 1, link: 'javascript:alert(1)#x', room: 'r', seen: 1 },
+      { format: 1, link: 'https://botzin.test/?match', room: 'r', seen: 1 },
+      { format: 1, link: LINK, room: '', seen: 1 },
+      { format: 1, link: LINK, room: 'r', seen: 'now' },
+      { format: 2, link: LINK, room: 'r', seen: 1 },
+      { extra: 1, format: 1, link: LINK, room: 'r', seen: 1 }
+    ]) {
+      const { items, storage } = memory({
+        [REJOIN_KEY]: JSON.stringify(entry)
+      });
+
+      expect(readRejoin(storage)).toBeUndefined();
+      expect(items.has(REJOIN_KEY)).toBe(false);
     }
   });
 });

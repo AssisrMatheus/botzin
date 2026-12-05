@@ -307,7 +307,9 @@ local; net, the `onTick` fan-out and everything drawn stay in the body.
 or never comes, and the match's state store (`state.ts`). It holds no game rule: rollback, prediction and the desync
 check are inside the module. The body gives it the rollback session and driver factories, the sim loop's hand-over
 methods (`useNet`, `useDriver`, `setLatest`, `advance`, `failure`, `fail`), the panel's `publish`, the storage of the
-active-match record, the room id (null for a local match) and the versions the record carries.
+active-match record, the room id (null for a local match), the versions the record carries and the page's `link`.
+With the record it writes the rejoin entry (the link and a wall-clock `seen`, refreshed every 10 s from the pump while
+the device holds the record; [versions](../../release/versions.md#carrying-the-versions)).
 
 - **Effects.** `dispatch(action)` folds the action through `matchReducer`, then runs each effect it returned once, in
   the order returned: `writeActiveMatch`, `publishNet`, `clearActiveMatch`. The reducer performs none.

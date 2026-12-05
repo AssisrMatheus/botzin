@@ -68,6 +68,8 @@ export const shareUrl = (
 // spec: docs/specs/game/shell.md#the-page-url
 export const createPage = (page: PageWindow): EnginePage => ({
   hash: page.location.hash,
+  /** The current URL: the rejoin link the match keeps on this device. */
+  link: () => page.location.href,
   /** Follows `pagehide`: the page is closed or navigated away. */
   onHide: (listener) => {
     page.addEventListener('pagehide', listener);

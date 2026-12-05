@@ -477,6 +477,7 @@
   "port_aria_wind_direction": "Wind direction",
   "port_boot_cleared": "the match in room {room} needs client {required}, which is no longer published",
   "port_boot_invite": "You are in a match in room {room}: open your invite link to rejoin it.",
+  "port_boot_rejoin": "Return to your match in room {room}.",
   "port_boot_unavailable": "the match in room {room} needs client {required}, and the list of published clients could not be read",
   "port_contacts": "Contacts",
   "port_debug_active": "Active",

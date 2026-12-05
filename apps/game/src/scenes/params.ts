@@ -90,7 +90,8 @@ export type MatchParams = BaseSceneParams & {
 export type MatchRoomParams = {
   /**
    * The page's `#r=<room>&s=<secret>` fragment, or empty when the page hosts a fresh room. It holds the room's secret:
-   * it is never logged, stored or written anywhere but the address bar's fragment (INV-NET-003).
+   * it is never logged or written anywhere but the address bar's fragment and the device-local rejoin entry
+   * (INV-NET-003).
    */
   readonly fragment: string;
   /** `?host`: make a fresh room when the fragment names none. */

@@ -54,6 +54,8 @@ export const lobbyPlayDockParts = {
   ].join(' '),
   queueDetail: 'wrap-break-word text-game-fg-inverse typo-motd',
   queueHeader: 'flex items-center justify-between gap-2',
+  queueLink:
+    'wrap-break-word text-game-fg-inverse typo-motd underline underline-offset-2 hover:text-game-fg-chat focus-visible:outline-2 focus-visible:outline-game-display-face-light',
   queuePanel: [
     'flex flex-col gap-1 rounded-game-panel border border-game-display-face-light/65',
     'bg-game-display-face-deep/50 px-3 py-2 text-game-fg-inverse'

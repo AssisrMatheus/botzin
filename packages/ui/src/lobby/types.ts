@@ -139,6 +139,11 @@ export type LobbyQueueStatus = {
   readonly region?: string;
   /** Current queue lifecycle state. */
   readonly state: LobbyQueueState;
+  /**
+   * Where the status line leads: when set, the whole `statusText` is a link to it (the rejoin link of a match this
+   * device can still return to).
+   */
+  readonly statusHref?: string;
   /** Optional live status line from the matchmaking backend. */
   readonly statusText?: string;
 };

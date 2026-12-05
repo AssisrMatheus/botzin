@@ -322,7 +322,12 @@ null]` as opaque strings the transport never parses; a malformed triple drops th
   `Versions`, **never the room secret**, which travels only in the URL fragment (INV-NET-003). Its format is frozen
   and versioned (`{ "format": 1, "room": "…", "versions": { … } }`), like `releases.json` and the channel files,
   because every client version reads it. An account service may keep the same record later (serverless or managed,
-  INV-PLATFORM-004); it never holds the secret either. The match's record and its `hello` carry the match's own `Versions` (`data.params.versions`: the engine's assets and client, the sim the page named), each in its own field; `writeActiveMatch` and the body's call are pinned by tests that fail when two fields are swapped.
+  INV-PLATFORM-004); it never holds the secret either.
+- **The rejoin link is remembered beside it** (owner, 2026-12-04; INV-NET-003 device-local exception). Under its own
+  key (`botzin.activeMatch.rejoin`, `{ "format": 1, "link": "…", "room": "…", "seen": <epoch ms> }`), so the frozen
+  record and the clients that read it stay unchanged, the match page keeps its own URL, fragment included, and the
+  last wall time it ran. It writes the entry with the record and refreshes `seen` every 10 s from its pump while the
+  device holds the record; clearing the record clears the entry. The entry never leaves the device. The match's record and its `hello` carry the match's own `Versions` (`data.params.versions`: the engine's assets and client, the sim the page named), each in its own field; `writeActiveMatch` and the body's call are pinned by tests that fail when two fields are swapped.
 
 ## Opening the game during a match
 
@@ -334,6 +339,15 @@ match requires (INV-RELEASE-002):
    (`<client base>/<version>/`), keeping the query and the `#` fragment. That client loads its own pinned assets. This
    step needs no secret.
 3. A directory member's newest tab acquires the profile lease and uses its saved admission to resume the room. For an active round it derives the secret again and enters the match automatically. A direct invite without directory admission takes its secret from the current fragment. A device with only a public match record needs the invite link.
+   When the record's rejoin entry names the same room, the page offers that link instead: the lobby's status line is
+   the whole link ("Return to your match in room …"). The room exists for this device only while its seat can be
+   reclaimed: every peer keeps a lost seat for the seat grace (150 s, `SEAT_GRACE_MS`) and then removes it, so an
+   entry last seen that long ago means the room is gone. That needs no server, so it holds online, offline and on a
+   LAN alike. The page then clears the record and the entry and says nothing, on its own client or another (no
+   reload, no read of the published list), unless its fragment opens that very room on its own client, which still
+   rejoins. A same-client record without an entry is treated the same way; an entry still fresh while the lobby is
+   open is dropped from the status line when the grace ends. A record from an older client, with no entry, keeps the
+   steps below unchanged.
 4. If the match's client is no longer published, the record is cleared and the page shows why, instead of loading a
    client that would draw the match differently from the other peers.
    If the list of published clients cannot be read, the record is kept and the page says the list could not be
@@ -379,6 +393,8 @@ released room, and a released page never loads a `dev` sim.
   the boot decision (`boot.ts`), the saved room's client pin (`room-pin.ts`), sim-file integrity (`integrity.ts`) and the check that staging runs on the
   derived content (`release-content.ts`) and the choice of which previous client folders a release keeps (`release-retention.ts`)
 - `apps/game/src/engine/engine.ts` the boot check before the first scene
+- `apps/game/src/shell/lobby/Lobby.tsx` the rejoin link in the lobby's status line
+- `apps/game/src/scenes/match/net/net-session.ts` the rejoin entry written with the record and its heartbeat
 - `apps/game/src/pages/_GameIsland.tsx` the saved room's client pin check before the redirect
 - `apps/game/src/classic-network/client.ts` `forgetSavedRoom`
 - `apps/game/src/pages/client.json.ts` the build's `client.json`

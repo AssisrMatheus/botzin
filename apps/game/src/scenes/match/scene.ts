@@ -1045,6 +1045,8 @@ export const composeMatch = async (
     },
     ...(ranked === undefined ? {} : { ranked }),
     ...(assignedSlot === undefined ? {} : { seat: assignedSlot }),
+    // The page's link is read when the record is written and at each heartbeat, after a host shared its room.
+    rejoinLink: page.link,
     roomId: room.kind === 'local' ? null : room.roomId,
     storage: localStorage,
     // The match's own assets, client and sim versions (T-392), each in its own field.

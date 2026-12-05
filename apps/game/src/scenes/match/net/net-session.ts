@@ -30,7 +30,9 @@ import type { RankedMatch } from './ranked/ranked-match.ts';
 import { createStore } from '../../../engine/store.ts';
 import {
   clearActiveMatch,
-  writeActiveMatch
+  REJOIN_HEARTBEAT_MS,
+  writeActiveMatch,
+  writeRejoin
 } from '../../../engine/versions/active-match.ts';
 import { MAX_FRAME_MS } from '../sim/sim-loop.ts';
 import {
@@ -159,6 +161,12 @@ export type MatchNetOptions = {
       RankedMatch,
       'absent' | 'join' | 'receive' | 'rejoin' | 'settled' | 'step' | 'verdict'
     >;
+  /**
+   * The match page's own link (the page's current URL, fragment included), kept on the device beside the record so a
+   * later page can offer it while the seat can still be reclaimed (INV-NET-003 device-local exception). Without it no
+   * rejoin entry is written.
+   */
+  readonly rejoinLink?: () => string;
   /** The room's public id, or null for a local match: a local match has no link, no pump and no record. */
   readonly roomId: null | string;
   /** Starts the pump's timer and returns its stop (a test seam; `setInterval`). */
@@ -174,6 +182,8 @@ export type MatchNetOptions = {
   readonly storage: RecordStorage;
   /** The versions the record carries. */
   readonly versions: Versions;
+  /** The wall clock in epoch milliseconds the rejoin entry's `seen` uses (a test seam; `Date.now`). */
+  readonly wallNow?: () => number;
 };
 
 /** What the link's events call: the session's handlers. */
@@ -361,12 +371,14 @@ export const createMatchNet = ({
   publish,
   random = Math.random,
   ranked,
+  rejoinLink,
   roomId,
   schedule = intervalSchedule,
   seat: roomSeat,
   setTimer,
   storage,
-  versions
+  versions,
+  wallNow = Date.now
 }: MatchNetOptions) => {
   const effects: MatchEffect[] = [];
   const store = createStore<MatchState, MatchAction, MatchEffect>(
@@ -508,6 +520,27 @@ export const createMatchNet = ({
     });
   };
 
+  /** When the rejoin entry was last written (epoch ms), or -Infinity before the first write. */
+  let rejoinSeen = Number.NEGATIVE_INFINITY;
+
+  /** Writes the rejoin entry with the page's current link and the wall time: the seat is alive at `seen`. */
+  // spec: docs/specs/release/versions.md#carrying-the-versions
+  const rememberRejoin = () => {
+    if (rejoinLink === undefined || roomId === null) return;
+    rejoinSeen = wallNow();
+    writeRejoin(storage, roomId, rejoinLink(), rejoinSeen);
+  };
+
+  /** Refreshes the rejoin entry's `seen` every `REJOIN_HEARTBEAT_MS` while the device holds the record. */
+  const heartbeatRejoin = () => {
+    if (
+      rejoinLink !== undefined &&
+      wallNow() - rejoinSeen >= REJOIN_HEARTBEAT_MS &&
+      selectHoldsRecord(store.getState())
+    )
+      rememberRejoin();
+  };
+
   /** Runs one effect the reducer returned. */
   // spec: docs/specs/game/engine/state.md#effects
   const run = (effect: MatchEffect) => {
@@ -526,6 +559,7 @@ export const createMatchNet = ({
       }
       case 'writeActiveMatch': {
         writeActiveMatch(storage, effect.roomId, effect.versions);
+        rememberRejoin();
 
         return;
       }
@@ -1842,6 +1876,7 @@ export const createMatchNet = ({
   const pump = () => {
     if (debugPerformance) performance.mark('botzin:sim:pump:start');
     pumpWork();
+    heartbeatRejoin();
     if (debugPerformance) {
       performance.mark('botzin:sim:pump:end');
       performance.measure(

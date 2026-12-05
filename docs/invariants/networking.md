@@ -51,11 +51,15 @@ included: the port does not use tRPC, so odinlite's SuperJSON subscription strea
 
 ## INV-NET-003: Connections are encrypted and rooms are secret
 
-> **Status:** Active · **Decided:** 2026-10-30, owner rule
+> **Status:** Active · **Decided:** 2026-10-30, owner rule · **Amended:** 2026-12-04, owner: the device may keep its
+> own match's link
 
 - Every connection is encrypted: the page over HTTPS, signaling over `wss://`, data over DTLS.
 - A room's secret travels only in the URL fragment (`#`), never to a server; signaling messages are encrypted with
   it, and a peer must prove it knows the secret before it joins.
+- One device-local exception (owner, 2026-12-04): a device in a match may keep that match page's own link, secret
+  included, in its local storage, so a later page can offer it to rejoin. It never leaves the device, and it is
+  removed when the match ends or is left, or once the seat could no longer be reclaimed.
 - Relay-only TURN, which hides each player's IP address from the others, is the default when a TURN service is
   configured, and is not mandatory. The game works with or without a TURN service.
 

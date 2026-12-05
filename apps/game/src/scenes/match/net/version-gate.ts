@@ -85,9 +85,12 @@ export const gateVersions = (
     const decision = decideBoot({
       clientBase: io.clientBase,
       hash: io.hash,
+      // A joiner's own room, not a remembered one: no rejoin entry, so the clock is never read.
+      now: 0,
       page: { client: local.client },
       published,
       record: { format: 1, room, versions: required },
+      rejoin: undefined,
       search: io.search
     });
 

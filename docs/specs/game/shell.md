@@ -38,8 +38,10 @@ not contain it (checked: `dist` has no `__dev` string).
   rule beyond reading text into values.
 - `_page.ts` `createPage(window)` is the page's capabilities, injected into the engine: `replace(url)` (a version
   reload), `shareRoom(credentials)` (a host's room into the fragment, INV-NET-003), `writeScene(name, query, history)`
-  (the active scene into the address bar, the fragment kept byte for byte), `onHide(listener)`, and the query and
-  fragment as the page read them.
+  (the active scene into the address bar, the fragment kept byte for byte), `onHide(listener)`, `link()` (the current
+  URL, fragment included, which the match keeps on the device as its rejoin link, INV-NET-003 device-local exception),
+  and the query and fragment as the page read them. The lobby shows that link as its whole status line while the seat
+  can still be reclaimed ([versions](../release/versions.md#opening-the-game-during-a-match)).
 
 The page's language is read by the page too, from its route at build time ([localization](i18n.md#routes)); the
 URL's path is otherwise not read.

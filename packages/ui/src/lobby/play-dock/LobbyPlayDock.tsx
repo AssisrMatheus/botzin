@@ -153,9 +153,20 @@ export function LobbyPlayDock(props: LobbyPlayDockProps) {
             </div>
           </Show>
           <Show when={props.queue.statusText !== undefined}>
-            <span class={lobbyPlayDockParts.queueDetail}>
-              {props.queue.statusText}
-            </span>
+            <Show
+              fallback={
+                <span class={lobbyPlayDockParts.queueDetail}>
+                  {props.queue.statusText}
+                </span>
+              }
+              when={props.queue.statusHref}
+            >
+              {(href) => (
+                <a class={lobbyPlayDockParts.queueLink} href={href()}>
+                  {props.queue.statusText}
+                </a>
+              )}
+            </Show>
           </Show>
           <Show when={props.queue.region !== undefined}>
             <span class="text-game-fg-inverse/80 typo-hud-label">

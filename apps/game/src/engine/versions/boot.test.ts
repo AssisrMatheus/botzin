@@ -4,8 +4,15 @@ import {
   getLocale,
   setLocale
 } from '../../../__generated__/paraglide/runtime.js';
-import { ACTIVE_MATCH_KEY, type RecordStorage } from './active-match.ts';
 import {
+  ACTIVE_MATCH_KEY,
+  type RecordStorage,
+  REJOIN_KEY,
+  REJOIN_WINDOW_MS,
+  type RejoinEntry
+} from './active-match.ts';
+import {
+  bootLink,
   bootNotice,
   bootVersions,
   clientUrl,
@@ -25,20 +32,38 @@ const RECORD = {
   }
 };
 
-/** The decision for a page on client `page` with `record`, the `published` clients and the URL parts. */
+/** The wall time every test boots at (epoch ms). */
+const NOW = 1_800_000_000_000;
+const LINK = `https://botzin.test/client/2026-11-17-22.5.0/?match&slot=1#r=${ROOM}&s=${SECRET}`;
+/** A rejoin entry for the record's room, last seen `age` ms before `NOW`. */
+const entry = (age: number, room = ROOM): RejoinEntry => ({
+  format: 1,
+  link: LINK,
+  room,
+  seen: NOW - age
+});
+/** An entry whose seat can still be reclaimed. */
+const FRESH = entry(1000);
+/** An entry whose seat grace ran out. */
+const STALE = entry(REJOIN_WINDOW_MS);
+
+/** The decision for a page on client `page` with `record`, the `published` clients, the URL parts and an entry (null: none). */
 const decide = (
   page: string,
   record: typeof RECORD | undefined,
   published: string[] | undefined,
   hash = '',
-  search = '?scene=match'
+  search = '?scene=match',
+  rejoin: null | RejoinEntry = FRESH
 ) =>
   decideBoot({
     clientBase: '/client/',
     hash,
+    now: NOW,
     page: { client: page },
     published,
     record,
+    rejoin: rejoin ?? undefined,
     search
   });
 
@@ -93,7 +118,9 @@ describe('the boot decision', () => {
     });
     expect(decide('2026-11-17-22.5.0', RECORD, undefined, '')).toEqual({
       kind: 'invite',
-      room: ROOM
+      link: LINK,
+      room: ROOM,
+      until: FRESH.seen + REJOIN_WINDOW_MS
     });
     expect(
       decide(
@@ -104,14 +131,61 @@ describe('the boot decision', () => {
       )
     ).toEqual({
       kind: 'invite',
-      room: ROOM
+      link: LINK,
+      room: ROOM,
+      until: FRESH.seen + REJOIN_WINDOW_MS
     });
     expect(
       decide('2026-11-17-22.5.0', RECORD, undefined, `#r=${ROOM}`)
     ).toEqual({
       kind: 'invite',
-      room: ROOM
+      link: LINK,
+      room: ROOM,
+      until: FRESH.seen + REJOIN_WINDOW_MS
     });
+  });
+
+  test('a seat whose grace ran out, or a record without a kept link, has no room left to offer', () => {
+    for (const rejoin of [STALE, null, entry(1000, 'c'.repeat(32))]) {
+      expect(
+        decide('2026-11-17-22.5.0', RECORD, undefined, '', '', rejoin)
+      ).toEqual({ kind: 'expired' });
+    }
+    // The grace ends exactly REJOIN_WINDOW_MS after the page last ran.
+    expect(
+      decide(
+        '2026-11-17-22.5.0',
+        RECORD,
+        undefined,
+        '',
+        '',
+        entry(REJOIN_WINDOW_MS - 1)
+      ).kind
+    ).toBe('invite');
+  });
+
+  test('an expired seat neither reloads into its client nor asks for the published list', () => {
+    expect(
+      decide('2026-11-17-22.6.0', RECORD, undefined, '', '', STALE)
+    ).toEqual({ kind: 'expired' });
+    // Without an entry (written by an older client) the record still reloads as before.
+    expect(
+      decide('2026-11-17-22.6.0', RECORD, ['2026-11-17-22.5.0'], '', '', null)
+        .kind
+    ).toBe('reload');
+  });
+
+  test('a page that opens the room itself rejoins it even after the grace', () => {
+    expect(
+      decide(
+        '2026-11-17-22.5.0',
+        RECORD,
+        undefined,
+        `#r=${ROOM}&s=${SECRET}`,
+        '',
+        STALE
+      )
+    ).toEqual({ kind: 'rejoin', room: ROOM });
   });
 
   test('the client URL joins the base without a doubled slash and escapes the version', () => {
@@ -124,11 +198,15 @@ describe('the boot decision', () => {
   });
 });
 
-/** A storage holding `record` (as text), and the reloads the boot check asks for. */
-const page = (record: string | undefined, releases: unknown) => {
-  const items = new Map(
-    record === undefined ? [] : [[ACTIVE_MATCH_KEY, record]]
-  );
+/** A storage holding `record` and `rejoin` (as text), and the reloads the boot check asks for. */
+const page = (
+  record: string | undefined,
+  releases: unknown,
+  rejoin: null | RejoinEntry = FRESH
+) => {
+  const items = new Map<string, string>();
+  if (record !== undefined) items.set(ACTIVE_MATCH_KEY, record);
+  if (rejoin !== null) items.set(REJOIN_KEY, JSON.stringify(rejoin));
   const reloads: string[] = [];
   const storage: RecordStorage = {
     /** Reads an item. */
@@ -158,6 +236,8 @@ const page = (record: string | undefined, releases: unknown) => {
           : Promise.resolve(releases);
       },
       hash: '#h',
+      /** The fixed wall time. */
+      now: () => NOW,
       /** Records the reload instead of navigating. */
       reload: (url: string) => {
         reloads.push(url);
@@ -214,6 +294,17 @@ describe('the boot check at the edge', () => {
     }
   });
 
+  test('an expired seat clears the record and its entry without reading the published list', async () => {
+    for (const client of ['2026-11-17-22.5.0', '2026-11-17-22.6.0']) {
+      const run = page(JSON.stringify(RECORD), new Error('offline'), STALE);
+
+      expect((await bootVersions({ client }, run.io)).kind).toBe('expired');
+      expect(run.items.size).toBe(0);
+      expect(run.fetched()).toBe(0);
+      expect(run.reloads).toEqual([]);
+    }
+  });
+
   test('reads the published list only when the record names another client', async () => {
     const same = page(JSON.stringify(RECORD), { clients: [], format: 1 });
 
@@ -236,9 +327,10 @@ describe('the notice the page shows', () => {
       [
         { kind: 'cleared', reason: 'gone' },
         { kind: 'unavailable', reason: 'unread' },
-        { kind: 'invite', room: ROOM },
+        { kind: 'invite', link: LINK, room: ROOM, until: NOW },
         { kind: 'continue' },
-        { kind: 'rejoin', room: ROOM }
+        { kind: 'rejoin', room: ROOM },
+        { kind: 'expired' }
       ] satisfies PageDecision[]
     ).map((decision) => bootNotice(decision));
 
@@ -247,8 +339,21 @@ describe('the notice the page shows', () => {
       'unread',
       `You are in a match in room ${ROOM}: open your invite link to rejoin it.`,
       undefined,
+      undefined,
       undefined
     ]);
+  });
+
+  test('only the invite links, and its whole text names the room', () => {
+    expect(
+      bootLink({ kind: 'invite', link: LINK, room: ROOM, until: NOW })
+    ).toEqual({
+      href: LINK,
+      text: `Return to your match in room ${ROOM}.`,
+      until: NOW
+    });
+    expect(bootLink({ kind: 'expired' })).toBeUndefined();
+    expect(bootLink({ kind: 'cleared', reason: 'gone' })).toBeUndefined();
   });
 
   test('the notices of the boot check itself: cleared, unreadable list, invite; none with no record or on rejoin', async () => {
@@ -287,11 +392,15 @@ describe('the notice the page shows', () => {
         `#r=${ROOM}&s=${SECRET}`,
         undefined
       ],
+      ['stale', undefined, '2026-11-17-22.5.0', '', undefined],
       [undefined, undefined, '2026-11-17-22.5.0', '', undefined]
     ];
 
     for (const [record, releases, client, hash, want] of cases) {
-      const run = page(record, releases);
+      const run =
+        record === 'stale'
+          ? page(JSON.stringify(RECORD), releases, STALE)
+          : page(record, releases);
       const notice = bootNotice(
         await bootVersions({ client }, { ...run.io, hash })
       );

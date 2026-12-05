@@ -4,16 +4,36 @@
 
 import { parseRoomFragment } from '@botzin/transport/room-url';
 
-import type { ActiveMatchRecord, RecordStorage } from './active-match.ts';
+import type {
+  ActiveMatchRecord,
+  RecordStorage,
+  RejoinEntry
+} from './active-match.ts';
 import type { Versions } from './versions.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
-import { clearActiveMatch, readActiveMatch } from './active-match.ts';
+import {
+  clearActiveMatch,
+  readActiveMatch,
+  readRejoin,
+  rejoinLink
+} from './active-match.ts';
 import { parseClientReleases, ReleaseFileError } from './release-files.ts';
 
 /** What the boot check decided. */
 // spec: docs/specs/release/versions.md#opening-the-game-during-a-match
 export type BootDecision =
+  | {
+      /**
+       * The record's client is this page's, the fragment does not carry that room and its seat can still be
+       * reclaimed: offer the match page's own link.
+       */
+      readonly kind: 'invite';
+      readonly link: string;
+      readonly room: string;
+      /** When the seat's grace ends (epoch ms): the link leads nowhere after it. */
+      readonly until: number;
+    }
   | {
       /**
        * The record names another client but the published list could not be read (offline, or the CDN failed): the
@@ -23,17 +43,19 @@ export type BootDecision =
       readonly reason: string;
     }
   | {
+      /**
+       * The seat's grace ran out since the match page last ran (or no link was kept): the peers removed the seat, so
+       * the room no longer exists for this device. The record is cleared and the page loads as usual, saying nothing.
+       */
+      readonly kind: 'expired';
+    }
+  | {
       /** No record: load as usual. */
       readonly kind: 'continue';
     }
   | {
       /** The record's client is this page's and the fragment carries that room: rejoin it. */
       readonly kind: 'rejoin';
-      readonly room: string;
-    }
-  | {
-      /** The record's client is this page's but the fragment does not carry that room: ask for the invite link. */
-      readonly kind: 'invite';
       readonly room: string;
     }
   | {
@@ -64,16 +86,18 @@ export const clientUrl = (
 };
 
 /**
- * Decides the boot step from the page's versions, the record (if any), the published clients (undefined when they
- * could not be read) and the page's query and fragment.
+ * Decides the boot step from the page's versions, the record (if any), the rejoin entry (if any) at `now` (epoch ms),
+ * the published clients (undefined when they could not be read) and the page's query and fragment.
  */
 // spec: docs/specs/release/versions.md#opening-the-game-during-a-match
 export const decideBoot = (input: {
   readonly clientBase: string;
   readonly hash: string;
+  readonly now: number;
   readonly page: Pick<Versions, 'client'>;
   readonly published: readonly string[] | undefined;
   readonly record: ActiveMatchRecord | undefined;
+  readonly rejoin: RejoinEntry | undefined;
   readonly search: string;
 }): BootDecision => {
   const { record } = input;
@@ -83,6 +107,20 @@ export const decideBoot = (input: {
   }
 
   const required = record.versions.client;
+  const fragment = parseRoomFragment(input.hash);
+  const opensRoom =
+    !(fragment instanceof Error) && fragment.roomId === record.room;
+  const rejoin = rejoinLink(input.rejoin, record.room, input.now);
+
+  // An entry for this room whose seat grace ran out: nothing is left to reopen, on this client or another. A page that
+  // opens the room itself still rejoins it.
+  if (
+    rejoin === undefined &&
+    input.rejoin?.room === record.room &&
+    !(opensRoom && required === input.page.client)
+  ) {
+    return { kind: 'expired' };
+  }
 
   if (required !== input.page.client) {
     if (input.published === undefined) {
@@ -105,11 +143,13 @@ export const decideBoot = (input: {
     };
   }
 
-  const fragment = parseRoomFragment(input.hash);
+  if (opensRoom) {
+    return { kind: 'rejoin', room: record.room };
+  }
 
-  return fragment instanceof Error || fragment.roomId !== record.room
-    ? { kind: 'invite', room: record.room }
-    : { kind: 'rejoin', room: record.room };
+  return rejoin === undefined
+    ? { kind: 'expired' }
+    : { kind: 'invite', ...rejoin, room: record.room };
 };
 
 /**
@@ -127,12 +167,14 @@ export const readPublishedClients = async (
   return releases instanceof ReleaseFileError ? undefined : releases.clients;
 };
 
-/** The page's I/O the boot check uses: storage, the published-client list, the URL and a reload. */
+/** The page's I/O the boot check uses: storage, the clock, the published-client list, the URL and a reload. */
 export type BootIo = {
   readonly clientBase: string;
   /** Reads `<client base>/releases.json` (no-cache), or an error. */
   readonly fetchReleases: () => Promise<unknown>;
   readonly hash: string;
+  /** The wall clock (epoch ms) the rejoin entry's `seen` is compared with (`Date.now`). */
+  readonly now: () => number;
   /** Replaces the page with another URL (`location.replace`). */
   readonly reload: (url: string) => void;
   readonly search: string;
@@ -155,18 +197,27 @@ export const bootVersions = async (
   io: BootIo
 ): Promise<PageDecision> => {
   const record = readActiveMatch(io.storage);
+  const rejoin = readRejoin(io.storage);
+  const now = io.now();
   let published: readonly string[] | undefined;
 
-  if (record !== undefined && record.versions.client !== page.client) {
+  if (
+    record !== undefined &&
+    record.versions.client !== page.client &&
+    (rejoin?.room !== record.room ||
+      rejoinLink(rejoin, record.room, now) !== undefined)
+  ) {
     published = await readPublishedClients(io.fetchReleases);
   }
 
   const decision = decideBoot({
     clientBase: io.clientBase,
     hash: io.hash,
+    now,
     page,
     published,
     record,
+    rejoin,
     search: io.search
   });
 
@@ -178,7 +229,7 @@ export const bootVersions = async (
     });
   }
 
-  if (decision.kind === 'cleared') {
+  if (decision.kind === 'cleared' || decision.kind === 'expired') {
     clearActiveMatch(io.storage);
   }
 
@@ -197,6 +248,7 @@ export const bootNotice = (decision: PageDecision): string | undefined => {
       return decision.reason;
     }
     case 'continue':
+    case 'expired':
     case 'rejoin': {
       return undefined;
     }
@@ -205,3 +257,21 @@ export const bootNotice = (decision: PageDecision): string | undefined => {
     }
   }
 };
+
+/**
+ * The notice a page that can show a link shows for a decision: the whole text links to the match page while its seat
+ * can still be reclaimed; every other decision has no link (`bootNotice` holds their text).
+ */
+// spec: docs/specs/release/versions.md#opening-the-game-during-a-match
+export const bootLink = (
+  decision: PageDecision
+):
+  | undefined
+  | { readonly href: string; readonly text: string; readonly until: number } =>
+  decision.kind === 'invite'
+    ? {
+        href: decision.link,
+        text: m.port_boot_rejoin({ room: decision.room }),
+        until: decision.until
+      }
+    : undefined;

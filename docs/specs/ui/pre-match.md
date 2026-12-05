@@ -56,7 +56,9 @@ to a grid. Vetoed cards dim the preview and show an explicit veto label. The doc
 share `findMatchDisabled`. The container supplies `privateDisabled` for offline or ineligible players, which blocks
 room creation and joining while preserving local practice.
 The play dock announces `queue.statusText` during an active search and while idle, so service or rejection
-messages remain visible after a search ends. Editable ui-sdk inputs forward updates through `onValueChange`.
+messages remain visible after a search ends. With `queue.statusHref` the whole status text is one link: the
+container uses it for the rejoin link of a match the device can still return to, shown while no other notice is.
+Editable ui-sdk inputs forward updates through `onValueChange`.
 
 ## Checks
 

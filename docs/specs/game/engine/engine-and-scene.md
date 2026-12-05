@@ -93,13 +93,14 @@ value is simpler than two that could disagree (T-362, `engine/scenes/scene-defin
 [the shell](../shell.md#the-page-url)). The page reads its URL once into params and passes them to `loadScene`; what
 anything below may ask of the address bar is `EnginePage`, injected by the page:
 
-| Capability                         | Is                                                                                 |
-| ---------------------------------- | ---------------------------------------------------------------------------------- |
-| `search`, `hash`                   | the query and the fragment as the page read them, for a reload that must keep them |
-| `replace(url)`                     | leaves the page for another URL: the version reload                                |
-| `shareRoom(credentials)`           | a host puts its room into the address bar's fragment (INV-NET-003)                 |
-| `writeScene(name, query, history)` | writes the active scene into the address bar, the fragment kept byte for byte      |
-| `onHide(listener)`                 | the page is closed or navigated away                                               |
+| Capability                         | Is                                                                                     |
+| ---------------------------------- | -------------------------------------------------------------------------------------- |
+| `search`, `hash`                   | the query and the fragment as the page read them, for a reload that must keep them     |
+| `replace(url)`                     | leaves the page for another URL: the version reload                                    |
+| `shareRoom(credentials)`           | a host puts its room into the address bar's fragment (INV-NET-003)                     |
+| `writeScene(name, query, history)` | writes the active scene into the address bar, the fragment kept byte for byte          |
+| `onHide(listener)`                 | the page is closed or navigated away                                                   |
+| `link()`                           | the current URL, fragment included: the match's device-local rejoin link (INV-NET-003) |
 
 ### The debug capability record
 

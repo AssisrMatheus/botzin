@@ -6,6 +6,17 @@ export default {
   idle: () => (
     <LobbyPlayDock queue={{ state: 'idle' }} selectedModes={['1x1', '2x2']} />
   ),
+  /** Idle with a rejoin link as the status line. */
+  rejoin: () => (
+    <LobbyPlayDock
+      queue={{
+        state: 'idle',
+        statusHref: 'https://botzin.test/?match#r=room&s=secret',
+        statusText: 'Return to your match in room 68f562cb.'
+      }}
+      selectedModes={['1x1']}
+    />
+  ),
   /** Active queue search with live status and elapsed timer. */
   searching: () => (
     <LobbyPlayDock

@@ -54,7 +54,7 @@ import { WebGpuUnavailableError } from './webgpu-error.ts';
 import { createWebGpuRenderer } from './webgpu.ts';
 
 // The shell reaches the boot check's notice through this module, its one dynamic import of the engine.
-export { bootNotice } from './versions/boot.ts';
+export { bootLink, bootNotice } from './versions/boot.ts';
 
 /** Reads a release document with the page's `fetch` (`versions/fetch-json.ts`: no HTTP cache, an HTTP error rejects). */
 const readJson = (url: string) => fetchJson(url, fetch);
@@ -95,6 +95,7 @@ export const runBootCheck = async (page: {
     fetchReleases: () =>
       readJson(`${CLIENT_BASE.replace(/\/+$/u, '')}/releases.json`),
     hash: page.hash,
+    now: Date.now,
     reload: page.replace,
     search: page.search,
     storage: localStorage
@@ -234,6 +235,11 @@ export type EngineOptions = {
 export type EnginePage = {
   /** The page's fragment as the page read it: the room's secret, which only ever goes back into a URL fragment. */
   readonly hash: string;
+  /**
+   * The page's current URL, fragment included, read at call time: the match keeps it on the device as its rejoin link
+   * (INV-NET-003 device-local exception), never sends it anywhere.
+   */
+  readonly link: () => string;
   /** Calls `listener` when the page is closed or navigated away; returns the unsubscribe. */
   readonly onHide: (listener: () => void) => () => void;
   /** Replaces the page with another URL (a version reload). */
