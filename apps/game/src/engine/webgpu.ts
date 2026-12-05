@@ -29,14 +29,55 @@ export const hasWebGpuAdapter = async () => {
 /**
  * The output settings, set on the renderer in code instead of left to three.js defaults (ADR 0015, decision 4). The
  * original is display-referred 8-bit, so tone mapping is the identity and the encode is sRGB. The scene is rendered
- * into a linear half-float target (`outputBufferType`), which later effects (bloom) read.
+ * into a linear half-float target (`outputBufferType`), which later effects (bloom) read. The canvas itself is
+ * half-float too (`canvasType`, `rgba16float`) and keeps the `standard` canvas tone mapping, so it still clamps at
+ * display white: an 8-bit canvas showed linear 8-bit banding in dark gradients on macOS (ADR 0015 amendment).
  */
 export const OUTPUT_SETTINGS = {
   bufferType: HalfFloatType,
+  canvasType: HalfFloatType,
   colorSpace: SRGBColorSpace,
   exposure: 1,
   toneMapping: NoToneMapping
 } as const;
+
+/** The part of a `GPUCanvasContext` the canvas tone mapping needs (no WebGPU types in the TypeScript lib here). */
+type CanvasConfigurer = {
+  configure: (configuration: object) => void;
+};
+
+/** Whether a canvas context has a `configure` method. */
+const isConfigurer = (context: unknown): context is CanvasConfigurer =>
+  typeof context === 'object' &&
+  context !== null &&
+  'configure' in context &&
+  typeof context.configure === 'function';
+
+/** The canvas contexts whose `configure` is already wrapped (a canvas reused by a later renderer is wrapped once). */
+const STANDARD_CONTEXTS = new WeakSet<object>();
+
+/**
+ * Keeps the canvas on the `standard` canvas tone mapping. three.js r187 configures a half-float canvas with `extended`
+ * (`WebGPUBackend.js` `get context`), which would show values above 1 brighter than white on HDR displays, and it
+ * configures the canvas again after every resize (`updateSize` drops its context data). The port's output is
+ * display-referred, so it stays clamped to 0..1 as the 8-bit canvas was: the canvas's own context (the object three
+ * gets back from `getContext('webgpu')`) has its `configure` wrapped once, before three uses it.
+ */
+// spec: docs/adr/0015-renderer-pipeline-seams.md#amendment-2026-12-04-half-float-canvas
+const keepStandardCanvas = (canvas: HTMLCanvasElement) => {
+  const context: unknown = canvas.getContext('webgpu');
+
+  if (!isConfigurer(context) || STANDARD_CONTEXTS.has(context)) return;
+
+  STANDARD_CONTEXTS.add(context);
+
+  const configure = context.configure.bind(context);
+
+  /** Configures the canvas as asked, on the `standard` canvas tone mapping. */
+  context.configure = (configuration: object) => {
+    configure({ ...configuration, toneMapping: { mode: 'standard' } });
+  };
+};
 
 /** Creates the renderer on the canvas and checks that its backend is WebGPU; otherwise returns the refusal. */
 export const createWebGpuRenderer = async (
@@ -49,11 +90,14 @@ export const createWebGpuRenderer = async (
     );
   }
 
+  keepStandardCanvas(canvas);
+
   const renderer = new WebGPURenderer({
     antialias: true,
     canvas,
     forceWebGL: false,
     outputBufferType: OUTPUT_SETTINGS.bufferType,
+    outputType: OUTPUT_SETTINGS.canvasType,
     trackTimestamp
   });
 

@@ -32,6 +32,19 @@ test('the renderer sets tone mapping, exposure, output colour space and buffer t
   expect(text).toContain('outputBufferType: OUTPUT_SETTINGS.bufferType');
 });
 
+// spec: docs/adr/0015-renderer-pipeline-seams.md#amendment-2026-12-04-half-float-canvas
+test('the canvas is half-float and stays on the standard canvas tone mapping', async () => {
+  const text = await source('../../engine/webgpu.ts');
+
+  expect(text).toContain('canvasType: HalfFloatType');
+  expect(text).toContain('outputType: OUTPUT_SETTINGS.canvasType');
+  expect(text).toContain("toneMapping: { mode: 'standard' }");
+  // The wrap is in place before three.js configures the canvas.
+  expect(text.indexOf('keepStandardCanvas(canvas)')).toBeLessThan(
+    text.indexOf('new WebGPURenderer(')
+  );
+});
+
 test('the pipeline owns the output transform, so nothing else tone-maps or encodes the frame', async () => {
   const text = await source('./pipeline.ts');
 

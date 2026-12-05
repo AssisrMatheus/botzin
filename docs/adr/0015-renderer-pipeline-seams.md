@@ -195,3 +195,19 @@ has not been measured.
      FAIL, with no edge mask.
   4. `e2e/match.ts` `inspect()` uses `readFrame` to count changed pixels around bots. Re-run it after the change,
      because MSAA now reaches it. Its thresholds are not the oracle and are not edited to get green.
+
+## Amendment, 2026-12-04: half-float canvas
+
+The owner saw banding in dark gradients on bots in Modern on swamp, on macOS. Every dark value of the canvas in those
+screenshots sat on an exact linear 8-bit step (sRGB 13, 22, 28, 34, 42, ... are linear 1, 2, 3, 4, 6, ... / 255),
+while the DOM UI in the same screenshots kept full gradation. The scene and every pipeline target are already
+half-float, so the steps come from the 8-bit canvas (`bgra8unorm`, the preferred format) on that display path. The
+same settings on Linux/Vulkan show all 256 levels.
+
+Decision: the canvas is `rgba16float` (`WebGPURenderer` `outputType: HalfFloatType`, `OUTPUT_SETTINGS.canvasType`
+in `apps/game/src/engine/webgpu.ts`). three.js r187 configures a half-float canvas with the `extended` canvas tone
+mapping (`WebGPUBackend.js` `get context`), which would show values above 1 brighter than white on HDR displays, and it
+configures the canvas again after every resize. The canvas context's `configure` is therefore wrapped before three
+uses it and always asks for `standard`: values still clamp at display white, as Decision 4 and "Values above 1 clamp
+at the 8-bit encode" require. The encoded values are unchanged; only the canvas storage gains precision. Cost: one
+half-float present instead of an 8-bit one.

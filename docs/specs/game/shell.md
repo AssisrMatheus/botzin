@@ -634,7 +634,8 @@ before; it is unchanged by at most 1 LSB per channel (`work/t-091/`, below).
   required stages that always run; a disabled stage is left out of the graph. `addStage`, `setStage` and `describe` are
   on the pipeline object, and a change rebuilds `outputNode` and sets `needsUpdate`. No effect stage exists yet.
 - **Output.** `OUTPUT_SETTINGS` (`webgpu.ts`) sets `NoToneMapping`, exposure 1, `SRGBColorSpace` and
-  `HalfFloatType` on the renderer, and the `output` stage calls `renderOutput` with the same values, with
+  `HalfFloatType` on the renderer, a half-float canvas kept on the `standard` canvas tone mapping
+  ([ADR 0015 amendment](../../adr/0015-renderer-pipeline-seams.md#amendment-2026-12-04-half-float-canvas)), and the `output` stage calls `renderOutput` with the same values, with
   `outputColorTransform = false`. Tone mapping is whole-frame in r186 (`Material.toneMapped` is ignored), so a filmic
   operator would also change the sky and the water: it needs its own ADR.
 - **Lighting.** `render-kit/stack/scene-lighting.ts` `createSceneLighting(renderer, MATCH_LIGHTING)` owns the mission Sun and ambient;
