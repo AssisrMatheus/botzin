@@ -1,5 +1,15 @@
 # @botzin/ui
 
+## 2026.12.5-1.44.3
+
+### Minor Changes
+
+- The lobby's "you are in a match" notice is now a link that takes you straight back to your match. It disappears once the match can no longer be rejoined, after the two minutes and thirty seconds a seat is held.
+
+### Patch Changes
+
+- Publish main commit `da12483f1bfad046e36cab14674b40f3a42507b9`.
+
 ## 2026.12.4-23.15.5
 
 ### Patch Changes

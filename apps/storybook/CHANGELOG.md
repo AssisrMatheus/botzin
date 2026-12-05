@@ -1,5 +1,15 @@
 # @botzin/storybook
 
+## 2026.12.5-1.44.3
+
+### Patch Changes
+
+- Publish main commit `da12483f1bfad046e36cab14674b40f3a42507b9`.
+- Updated dependencies
+  - @botzin/i18n@2026.12.5-1.44.3
+  - @botzin/ui@2026.12.5-1.44.3
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+
 ## 2026.12.5-0.33.28
 
 ### Patch Changes
