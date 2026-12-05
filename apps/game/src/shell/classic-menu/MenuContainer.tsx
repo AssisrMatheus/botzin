@@ -67,7 +67,7 @@ import { soloMatchUrl } from '../../pwa/solo.ts';
 import { FeedbackButton } from '../FeedbackButton.tsx';
 import { Game } from '../Game.tsx';
 import { useInputMode } from '../input/input-mode.ts';
-import { leaveTab } from '../leave-guard.ts';
+import { allowLeave, leaveTab } from '../leave-guard.ts';
 import { createMotd, MotdContext } from '../motd.ts';
 import { menuFit, menuFitMode } from '../touch/menu-fit.ts';
 import { useTouchOnly } from '../touch/touch-only.ts';
@@ -370,6 +370,16 @@ export function MenuContainer(props: {
     }
     acknowledgedReady = room?.players[room.slot]?.ready;
     syncReady(acknowledgedReady ?? false);
+    if (room?.phase === 'playing' && room.seats)
+      bus?.emit({
+        host: room.hostSlot ?? 0,
+        seats: room.seats,
+        type: 'match/seat-presence'
+      });
+    if (room?.phase === 'playing' && room.rankEpochs) {
+      for (const { epoch, key, slot } of room.rankEpochs)
+        bus?.emit({ epoch, key, seat: slot, type: 'match/rank-epoch-key' });
+    }
     if (room?.phase === 'playing' && room.departures) {
       for (const { bytes, slot, tick } of room.departures) {
         bus?.emit({
@@ -431,7 +441,13 @@ export function MenuContainer(props: {
         clearMatch();
       } else if (screen === MenuScreen.GameLobby) apply(MenuAction.LeaveLobby);
     },
-    acceptRoom
+    acceptRoom,
+    () => {
+      const net = bus?.getState().net;
+      return net?.status === 'playing'
+        ? (net.certifiedTick ?? net.confirmedTick)
+        : undefined;
+    }
   );
   /** Projects staged host setting edits over the latest authoritative room snapshot. */
   const displayedRoom = createMemo(() => {
@@ -447,7 +463,9 @@ export function MenuContainer(props: {
     () =>
       session.disconnected() || peerOffline()
         ? m.menu_reconnecting()
-        : undefined,
+        : session.room()?.away
+          ? m.menu_rejoin_reserved()
+          : undefined,
     [welcome]
   );
   /** Reads the latest queued settings across async boundaries. */
@@ -596,6 +614,24 @@ export function MenuContainer(props: {
       bus = value;
       setAwards(new Map());
       const stopReport = value.onEvent((event) => {
+        if (event.type === 'match/rank-loss')
+          session.rankBoundary({
+            epoch: event.epoch,
+            from: event.from,
+            op: 'rankLoss',
+            slot: event.seat
+          });
+        if (event.type === 'match/rank-resume')
+          session.rankBoundary({
+            epoch: event.epoch,
+            op: 'rankResume',
+            to: event.to,
+            ...(event.key ? { key: event.key } : {})
+          });
+        if (event.type === 'match/rank-recover')
+          session.recovered(event.frontier);
+        if (event.type === 'match/drop-expired')
+          void session.drop(event.seat, event.tick).catch(() => undefined);
         if (event.type === 'match/report') reportMatch(event.report);
         // spec: docs/specs/networking/classic-directory.md#ranked-key-registration
         // The ranked key goes to the directory before tick 0 and is never awaited: a failure leaves the round unranked.
@@ -905,6 +941,17 @@ export function MenuContainer(props: {
             void session.rematch().catch(() => undefined);
             return;
           }
+          if ((session.room()?.players.length ?? 0) > 1) {
+            exitRequested = true;
+            const away = session.away();
+            apply(MenuAction.MatchReturnToLobby);
+            clearMatch();
+            void away.catch((error: unknown) => {
+              if (alive && !(error instanceof TypeError))
+                setMessage(menuErrorMessage(error, data));
+            });
+            return;
+          }
           exitRequested = true;
           requestPendingExit(window.localStorage, launch);
           apply(MenuAction.MatchCloseOverlay);
@@ -915,7 +962,11 @@ export function MenuContainer(props: {
     }
     if (command === 'inGameQuit();') {
       confirm(m.MsgInGameQuitMsg(), () => {
-        window.close();
+        if ((session.room()?.players.length ?? 0) > 1)
+          void session.away().catch(() => undefined);
+        allowLeave(() => {
+          leaveTab(window);
+        });
       });
       return;
     }
@@ -937,7 +988,8 @@ export function MenuContainer(props: {
     if (!action) return;
     const [key, a, b] = action;
     if (key === MenuAction.LobbyStartMission) {
-      await session.start();
+      if (session.room()?.away) await session.reclaim();
+      else await session.start();
       return;
     }
     if (key === MenuAction.LobbyToggleReady) {
@@ -1099,6 +1151,8 @@ export function MenuContainer(props: {
         OptionsTOP: flags.options
       };
       if (c.name in buttons) return Boolean(buttons[c.name]);
+      if (c.name === 'GameLobbyStartButton' && session.room()?.away)
+        return true;
       if (session.room()?.roundActive) {
         const action = menuAction(c.fields.command ?? '')?.[0];
         if (

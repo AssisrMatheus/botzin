@@ -19,6 +19,7 @@
 
 use core::ffi::c_void;
 
+pub mod recovery;
 pub mod replay;
 
 use botzin_game_schema::content::ContentPack;
@@ -3052,6 +3053,39 @@ pub unsafe extern "C" fn botzin_net_resume(handle: *mut c_void, ptr: *const u8, 
     let bytes = unsafe { input(ptr, len) };
 
     found.map_or(NO_SESSION, |active| active.net_resume(bytes))
+}
+
+/// Last gap-free input tick received from the named seat before it went away.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`].
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_peer_contiguous(handle: *mut c_void, peer: u8) -> u32 {
+    // SAFETY: the caller supplies the live handle.
+    unsafe { session(handle) }
+        .and_then(|active| active.net())
+        .map_or(0, |net| net.peer_contiguous(peer))
+}
+
+/// Restores surviving local input stamps from this device's prior session after host synchronization.
+///
+/// # Safety
+/// The same handle and byte-slice requirements as [`botzin_net_resume`] apply.
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_restore_local_tail(
+    handle: *mut c_void,
+    ptr: *const u8,
+    len: usize,
+) -> u32 {
+    // SAFETY: the caller supplies the live handle.
+    let active = unsafe { session(handle) };
+    // SAFETY: the caller supplies the readable checkpoint bytes.
+    let bytes = unsafe { input(ptr, len) };
+    active.map_or(NO_SESSION, |run| {
+        run.with_net_env(|net, _| net.restore_local_tail(bytes))
+    })
 }
 
 /// Returns the address of the prepared message, or null for a null handle.

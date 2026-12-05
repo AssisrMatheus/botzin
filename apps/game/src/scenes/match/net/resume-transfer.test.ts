@@ -18,6 +18,20 @@ const value = (frame: Uint8Array) => {
 
 // spec: docs/specs/game/scenes/match.md#reconnecting
 describe('the resume hand-over on the wire', () => {
+  test('an authority checkpoint and its larger ranked proof travel together in capped ordered frames', () => {
+    const bytes = Uint8Array.of(9, 6, 2);
+    const proof = Uint8Array.from(
+      { length: RESUME_PART_BYTES * 2 },
+      (_, index) => index % 251
+    );
+    const frames = resumeParts(bytes, 5, true, 1, [], 0, undefined, proof);
+    const assembler = createResumeAssembler();
+    const complete = frames.map((frame) => assembler.add(value(frame))).at(-1);
+    expect(frames.length).toBeGreaterThan(1);
+    expect(frames.every((frame) => frame.length < 256 * 1024)).toBe(true);
+    expect(complete?.bytes).toEqual(bytes);
+    expect(complete?.proof).toEqual(proof);
+  });
   test('a large hand-over splits into parts under the cap and comes back whole', () => {
     const bytes = Uint8Array.from(
       { length: RESUME_PART_BYTES * 2 + 5 },

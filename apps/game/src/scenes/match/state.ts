@@ -20,7 +20,7 @@ export type MatchAction =
   | { readonly type: 'match/connectionLost' }
   /** This device left the match on purpose (the leave command): it forgets the match. */
   | { readonly type: 'match/opponentJoined' }
-  /** The link to a playing opponent was lost (a peer left, the device went offline): the match pauses to reconnect. */
+  /** The link to a playing opponent was lost (a peer left, the device went offline): the device reconnects. */
   | { readonly type: 'match/opponentLeft' }
   /** Every lost peer is back on a link: the same rollback session resumes. */
   | { readonly type: 'match/over' }
@@ -44,7 +44,7 @@ export type MatchEffect =
 /**
  * The rollback session's status as the network panel shows it: `local` for a hot-seat match, else `waiting` until the
  * other peer joins, `failed` when a connection attempt fails meanwhile, `playing`, `reconnecting` while a lost link
- * is being re-established (the match is paused), then `left` when the peer departs for good.
+ * is being re-established, then `left` when the peer departs for good.
  */
 export type MatchNetStatus =
   'failed' | 'left' | 'local' | 'playing' | 'reconnecting' | 'waiting';
@@ -171,7 +171,7 @@ export const opponentLeft = (
 };
 
 /**
- * The link of a running match was lost: the panel shows `reconnecting` and the match pauses. The device keeps the
+ * The link of a running match was lost: the affected device shows `reconnecting`. The device keeps the
  * active-match record, since the same match resumes once the link is back. A match that is over or stopped, or that
  * never started, has nothing to resume.
  */

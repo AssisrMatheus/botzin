@@ -2,6 +2,7 @@
 import type { RankedSeat } from '@botzin/classic-directory/finish';
 
 import { decode, encode } from '@botzin/codec/msgpack';
+import { award } from '@botzin/progression-wasm/award';
 import {
   afterEach,
   beforeEach,
@@ -19,6 +20,8 @@ import {
   type Storage,
   type ValidatorEnv
 } from './match-validator.ts';
+import { recoveredFixture } from './recovered-fixture.ts';
+import { submitRecoveredMatch } from './recovery-directory-fixture.ts';
 import worker from './worker.ts';
 
 // T-528 oracle (MatchValidator): a valid signed replay is re-simulated with botzin_validator.wasm back to back and its
@@ -407,6 +410,173 @@ afterEach(() => {
 });
 
 describe('MatchValidator', () => {
+  // INV-NET-006, INV-NET-007
+  test.each([false, true])(
+    'a real signed v5 return reaches the account settlement through the directory and validator Worker (tampered=%s)',
+    async (tamperedReceipt) => {
+      const fixture = recoveredFixture(SIGNED, tamperedReceipt);
+      const validator = createValidator(store, accounts, assets, {
+        STEP_TICKS: '100000000'
+      });
+      const pending: unknown[] = [];
+      let settled: undefined | { verdicts: { code: number; report: string }[] };
+      const forget = store.storage.deleteAll.bind(store.storage);
+      /** Captures the final native verdict just before the object releases match data. */
+      store.storage.deleteAll = async () => {
+        settled = await store.storage.get('meta');
+        await forget();
+      };
+      await submitRecoveredMatch(
+        fixture,
+        {
+          /** Runs the production progression table. */
+          award: (facts, channel, bots, seats) =>
+            award(MODULES.progression, facts, channel, bots, seats),
+          /** Records the pending write before validation. */
+          awardPending: (_match, _ended, awards) => {
+            pending.push(awards);
+            return Promise.resolve();
+          },
+          /** The survivor submits the only report. */
+          reportValidator: () =>
+            Promise.reject(new Error('unexpected second report')),
+          /** Delivers the authenticated private start request to the Worker. */
+          startValidator: async (body) => {
+            expect(body.absences).toMatchObject([
+              {
+                client: 0,
+                from: fixture.from,
+                key: fixture.key,
+                to: fixture.to
+              }
+            ]);
+            const response = await worker.fetch(
+              new Request('https://validator.test/start', {
+                body: encode(body),
+                headers: { 'X-Botzin-Service-Secret': SECRET },
+                method: 'POST'
+              }),
+              {
+                ACCOUNTS_SERVICE_SECRET: SECRET,
+                MATCH_VALIDATOR: {
+                  /** Routes only this registered match to its validator. */
+                  get: (id) => {
+                    expect(id).toBe(MATCH);
+                    return validator;
+                  },
+                  /** Uses the registered match ID as the durable name. */
+                  idFromName: (id) => id
+                }
+              }
+            );
+            expect(response.status).toBe(202);
+          },
+          /** No service failure should void this match. */
+          voidValidator: () => Promise.reject(new Error('unexpected void'))
+        },
+        SECRET,
+        T0
+      );
+      expect(pending).toMatchObject([
+        [
+          { accountId: 'acc-red', credits: 300 },
+          { accountId: 'acc-white', credits: 0 }
+        ]
+      ]);
+      setSystemTime(Date.now() + 15_000);
+      await drain(store, validator);
+      expect(settled?.verdicts).toMatchObject([
+        { code: tamperedReceipt ? 28 : 0 }
+      ]);
+      expect(accounts.routes()).toEqual([
+        tamperedReceipt ? 'rollback' : 'commit'
+      ]);
+      if (!tamperedReceipt)
+        expect(accounts.calls[0]?.body.awards).toEqual(COMMITTED);
+    }
+  );
+
+  // spec: docs/specs/networking/match-validator.md#re-simulation
+  test('every replay is checked against the frozen directory evidence after eviction; a report cannot extend it', async () => {
+    const decoded = decode(SIGNED);
+    if (decoded instanceof Error) throw decoded;
+    const body = decoded.value as { header: { end: Record<string, unknown> } };
+    /** A replay with a trailing absence lasting through its final tick. */
+    const recovered = (end: number) =>
+      encode({
+        ...body,
+        header: { ...body.header, end: { ...body.header.end, tick: end } },
+        recovery: [[[0, 1, 30, null, null]], []],
+        version: 5
+      });
+    const valid = recovered(60);
+    const excessive = recovered(200);
+    const evidence = [{ client: 0, from: 31, key: null, maxTo: 65, to: null }];
+    const opened: unknown[] = [];
+    /** Collects the independently authenticated evidence passed to each native open. */
+    const simulation = () => {
+      const backend = fake(new Map([[valid.length, outcomeOf({})]]))();
+      return {
+        ...backend,
+        /** Records the trusted input before delegating to the fixture validator. */
+        open(documents, replay, state, witness) {
+          opened.push(
+            witness
+              ? (JSON.parse(new TextDecoder().decode(witness)) as unknown)
+              : null
+          );
+          return backend.open(documents, replay, state, witness);
+        }
+      } satisfies Resimulator;
+    };
+    const first = createValidator(store, accounts, assets, {}, simulation);
+    expect(
+      await post(first, 'start', {
+        absences: [{ client: 0, from: 31, key: null, to: null }],
+        bots: 1,
+        channel: 2,
+        endedAt: 0,
+        expectedReports: 2,
+        keys: KEYS,
+        matchId: MATCH,
+        replay: valid,
+        seat: 0,
+        seats: SEATS
+      })
+    ).toBe(400);
+    expect(
+      await post(first, 'start', {
+        absences: evidence,
+        bots: 1,
+        channel: 2,
+        endedAt: 0,
+        expectedReports: 2,
+        keys: KEYS,
+        matchId: MATCH,
+        replay: valid,
+        seat: 0,
+        seats: SEATS
+      })
+    ).toBe(202);
+    const restarted = createValidator(store, accounts, assets, {}, simulation);
+    expect(
+      await post(restarted, 'report', {
+        absences: [{ ...evidence[0], maxTo: 200 }],
+        matchId: MATCH,
+        replay: excessive,
+        seat: 1
+      })
+    ).toBe(200);
+    await drain(store, restarted);
+    expect(opened).toEqual([
+      {
+        absences: [{ client: 0, from: 31, key: null, to: null }],
+        matchId: MATCH
+      }
+    ]);
+    expect(accounts.routes()).toEqual(['commit']);
+  });
+
   test('the fixture is a signed match played to its verdict', () => {
     expect(FACTS.verdictTick).toBeGreaterThan(30);
     expect(MATCH).toMatch(/^[0-9a-f]{64}$/u);

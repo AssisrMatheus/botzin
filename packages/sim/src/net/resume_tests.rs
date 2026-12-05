@@ -520,3 +520,125 @@ fn a_hand_over_of_the_other_match_kind_is_refused() {
         Err(NetError::Setup(_))
     ));
 }
+
+#[test]
+// spec: docs/specs/game/scenes/match.md#reconnecting
+/// A survivor confirms well beyond the prediction window with an idle remote seat. A fresh copy of that seat
+/// replays the full absence, then sends real input on the same timeline with matching state hashes.
+fn a_live_seat_reclaims_its_bot_after_a_long_absence() {
+    let fixture = fixture();
+    let env = fixture.env();
+    let target = 600;
+    let mut peers = pair(&fixture, target);
+    let mut now = 0;
+    let mut wire = Wire::new(0, 0, 0);
+
+    drive(
+        &fixture,
+        &mut peers,
+        &mut wire,
+        &mut now,
+        2000,
+        target,
+        [0, 0],
+    );
+    let _ = wire.due(u32::MAX);
+    peers[0].departed(&env, 1).unwrap();
+    for _ in 0..400 {
+        now += TICK_MS;
+        let input = sample(0, peers[0].state(), 0);
+        assert_eq!(
+            peers[0].step(&env, now, input).unwrap(),
+            StepOutcome::Advanced
+        );
+    }
+    assert_eq!(peers[0].confirmed_tick(), peers[0].state().tick);
+    assert_eq!(peers[0].departures(), Vec::<(u8, u32)>::new());
+    peers[1] = reloaded(&fixture, 1, target);
+    let handover = peers[0].export_resume_to(&env, 1).unwrap();
+    peers[1].merge_resume(&env, &handover).unwrap();
+    drive(
+        &fixture,
+        &mut peers,
+        &mut wire,
+        &mut now,
+        600_000,
+        target,
+        [0, 1],
+    );
+    assert_agree(&fixture, &peers, target);
+}
+
+#[test]
+// spec: docs/specs/game/scenes/match.md#reconnecting
+/// A host can announce an expired player's removal ahead of the current tick. The interval before it stays
+/// neutral even though the slot has no more input packets, and every copy applies the same departure.
+fn an_absent_seat_expires_on_the_agreed_tick() {
+    let fixture = fixture();
+    let env = fixture.env();
+    let mut peer = reloaded(&fixture, 0, 180);
+    peer.departed(&env, 1).unwrap();
+    peer.depart_at(&env, 1, 120).unwrap();
+    for tick in 1..=180 {
+        assert_eq!(
+            peer.step(&env, tick * TICK_MS, sample(0, peer.state(), 0))
+                .unwrap(),
+            StepOutcome::Advanced
+        );
+        assert_eq!(peer.confirmed_tick(), tick);
+    }
+    assert_eq!(peer.departures(), [(1, 120)]);
+    assert!(peer.export_resume_to(&env, 1).is_err());
+    let mut restored = reloaded(&fixture, 0, 180);
+    restored
+        .merge_resume(&env, &peer.checkpoint().unwrap())
+        .unwrap();
+    assert_eq!(restored.hashes(), peer.hashes());
+    let mut delayed = reloaded(&fixture, 0, 180);
+    delayed.departed(&env, 1).unwrap();
+    let replay = decode_resume(&peer.checkpoint().unwrap(), 0, &[0, 1]).unwrap();
+    let mut cursor = 0;
+    for tick in 1..=180 {
+        let input = replay.input_at(0, tick, &mut cursor).unwrap();
+        assert_eq!(
+            delayed.step(&env, tick * TICK_MS, input).unwrap(),
+            StepOutcome::Advanced
+        );
+    }
+    delayed.depart_at(&env, 1, 120).unwrap();
+    assert_eq!(delayed.hashes(), peer.hashes());
+}
+
+#[test]
+// spec: docs/specs/game/scenes/match.md#reconnecting
+/// A restored receiver can request earlier, already acknowledged inputs from confirmed history.
+fn resends_evicted_inputs_after_a_receiver_rewinds() {
+    let fixture = fixture();
+    let mut peers = pair(&fixture, 300);
+    let mut wire = Wire::new(0, 0, 0);
+    let mut now = 0;
+    drive(
+        &fixture,
+        &mut peers,
+        &mut wire,
+        &mut now,
+        u32::MAX,
+        250,
+        [1, 0],
+    );
+    let mut feedback = peers[1].outgoing(now + 1_000).unwrap();
+    feedback.ack = 10;
+    peers[0]
+        .receive(&fixture.env(), now + 1_000, &feedback)
+        .unwrap();
+    let retransmission = peers[0].outgoing(now + 2_000).unwrap();
+    assert_eq!(retransmission.frames.first().unwrap().tick, 11);
+    for frame in retransmission.frames {
+        let original = peers[0]
+            .confirmed_log
+            .iter()
+            .find(|entry| entry.tick == frame.tick)
+            .unwrap();
+        assert_eq!(frame.inputs, vec![original.inputs[0]]);
+    }
+}

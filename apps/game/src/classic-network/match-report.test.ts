@@ -137,6 +137,26 @@ describe('the finish request', () => {
     ]);
   });
 
+  test('a verdict inside the heartbeat window retries the same replay and bearer once', async () => {
+    const sent: Uint8Array[] = [];
+    globalThis.fetch = ((_url: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.body instanceof Uint8Array) sent.push(init.body);
+      return Promise.resolve(
+        sent.length === 1
+          ? new Response(encode({ retryAfterMs: 1 }), { status: 425 })
+          : new Response(encode({ ok: true, pending: [] }))
+      );
+    }) as typeof fetch;
+    const client = createClassicNetwork({
+      href: 'https://botzin.test/en/',
+      storage: seatedStorage(),
+      versions: VERSIONS
+    });
+    expect(await client.finish(REPORT)).toEqual([]);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toEqual(sent[1]);
+  });
+
   test('offline, an error answer or a page without a seat gives no points', async () => {
     stubDirectory({ error: 'not eligible' }, 400);
     const seated = createClassicNetwork({

@@ -17,6 +17,7 @@ import {
   roomModeOf,
   type RoomProfile,
   type RoomSettings,
+  SEAT_ABSENT_AFTER_MS,
   toHex
 } from '@botzin/transport/classic-room';
 
@@ -32,6 +33,23 @@ import {
 import { guestId } from './guest-id.ts';
 import { guestName } from './nickname.ts';
 import {
+  expireSeats,
+  graceEndsAt,
+  hostSlot,
+  migrateHost,
+  seatPresence,
+  seatState,
+  tracksPresence
+} from './presence.ts';
+import {
+  epochKeys,
+  type RankedPresence,
+  registerBoundary,
+  witnessAbsence,
+  witnessHeartbeat,
+  witnessSilence
+} from './ranked-presence.ts';
+import {
   roomAllowed,
   type SeatClaims,
   verifySeatTicket
@@ -39,10 +57,53 @@ import {
 
 /** Slots 0–3 retain original channel histories. Slot 4 holds global lobby chat. */
 export type Channels = ChatLine[][];
+/** One admission, with a private bearer token scoped to this directory room. */
+export type Member = Omit<RoomProfile, 'attributes'> & {
+  /** Account id from a verified seat ticket; absent for guests (ADR 0062, T-527). */
+  account?: string;
+  /** Absent in rooms stored before attributes existed; read through the default. */
+  attributes?: Attributes;
+  /** When the seat quit the launched round (`away`, ms); cleared when it reclaims. Its grace runs from here. */
+  awayAt?: number;
+  /** A departed seat remains in the active round roster until every remaining player returns. */
+  departureSeal?: string;
+  departureTick?: number;
+  detached?: true;
+  /** Its grace ended (or it was given up): the seat keeps its slot until the room reopens but never acts again. */
+  expired?: true;
+  keyEnvelope?: string;
+  /** It left the room while away: its token no longer acts, but the seat stays `absent` until its grace ends. */
+  left?: true;
+  /** Committed level from the ticket, 1 to 3; absent means a guest, level 1. */
+  level?: number;
+  nickname: string;
+  /** Patente badge from the ticket; absent for guests. */
+  patent?: number;
+  publicKey: string;
+  /** Ranking position at admission; absent for guests and unranked accounts. */
+  rank?: number;
+  /** Directory-authenticated ranked heartbeat and absence history. */
+  rankedPresence?: RankedPresence;
+  /**
+   * The per-match key, seed commitment and match id this seat registered for the launched round (`rankKey`, T-528);
+   * absent until it registers. Final once set; cleared when the room reopens.
+   */
+  rankKey?: RankKey;
+  ready: boolean;
+  returned: boolean;
+  seen: number;
+  session?: string;
+  token: string;
+};
 /** Stored on the directory shard. Match key material stays with the peers. */
 export type Room = {
   /** CPU seats the host added, in the order added, while their team has a free slot; kept through rounds and host changes (ADR 0061). */
   cpus?: RoomCpu[];
+  /**
+   * Slot of the host while a launched round moved the role off slot 0 (an absent host); absent
+   * means slot 0. The waiting room always has its host at slot 0.
+   */
+  host?: number;
   id: string;
   launch: null | string;
   /** A room-wide transport choice retained through rematches. */
@@ -55,6 +116,10 @@ export type Room = {
   name: string;
   nextLaunch?: string;
   players: Member[];
+  /** Latest time a ranked report may wait for a recently disconnected seat's lease (ms). */
+  reportDeadline?: number;
+  /** Previously authenticated reporter, allowed to resubmit a deferred finish after exiting the room. */
+  reportingSeat?: number;
   settings: RoomSettings;
   verifier: string;
   versions: string;
@@ -63,36 +128,6 @@ export type Room = {
 export type Rooms = Room[];
 /** A request after MessagePack decoding. */
 type Fields = Record<string, unknown>;
-/** One admission, with a private bearer token scoped to this directory room. */
-type Member = Omit<RoomProfile, 'attributes'> & {
-  /** Account id from a verified seat ticket; absent for guests (ADR 0062, T-527). */
-  account?: string;
-  /** Absent in rooms stored before attributes existed; read through the default. */
-  attributes?: Attributes;
-  /** A departed seat remains in the active round roster until every remaining player returns. */
-  departureSeal?: string;
-  departureTick?: number;
-  detached?: true;
-  keyEnvelope?: string;
-  /** Committed level from the ticket, 1 to 3; absent means a guest, level 1. */
-  level?: number;
-  nickname: string;
-  /** Patente badge from the ticket; absent for guests. */
-  patent?: number;
-  publicKey: string;
-  /** Ranking position at admission; absent for guests and unranked accounts. */
-  rank?: number;
-  /**
-   * The per-match key, seed commitment and match id this seat registered for the launched round (`rankKey`, T-528);
-   * absent until it registers. Final once set; cleared when the room reopens.
-   */
-  rankKey?: RankKey;
-  ready: boolean;
-  returned: boolean;
-  seen: number;
-  session?: string;
-  token: string;
-};
 
 /** A seat's registration of its per-match key for the launched round (lower-case hex), and when it arrived (ms). */
 type RankKey = { at: number; commit: string; key: string; matchId: string };
@@ -106,16 +141,16 @@ type RankKey = { at: number; commit: string; key: string; matchId: string };
 export const RANK_KEY_WINDOW_MS = 30_000;
 
 /**
- * Whether a launched round holds its room and its departed members until every seat returns: a round of more than two
- * seats, or a round that counts (no CPU seat, more than one player: its report may award points, T-528). A seat that
+ * Whether a launched round holds its room and its departed members until every seat returns: a multi-seat round of
+ * more than one player, or a round that counts (no CPU seat, more than one player: its report may award points, T-528). A seat that
  * returns or leaves mid-round then never reopens or deletes the room under the others, so the seat still playing reports
- * the round with the departed seat dropped; the room goes at that report, at the last return, or when the heartbeats
- * of every attached member expire.
+ * the round with the departed seat dropped; the room goes at that report, at the last return, or when every seat's grace
+ * ended.
  */
 // spec: docs/specs/networking/classic-directory.md#directory-and-room-membership
 const holdsRound = (room: Room) =>
   room.launch !== null &&
-  ((room.multi === true && room.players.length > 2) || counts(room));
+  ((room.multi === true && room.players.length > 1) || counts(room));
 /** Rejects malformed input without echoing credentials. */
 const invalid = (): never => {
   throw new Error('Invalid directory request');
@@ -170,6 +205,7 @@ const sessionOf = (value: unknown): string | undefined => {
 /** Whether a seated member is the candidate's identity or browser session. */
 const sameSeat = (member: Member, candidate: Member) =>
   !member.detached &&
+  !member.left &&
   (member.token === candidate.token ||
     member.publicKey === candidate.publicKey ||
     (candidate.session !== undefined && member.session === candidate.session));
@@ -291,19 +327,65 @@ const freshLaunch = () =>
   toHex(crypto.getRandomValues(new Uint8Array(16)).buffer);
 
 /** Clears per-round state before reopening admissions. */
+// spec: docs/specs/networking/classic-directory.md#seat-absence-and-host-migration
 const reopen = (room: Room) => {
+  const host = room.players[hostSlot(room)];
   room.launch = null;
+  delete room.host;
+  delete room.reportDeadline;
+  delete room.reportingSeat;
   if (room.multi) room.nextLaunch = freshLaunch();
-  room.players = room.players.filter((player) => !player.detached);
+  room.players = room.players.filter(
+    (player) => !player.detached && !player.left
+  );
+  // A host the round moved keeps the role: the waiting room has its host at slot 0.
+  const at = host ? room.players.indexOf(host) : -1;
+  if (at > 0) room.players.unshift(...room.players.splice(at, 1));
   for (const player of room.players) {
     player.ready = false;
     player.returned = false;
     delete player.keyEnvelope;
     delete player.rankKey;
+    delete player.rankedPresence;
     delete player.departureTick;
     delete player.departureSeal;
+    delete player.awayAt;
   }
 };
+
+/** Give a caller one additional lease interval to deliver a deferred report after its retry deadline. */
+const keepReportUntil = (room: Room) =>
+  room.reportDeadline === undefined
+    ? 0
+    : room.reportDeadline + SEAT_ABSENT_AFTER_MS;
+
+/**
+ * Brings a launched multi-seat round up to `now` before a request reads it: expires the seats whose grace ended, then
+ * reopens the room once every seat returned, left or expired, or reports it gone when none is left; otherwise moves the
+ * host role off a seat that no longer holds it.
+ * @returns `'gone'` when every seat expired or left and the room should be deleted
+ */
+// spec: docs/specs/networking/classic-directory.md#seat-absence-and-host-migration
+const settleRound = (room: Room, now: number) => {
+  if (!tracksPresence(room)) return 'live';
+  witnessSilence(room, now);
+  expireSeats(room, now);
+  if (now < keepReportUntil(room)) return 'live';
+  if (room.players.every((player) => player.detached)) return 'gone';
+  if (room.players.every((player) => player.returned || player.detached))
+    reopen(room);
+  else migrateHost(room, now);
+  return 'live';
+};
+
+/** Reads a departure tick: a stamped sim tick, an unsigned 32-bit integer. */
+const tickOf = (value: unknown) =>
+  typeof value === 'number' &&
+  Number.isSafeInteger(value) &&
+  value >= 0 &&
+  value <= 0xffff_ffff
+    ? value
+    : invalid();
 
 /** Checks sealed per-peer key material against the admitted roster before launching. */
 const launchRound = (room: Room, fields: Fields) => {
@@ -348,7 +430,14 @@ const launchRound = (room: Room, fields: Fields) => {
 };
 
 /** The member-only snapshot omits admission credentials. */
-const snapshot = (room: Room, self: Member): DirectorySnapshot => ({
+const snapshot = (
+  room: Room,
+  self: Member,
+  now: number
+): DirectorySnapshot => ({
+  ...(tracksPresence(room) && self.awayAt !== undefined && !self.returned
+    ? { away: true }
+    : {}),
   cpus: (room.cpus ?? []).map(({ difficulty, team }) => ({
     difficulty,
     team
@@ -371,14 +460,18 @@ const snapshot = (room: Room, self: Member): DirectorySnapshot => ({
         )
       }
     : {}),
-  ...(room.players[0] === self && room.nextLaunch
+  ...(room.players[hostSlot(room)] === self && room.nextLaunch
     ? { nextLaunch: room.nextLaunch }
     : {}),
-  host: room.players[0] === self,
+  host: room.players[hostSlot(room)] === self,
+  hostSlot: hostSlot(room),
   id: room.id,
   ...(self.keyEnvelope && room.launch ? { keyEnvelope: self.keyEnvelope } : {}),
   launch: self.returned ? null : room.launch,
   ...(self.returned && room.launch ? { roundActive: true } : {}),
+  ...(tracksPresence(room)
+    ? { rankEpochs: epochKeys(room), seats: seatPresence(room, now) }
+    : {}),
   messages: room.messages,
   mode: roomModeOf(room.mode),
   name: room.name,
@@ -444,8 +537,14 @@ export const roomExpiresAt = (room: Room) =>
     (expiry, player) =>
       player.detached
         ? expiry
-        : Math.max(expiry, player.seen + HEARTBEAT_WINDOW_MS),
-    0
+        : Math.max(
+            expiry,
+            // An in-round seat lives through its grace; a waiting or returned one through its heartbeat.
+            tracksPresence(room) && !player.returned
+              ? graceEndsAt(player)
+              : player.seen + HEARTBEAT_WINDOW_MS
+          ),
+    keepReportUntil(room)
   );
 
 /** The release versions of the rooms that exist at an instant, for the site's retention (ADR 0032). */
@@ -547,6 +646,12 @@ const registerRankKey = (
   if (now > opened + RANK_KEY_WINDOW_MS)
     throw new Error('Ranked registration closed');
   self.rankKey = { at: now, ...entry };
+  if (tracksPresence(room) && room.players.length === 2)
+    self.rankedPresence = {
+      epochs: [],
+      frontier: { at: now, tick: 0 },
+      spans: []
+    };
   return { registered: true };
 };
 
@@ -569,7 +674,8 @@ const dispatch = (
   for (let index = rooms.length - 1; index >= 0; index--) {
     const room = rooms[index];
     if (!room) continue;
-    if (roomExpiresAt(room) <= now) rooms.splice(index, 1);
+    if (roomExpiresAt(room) <= now || settleRound(room, now) === 'gone')
+      rooms.splice(index, 1);
     else if (!room.launch)
       room.players = room.players.filter(
         (member, slot) =>
@@ -642,7 +748,7 @@ const dispatch = (
       versions
     };
     rooms.push(room);
-    return snapshot(room, self);
+    return snapshot(room, self, now);
   }
   const room = rooms.find(
     (entry) => entry.id === id && entry.versions === versions
@@ -675,15 +781,35 @@ const dispatch = (
     releaseOtherReleaseSeats(rooms, self, versions);
     if (hasActiveSeat(rooms, self)) throw new Error('Leave current room first');
     room.players.push(self);
-    return snapshot(room, self);
+    return snapshot(room, self, now);
   }
   const self = room.players.find(
-    (member) => !member.detached && member.token === fields.token
+    (member) =>
+      !member.detached && !member.left && member.token === fields.token
   );
   if (!self) throw new Error('Membership expired');
+  // Any request is a heartbeat: a seat silent past `SEAT_ABSENT_AFTER_MS` but within its grace is present again.
+  const seen = self.seen;
   self.seen = now;
-  const host = self === room.players[0];
+  if (fields.op !== 'poll' && fields.op !== 'away' && fields.op !== 'reclaim')
+    witnessHeartbeat(self, now, undefined, false);
+  const host = self === room.players[hostSlot(room)];
   switch (fields.op) {
+    // spec: docs/specs/networking/classic-directory.md#seat-absence-and-host-migration
+    case 'away':
+      if (
+        !tracksPresence(room) ||
+        fields.launch !== room.launch ||
+        self.returned
+      )
+        return invalid();
+      if (self.awayAt === undefined) {
+        if (now - seen < SEAT_ABSENT_AFTER_MS)
+          witnessHeartbeat(self, now, fields.frontier, false);
+        witnessAbsence(self, now);
+        self.awayAt = now;
+      }
+      break;
     // spec: docs/specs/game/cpu-players.md#rooms
     case 'cpu': {
       // Add: `team` and `difficulty`. Change: `index` and `difficulty`. Remove: `index` and a null `difficulty`.
@@ -718,6 +844,25 @@ const dispatch = (
       self.ready = false;
       break;
     }
+    // spec: docs/specs/networking/classic-directory.md#seat-absence-and-host-migration
+    case 'drop': {
+      if (!tracksPresence(room) || fields.launch !== room.launch)
+        return invalid();
+      const slot = fields.slot;
+      const tick = tickOf(fields.tick);
+      if (typeof slot !== 'number' || !Number.isSafeInteger(slot))
+        return invalid();
+      const target = room.players[slot];
+      if (!target) return invalid();
+      if (!host) throw new Error('Only the match host can drop a seat');
+      if (seatState(target, now) !== 'expired')
+        throw new Error('Seat still in grace');
+      // The agreed tick is final: a retry or a later host can repeat it, never move it.
+      if (target.departureTick !== undefined && target.departureTick !== tick)
+        throw new Error('Seat already dropped');
+      target.departureTick = tick;
+      break;
+    }
     case 'kick': {
       const slot = fields.slot ?? (room.players.length === 2 ? 1 : undefined);
       if (
@@ -739,6 +884,14 @@ const dispatch = (
     }
     case 'leave':
       if (holdsRound(room)) {
+        // spec: docs/specs/networking/classic-directory.md#seat-absence-and-host-migration
+        // A seat that quit may leave: its token stops acting, its seat stays absent until its grace ends.
+        if (!self.returned && self.awayAt !== undefined) {
+          self.left = true;
+          self.ready = false;
+          migrateHost(room, now);
+          return null;
+        }
         if (!self.returned)
           throw new Error('Return from the current round first');
         self.detached = true;
@@ -751,6 +904,12 @@ const dispatch = (
       }
       return null;
     case 'poll':
+      witnessHeartbeat(
+        self,
+        now,
+        fields.launch === room.launch ? fields.frontier : undefined,
+        fields.launch === room.launch && fields.recovering === true
+      );
       break;
     case 'profile':
       if (room.launch || self.ready || !isRoomProfile(fields.profile))
@@ -765,9 +924,13 @@ const dispatch = (
       self.botDef = fields.profile.botDef;
       self.items = fields.profile.items;
       break;
-    // spec: docs/specs/networking/classic-directory.md#ranked-key-registration
     case 'rankKey':
       return registerRankKey(room, self, fields, now);
+    // spec: docs/specs/networking/classic-directory.md#ranked-key-registration
+    case 'rankLoss':
+    case 'rankResume':
+      registerBoundary(room, self, fields, now);
+      return { registered: true };
     case 'ready':
       if (room.launch || typeof fields.ready !== 'boolean') return invalid();
       if (
@@ -783,6 +946,14 @@ const dispatch = (
         throw new Error('Room settings changed. Review them before readying');
       self.ready = fields.ready;
       break;
+    // spec: docs/specs/networking/classic-directory.md#seat-absence-and-host-migration
+    case 'reclaim':
+      if (!tracksPresence(room) || fields.launch !== room.launch)
+        return invalid();
+      if (self.returned) throw new Error('Seat not reclaimable');
+      delete self.awayAt;
+      witnessHeartbeat(self, now, fields.frontier, false);
+      break;
     case 'rematch':
       if (room.launch && fields.launch === room.launch) {
         if (!holdsRound(room)) reopen(room);
@@ -790,13 +961,7 @@ const dispatch = (
           if (fields.tick === undefined && fields.sealed !== undefined)
             return invalid();
           if (fields.tick !== undefined) {
-            if (
-              typeof fields.tick !== 'number' ||
-              !Number.isSafeInteger(fields.tick) ||
-              fields.tick < 0 ||
-              fields.tick > 0xffff_ffff
-            )
-              return invalid();
+            const tick = tickOf(fields.tick);
             if (fields.sealed !== undefined) {
               if (
                 typeof fields.sealed !== 'string' ||
@@ -808,11 +973,17 @@ const dispatch = (
                 return invalid();
               self.departureSeal = fields.sealed;
             }
-            self.departureTick = fields.tick;
+            self.departureTick = tick;
           }
           self.returned = true;
           self.ready = false;
-          if (room.players.every((player) => player.returned)) reopen(room);
+          delete self.awayAt;
+          // spec: docs/specs/networking/classic-directory.md#seat-absence-and-host-migration
+          if (
+            now >= keepReportUntil(room) &&
+            room.players.every((player) => player.returned || player.detached)
+          )
+            reopen(room);
         }
       }
       break;
@@ -858,7 +1029,9 @@ const dispatch = (
     default:
       return invalid();
   }
-  return snapshot(room, self);
+  // spec: docs/specs/networking/classic-directory.md#seat-absence-and-host-migration
+  if (tracksPresence(room)) migrateHost(room, now);
+  return snapshot(room, self, now);
 };
 /** A transactional persistence adapter, or the in-memory development shard. */
 export type Transaction = (
@@ -944,6 +1117,8 @@ export const directoryRequest = async (
           claimFinish(rooms, finished, report, Date.now()),
         { id: report.room, op: 'finish' }
       )) as Parameters<typeof settleFinish>[0];
+      if (plan.kind === 'retry')
+        return reply({ retryAfterMs: plan.retryAfterMs }, 425);
       const pending = await settleFinish(plan, services);
       if (plan.kind === 'first' && pending.length > 0)
         await transaction(

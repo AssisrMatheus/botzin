@@ -116,6 +116,12 @@ runs `respawn::leave_client` for it right after tick `last + 1`, which marks it 
 - **Tests.** `a_departure_is_recorded_and_re_simulates` (`packages/sim/src/net/replay_tests.rs`) and
   `a_signed_replay_with_a_departure_validates_and_reports_dropped` (`packages/validator/src/signed_tests.rs`).
 
+## Ranked recovery (T-555)
+
+Version 5 adds a root `recovery` array in client order. A seat with an absence carries a list of active intervals. Each entry is `[epoch, start, end, publicKey, receipt]`. Epoch zero starts at tick 1. Its receipt authenticates the input prefix through the last tick the seat played. Each return starts a new epoch at the first tick with locally authored input. The signed message binds the match id, client id, epoch, inclusive bounds and input digest. Seats with uninterrupted play retain their original checkpoint proofs.
+
+The gaps between intervals, and any trailing gap through departure or verdict, use neutral controls. The directory supplies the validator with independently authenticated boundaries for the registered match and seat. Re-simulation checks those controls and applies any recorded expiry at its agreed tick. A delayed expiry can change state hashes while keeping the signed input stream and receipts intact. When seats drop in turn, a returning page takes the recording over from the survivor's proof (its held chunk signatures and each seat's epochs) and re-records the match from the hand-over, so either seat's page can report a replay with both seats' epochs ([match validator](../specs/networking/match-validator.md#absence-and-recovery)). [Ranked match reporting](../specs/networking/match-report.md#absence-and-recovery).
+
 ## Final checkpoint (T-135)
 
 When `end.tick` is not a multiple of 30, `chunks` ends with one more entry at `end.tick` (hash and digests of the last tick). An export cut before the last recorded tick ends on the last whole chunk. This attests the tail inputs.

@@ -15,6 +15,7 @@ type Exports = {
   readonly botzin_validator_dealloc: (pointer: number, length: number) => void;
   readonly botzin_validator_export: () => number;
   readonly botzin_validator_open: (...arguments_: number[]) => number;
+  readonly botzin_validator_open_recovered: (...arguments_: number[]) => number;
   readonly botzin_validator_outcome_len: () => number;
   readonly botzin_validator_outcome_ptr: () => number;
   readonly botzin_validator_report_len: () => number;
@@ -80,7 +81,8 @@ export type Resimulator = {
   open(
     documents: Documents,
     replay: Uint8Array,
-    state: null | Uint8Array
+    state: null | Uint8Array,
+    evidence?: Uint8Array
   ): 'not-resumed' | null | Verdict;
   /** Whether the match is created (a resume in the re-simulation recreated it, the costliest open). */
   simulating(): boolean;
@@ -150,16 +152,20 @@ export const resimulator = (module: WebAssembly.Module): Resimulator => {
       ).slice();
     },
     /** Opens a ranked validation, fresh or from `state`. */
-    open(documents, replay, state) {
+    open(documents, replay, state, evidence) {
       const buffers = [
         documents.manifest,
         documents.content,
         documents.terrain,
         documents.shapes,
         replay,
-        state ?? new Uint8Array(0)
+        state ?? new Uint8Array(0),
+        ...(evidence ? [evidence] : [])
       ].map((bytes) => put(bytes));
-      const raw = exported.botzin_validator_open(1, ...buffers.flat()) >>> 0;
+      const open = evidence
+        ? exported.botzin_validator_open_recovered
+        : exported.botzin_validator_open;
+      const raw = open(1, ...buffers.flat()) >>> 0;
       // The validator keeps copies of what it still needs.
       for (const [pointer, length] of buffers)
         exported.botzin_validator_dealloc(pointer, length);

@@ -6,6 +6,7 @@
 //! - [`integrity`]: per-match Ed25519 seat keys, chunk signatures and the commit-reveal seed of ranked matches
 //!   (T-526, ADR 0020 follow-ups E and F).
 //! - [`replay`]: the recorder of confirmed inputs and chunk hashes, exported as `MessagePack` (T-134, ADR 0020).
+//! - [`recovery`]: input-prefix receipts that keep a ranked match ranked through a seat's absence and return (T-555).
 //! - [`message`]: the `MessagePack` envelope peers exchange; each frame in it is a `TickInputs` from
 //!   `botzin-input-codec`.
 //! - [`resume`]: the hand-over that lets a peer whose page reloaded resume a running match, and the departure a seat
@@ -19,6 +20,7 @@ pub mod delay;
 pub mod error;
 pub mod integrity;
 pub mod message;
+pub mod recovery;
 pub mod replay;
 pub mod resume;
 pub mod session;
@@ -29,6 +31,10 @@ pub use session::{Env, NetSession, NetStats, Stall, StepOutcome};
 
 #[cfg(test)]
 mod correction_fixture_tests;
+#[cfg(test)]
+mod migration_tests;
+#[cfg(test)]
+mod recovery_tests;
 #[cfg(test)]
 mod replay_tests;
 #[cfg(test)]

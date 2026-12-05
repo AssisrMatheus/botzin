@@ -38,16 +38,16 @@ use crate::net::replay::{
 };
 
 /// Error code: the replay names no seats, so it carries no signatures.
-const REPLAY_UNSIGNED: u32 = 19;
+pub(super) const REPLAY_UNSIGNED: u32 = 19;
 /// Error code: the client is not a seat of the replay.
-const REPLAY_UNKNOWN_SEAT: u32 = 20;
+pub(super) const REPLAY_UNKNOWN_SEAT: u32 = 20;
 /// Error code: this peer has not confirmed that checkpoint yet; offer the signature again later.
 const REPLAY_NOT_CONFIRMED: u32 = 21;
 /// Error code: no checkpoint (or no signature) at that tick.
-const REPLAY_NO_CHUNK: u32 = 22;
+pub(super) const REPLAY_NO_CHUNK: u32 = 22;
 /// Error code: the signature does not verify against the seat's key and the inputs this peer confirmed: the
 /// ranked match is disputed (ADR 0020, Decision 3.3).
-const REPLAY_FORGED: u32 = 23;
+pub(super) const REPLAY_FORGED: u32 = 23;
 
 /// The code of a [`SignatureError`].
 const fn signature_code(error: SignatureError) -> u32 {
@@ -130,7 +130,7 @@ fn hex32(text: &str) -> Option<[u8; 32]> {
 }
 
 /// The [`ReplayHeader`] of a header document, with the session's tick length.
-fn header_of(bytes: &[u8], tick_ms: u32) -> Option<ReplayHeader> {
+pub(super) fn header_of(bytes: &[u8], tick_ms: u32) -> Option<ReplayHeader> {
     let doc: HeaderDoc = serde_json::from_slice(bytes).ok()?;
     let seats = doc
         .seats
@@ -165,7 +165,7 @@ fn header_of(bytes: &[u8], tick_ms: u32) -> Option<ReplayHeader> {
 
 impl Session {
     /// The rollback session, mutably.
-    fn net_session_mut(&mut self) -> Result<&mut NetSession, u32> {
+    pub(super) fn net_session_mut(&mut self) -> Result<&mut NetSession, u32> {
         let run = self.run.as_mut().ok_or(NO_SESSION)?;
 
         run.net.as_deref_mut().ok_or(WRONG_KIND)
@@ -267,7 +267,7 @@ impl Session {
     unsafe_code,
     reason = "unsafe helper at the FFI boundary: it rebuilds an array from the shell's pointer"
 )]
-unsafe fn array<const N: usize>(ptr: *const u8) -> Option<[u8; N]> {
+pub(super) unsafe fn array<const N: usize>(ptr: *const u8) -> Option<[u8; N]> {
     // SAFETY: forwarded from this function's contract.
     <[u8; N]>::try_from(unsafe { input(ptr, N) }).ok()
 }
@@ -280,7 +280,7 @@ unsafe fn array<const N: usize>(ptr: *const u8) -> Option<[u8; N]> {
     unsafe_code,
     reason = "unsafe helper at the FFI boundary: it writes into the shell's buffer"
 )]
-unsafe fn write(ptr: *mut u8, bytes: &[u8]) -> bool {
+pub(super) unsafe fn write(ptr: *mut u8, bytes: &[u8]) -> bool {
     // SAFETY: forwarded from this function's contract.
     let target = unsafe { output(ptr, bytes.len()) };
 

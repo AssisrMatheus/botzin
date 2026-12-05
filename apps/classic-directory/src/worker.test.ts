@@ -464,6 +464,106 @@ test('sealed early departures stay in independent storage values until all seats
   });
 });
 
+// spec: docs/specs/networking/classic-directory.md#seat-absence-and-host-migration
+test('a quit seat, the moved host and a drop tick survive storage and a restarted shard', async () => {
+  setSystemTime(new Date(T0));
+  const shard = createShard();
+  const id = roomId('1');
+  const players = ['a', 'b'].map((seed) => player(seed, 'Player ' + seed));
+  const [host, guest] = players;
+  if (!host || !guest) throw new Error('Missing fixtures');
+  await shard.call({
+    ...host,
+    id,
+    multi: true,
+    name: 'Grace',
+    op: 'create',
+    settings: SETTINGS,
+    verifier: ''
+  });
+  await shard.call({ ...guest, id, multi: true, op: 'join', verifier: '' });
+  // Opposing teams whatever the admission chose.
+  const team = (
+    (await shard.call({ ...host, id, op: 'poll' })).value as {
+      players: { team: number }[];
+    }
+  ).players[0]?.team;
+  await shard.call({
+    ...guest,
+    id,
+    op: 'profile',
+    profile: {
+      attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
+      botDef: 'Bot01Shape',
+      items: ['SingleCannon'],
+      team: team === 1 ? 2 : 1
+    }
+  });
+  for (const who of players)
+    await shard.call({
+      ...who,
+      id,
+      op: 'ready',
+      ready: true,
+      settings: SETTINGS
+    });
+  const launch = (
+    (await shard.call({ ...host, id, op: 'poll' })).value as {
+      nextLaunch: string;
+    }
+  ).nextLaunch;
+  const keyEnvelopes = players.map((who) => ({
+    envelope: 'a'.repeat(120),
+    publicKey: who.publicKey
+  }));
+  expect(
+    (await shard.call({ ...host, id, keyEnvelopes, launch, op: 'start' }))
+      .status
+  ).toBe(200);
+  expect(
+    (await shard.call({ ...guest, id, launch, op: 'away' })).value
+  ).toMatchObject({ away: true, host: false, hostSlot: 0 });
+  expect((await shard.call({ ...host, id, launch, op: 'away' })).status).toBe(
+    200
+  );
+  setSystemTime(new Date(T0 + 1_000));
+  expect(
+    (await shard.call({ ...host, id, launch, op: 'reclaim' })).value
+  ).toMatchObject({ host: true, hostSlot: 0, launch });
+  // A shard restarted on the same storage keeps the quit, its deadline and the host.
+  const restarted = createShard(shard.store);
+  setSystemTime(new Date(T0 + 140_000));
+  const seen = await restarted.call({ ...host, id, op: 'poll' });
+  expect((seen.value as { seats: unknown[] }).seats).toEqual([
+    { slot: 0, state: 'present' },
+    { graceMs: 10_000, slot: 1, state: 'absent' }
+  ]);
+  setSystemTime(new Date(T0 + 150_000));
+  expect(
+    (
+      await restarted.call({
+        ...host,
+        id,
+        launch,
+        op: 'drop',
+        slot: 1,
+        tick: 7
+      })
+    ).value
+  ).toMatchObject({ departures: [{ slot: 1, tick: 7 }] });
+  expect(
+    await createShard(shard.store).call({
+      ...host,
+      id,
+      launch,
+      op: 'drop',
+      slot: 1,
+      tick: 8
+    })
+  ).toEqual({ status: 400, value: 'Seat already dropped' });
+  setSystemTime();
+});
+
 // spec: docs/specs/networking/accounts.md#routes
 describe('account routes', () => {
   const namespace = {

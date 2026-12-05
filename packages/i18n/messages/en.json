@@ -369,6 +369,7 @@
   "menu_rank_unranked": "Unranked",
   "menu_ready": "Ready",
   "menu_reconnecting": "Connection lost. Rejoining your game…",
+  "menu_rejoin_reserved": "Your seat is reserved. Select Start to rejoin the match.",
   "menu_results": "Results",
   "menu_retry": "Retry",
   "menu_room": "Room",

@@ -13,6 +13,8 @@
 //!
 //! - [`content_image`]: the content pack as a binary image the staged documents hold, decoded faster than its JSON
 //!   (T-530).
+//! - [`evidence`] and [`recovery`]: the directory's absence evidence and the rules that keep a ranked match valid
+//!   through a seat's absence and return (T-555).
 //! - [`sha`]: a SHA-256 context that can be persisted, so a stepped validation resumes on a fresh instance (T-530).
 //!
 //! Findings: `docs/research/headless-resimulator.md`.
@@ -23,8 +25,14 @@ pub mod content_image;
 pub mod docs;
 pub mod engine;
 pub mod entry;
+pub mod evidence;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod host;
+#[cfg(test)]
+mod migration_tests;
+pub mod recovery;
+#[cfg(test)]
+mod recovery_tests;
 pub mod releases;
 pub mod replay;
 pub mod sha;

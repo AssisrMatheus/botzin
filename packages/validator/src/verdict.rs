@@ -98,13 +98,48 @@ pub enum Reason {
         /// The hash the validator's own sim computed.
         simulated: u64,
     },
+    /// A seat's absence in the replay has no matching absence in the directory's evidence (T-555).
+    AbsenceUnattested {
+        /// The seat's client id.
+        client: u8,
+    },
+    /// A seat's absence lasts longer than the grace allows (T-555).
+    AbsenceTooLong {
+        /// The seat's client id.
+        client: u8,
+    },
+    /// A seat's input during its absence is not exactly neutral (T-555).
+    AbsentInput {
+        /// The seat's client id.
+        client: u8,
+    },
+    /// A seat's signing epoch carries no receipt at its last tick (T-555).
+    MissingReceipt {
+        /// The seat's client id.
+        client: u8,
+    },
+    /// A seat's receipt does not verify against its epoch key and the recorded inputs of that epoch (T-555,
+    /// INV-NET-007).
+    BadReceipt {
+        /// The seat's client id.
+        client: u8,
+    },
+    /// A seat's epoch key is not the header key (epoch 0), not the directory's (a later epoch), invalid, or another
+    /// seat's (T-555).
+    EpochKey {
+        /// The seat's client id.
+        client: u8,
+    },
+    /// The directory evidence does not parse, or names another match (T-555).
+    EvidenceMismatch,
 }
 
 impl Reason {
     /// A stable number for the WebAssembly entry: 1 malformed, 2 capped, 3 signatures without keys, 4 sim build,
     /// 5 unknown document, 6 corrupt document, 7 header, 8 start refused, 9 tick refused, 10 digest, 11 hash,
     /// 13 unknown sim release, 14 sim release mismatch, 15 unsigned, 16 commitment, 17 seed, 18 missing signature,
-    /// 19 bad signature, 20 wrong signer.
+    /// 19 bad signature, 20 wrong signer, 24 absence unattested, 25 absence too long, 26 absent input, 27 missing
+    /// receipt, 28 bad receipt, 29 epoch key, 30 evidence mismatch (21 to 23 are the entry's own codes).
     #[must_use]
     pub const fn code(&self) -> u32 {
         match self {
@@ -127,6 +162,13 @@ impl Reason {
             Self::TickRefused(_) => 9,
             Self::DigestMismatch { .. } => 10,
             Self::HashMismatch { .. } => 11,
+            Self::AbsenceUnattested { .. } => 24,
+            Self::AbsenceTooLong { .. } => 25,
+            Self::AbsentInput { .. } => 26,
+            Self::MissingReceipt { .. } => 27,
+            Self::BadReceipt { .. } => 28,
+            Self::EpochKey { .. } => 29,
+            Self::EvidenceMismatch => 30,
         }
     }
 }
@@ -176,6 +218,29 @@ impl fmt::Display for Reason {
                 out,
                 "state hash differs: recorded {recorded:#018x}, simulated {simulated:#018x}"
             ),
+            Self::AbsenceUnattested { client } => {
+                write!(
+                    out,
+                    "seat {client}'s absence is not attested by the directory"
+                )
+            }
+            Self::AbsenceTooLong { client } => {
+                write!(out, "seat {client}'s absence is longer than the grace")
+            }
+            Self::AbsentInput { client } => {
+                write!(
+                    out,
+                    "seat {client}'s input during its absence is not neutral"
+                )
+            }
+            Self::MissingReceipt { client } => {
+                write!(out, "seat {client}'s input receipt is missing")
+            }
+            Self::BadReceipt { client } => write!(out, "seat {client}'s input receipt is bad"),
+            Self::EpochKey { client } => write!(out, "seat {client}'s epoch key is not attested"),
+            Self::EvidenceMismatch => {
+                write!(out, "directory evidence is malformed or of another match")
+            }
         }
     }
 }

@@ -22,6 +22,13 @@ request is a `POST` with a MessagePack body and the header `X-Botzin-Service-Sec
 | `/report` | `{ matchId, seat, replay }`: another seat's replay of the match                   | 200 `{ kept }` (false once collecting ended), 404 unknown, 400 `other_match` |
 | `/void`   | `{ matchId }`: the directory could not write the pending awards                   | 200, 404 unknown                                                             |
 
+A ranked start may also carry `absences`, the directory's independently recorded per-seat tick windows from the same
+registered match and keys. The object freezes these with its metadata. Each verification, including a restart from a
+persisted step, uses the same evidence. Player reports supply only the replay. The Worker bounds each v5 gap
+by the directory's independently estimated maximum tick and checks any expiry departure against the fixed
+drop tick. It passes the exact first and last neutral ticks and authenticated return key for each proven gap
+to `botzin_validator_open_recovered`, which verifies the active segments and neutral samples.
+
 `bots` is the directory's launched bots-per-client count (required on new starts, a safe integer).
 `seats` are the room's ordered seats as the directory seated them from the seat tickets and launched teams: `{ seat, account | null, level, team }`.
 `keys` are each seat's per-match public key as the seat registered it with the directory before tick 0 (64 lower-case
@@ -120,6 +127,48 @@ under 10 ms; a rare longer one (the first steps of a cold isolate) is tolerated.
 - One validator instance per object: two objects in one isolate never share a stepped match. A replay session does not allocate or
   record solo spectator history and builds no drawable replicas; the validator needs only its own state and
   input cursors.
+
+### Absence and recovery
+
+A 1v1 ranked match stays ranked when a seat loses its link and comes back, or expires after the 150 s grace (T-555;
+wire contract `work/ranked-recovery-protocol.md`). Besides its chunk signatures, every seat signs **input-prefix
+receipts**: Ed25519 over the digest of its own stamped inputs from its signing epoch's first tick through one tick,
+under the match id, client, epoch and both ticks (`packages/sim/src/net/integrity.rs` `receipt_message`). No state
+hash is included, so a seat signs as it stamps. Epoch 0 starts at tick 1, so its digest is the chunk digest. A seat that
+comes back opens the next epoch at the first tick its rebuilt page stamps itself. Its digest restarts there, and the
+signer stops for good if the page merges a hand-over, so it never signs history another peer rebuilt
+(`packages/sim/src/net/recovery.rs`).
+
+The survivor cuts a lost seat at the newest receipt it holds (`NetSession::lose_ranked_peer`) and fills neutral input
+after the cut. A replay in which a seat was absent is format 5: format 4 plus a root `recovery` key that lists each
+absent seat's epochs `[epoch, start, end, key, receipt]`. A match with no absence still writes format 4 byte for byte.
+The validator (`packages/validator/src/recovery.rs`) takes the directory's evidence out of band
+(`packages/validator/src/evidence.rs`: match id and `{ client, from, to | null, key | null }` per absence). For each
+absent seat it requires:
+
+- every gap between epochs, and after the last one up to the seat's end, is an absence the directory attests with the
+  same `from` and, when the seat came back, the same `to`, and lasts at most `ceil(160000 / tickMs)` ticks (`24`, `25`);
+- every input inside a gap is exactly neutral (`26`);
+- each epoch carries the seat's receipt at its last tick (`27`). The receipt verifies under the header key (epoch 0)
+  or the directory's key for that return (`29`) over the replay's inputs of the epoch (`28`), checked as the
+  re-simulation reaches that tick at 45 units;
+- its chunk signatures may stop from `DEPARTURE_GRACE` before its first gap, like a departure.
+
+Evidence of another match, or evidence that does not parse, is `30`. Without evidence (`validate_ranked`,
+`botzin_validator_validate_ranked`) any absence is unattested. The `_recovered` exports
+(`botzin_validator_validate_recovered`, `botzin_validator_open_recovered`) take the evidence as the last buffer. The
+persisted state (format 2) binds the evidence's SHA-256. A resume with other evidence is not resumed, so the replay
+starts again.
+
+**Alternating absences.** If seat A comes back and seat B drops later, the page that records must be A's rebuilt page.
+When the survivor sends a hand-over, it also sends a **proof** (`Recorder::export_proof`, `botzin_ranked_proof_export`):
+every whole-chunk signature it holds and each seat's signing epochs. The rebuilt page starts recording with no seat
+signer and imports the proof (`Recorder::import_proof`, `botzin_ranked_proof_import`) before merging the hand-over. It
+then records every tick itself from the hand-over's inputs, which start at tick 1. It keeps an imported chunk signature
+only if it verifies against its own checkpoint, and checks an imported receipt when that tick is recorded. A forged
+piece is dropped, and the report then finds it missing (fail closed). The rebuilt page never signs a chunk: its own
+inputs after the return are attested by its new epoch's receipts, which it also keeps in its own recorder. The validator
+rules are per seat, so a replay with both seats' epochs validates against evidence that holds both absences.
 
 ### Requests per match
 
@@ -237,6 +286,11 @@ free limit, which no longer applies).
 
 ## Covers
 
+- `apps/match-validator/src/recovered-fixture.ts` signs a return with a fresh key over the active part of a two-player
+  verdict fixture. `apps/match-validator/src/recovery-directory-fixture.ts` admits the accounts, observes their
+  quit and reclaim, registers both boundaries and submits the survivor's report. `match-validator.test.ts` verifies
+  the Worker commits the re-simulated victory award and rolls back the same replay with a changed return signature.
+
 - `apps/match-validator/` is the worker and the `MatchValidator` Durable Object (`match-validator.test.ts`: commit,
   tampered, timeout, void, eviction before every step, a state that cannot be resumed, retry, seats, the void rule, a
   tampered first report beside a valid one, a replay of another match, the longest valid replay, the re-simulated
@@ -246,6 +300,15 @@ free limit, which no longer applies).
   `import_state`, `create` from a content image) and `packages/validator/src/content_image.rs` (the content image);
   `packages/validator/src/validator.test.ts` (the staged documents' verdicts, the deadcolony step timing) and
   `packages/validator/scripts/stage.ts` (its staged documents).
+- `packages/validator/src/recovery.rs` (the absence rules), `packages/validator/src/evidence.rs` (the directory's
+  evidence), `packages/validator/src/recovery_tests.rs` (a seat that returns or expires keeps the match ranked; every
+  forgery of the cut, the gap, the new epoch, the key and the evidence fails; stepped validation binds the evidence),
+  `packages/sim/src/net/recovery.rs` (receipts, the epoch signer, the recorder's receipt book),
+  `packages/sim/src/net/session/ranked.rs` (the cut at a receipt), `packages/sim/src/ffi/recovery.rs` (the
+  `botzin_ranked_*` exports, the proof export and import included), `packages/sim/src/net/recovery_tests.rs` and
+  `packages/sim/src/net/migration_tests.rs` (a rebuilt page records the survivor's replay byte for byte; forged proof
+  pieces fail closed); `packages/validator/src/migration_tests.rs` (alternating absences: both rebuilt pages report
+  replays that validate ranked).
 - `packages/sim/src/interior_world.rs` (`encode_baked`, the decoded hull polygons, placement) and
   `packages/sim/src/ffi.rs` (`Session::create_replay`).
 - `packages/progression-wasm/` is the award table the validator and the directory call.

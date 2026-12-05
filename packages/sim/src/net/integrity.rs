@@ -39,6 +39,10 @@ pub const CHUNK_MESSAGE_BYTES: usize = CHUNK_DOMAIN.len() + 32 + 4 + 1 + 32 + 8;
 const START_DOMAIN: &[u8] = b"botzin-start/1";
 /// Domain tag of a chunk signature message.
 const CHUNK_DOMAIN: &[u8] = b"botzin-chunk/1";
+/// Domain tag of an input-prefix receipt message (T-555).
+const RECEIPT_DOMAIN: &[u8] = b"botzin-receipt/1";
+/// Bytes of [`receipt_message`].
+pub const RECEIPT_MESSAGE_BYTES: usize = RECEIPT_DOMAIN.len() + 32 + 1 + 4 + 4 + 4 + 32;
 
 /// The public key of a seat's secret.
 // INV-NET-007
@@ -177,6 +181,42 @@ pub fn chunk_message(
         &[client],
         digest,
         &hash.to_le_bytes(),
+    ];
+    let mut at = 0;
+
+    for part in parts {
+        if let Some(slot) = out.get_mut(at..at + part.len()) {
+            slot.copy_from_slice(part);
+        }
+        at += part.len();
+    }
+    out
+}
+
+/// The bytes a seat signs in an input-prefix receipt (T-555; `docs/research/replay-format.md#ranked-recovery-t-555`): domain tag, match
+/// id, client id, signing epoch, the epoch's first tick, the receipt's tick and the digest of the seat's own inputs
+/// from `start` through `tick` ([`super::replay::digest_input`] per tick). Unlike [`chunk_message`] it names no state
+/// hash, so a seat signs it as it stamps an input, before the tick is confirmed; and it restarts at every epoch, so a
+/// seat that came back after an absence never signs the neutral inputs other seats confirmed for it.
+// INV-NET-007
+#[must_use]
+pub fn receipt_message(
+    match_id: &[u8; 32],
+    client: u8,
+    epoch: u32,
+    start: u32,
+    tick: u32,
+    digest: &[u8; 32],
+) -> [u8; RECEIPT_MESSAGE_BYTES] {
+    let mut out = [0; RECEIPT_MESSAGE_BYTES];
+    let parts: [&[u8]; 7] = [
+        RECEIPT_DOMAIN,
+        match_id,
+        &[client],
+        &epoch.to_le_bytes(),
+        &start.to_le_bytes(),
+        &tick.to_le_bytes(),
+        digest,
     ];
     let mut at = 0;
 

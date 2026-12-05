@@ -6,6 +6,8 @@ Update this file whenever a task changes state. Figures come from `tasks/`, neve
 
 _Last updated: 2026-12-04_
 
+T-555 (done) covers live seat recovery, host migration and ranked verification of an authenticated absence. [Match recovery](specs/game/scenes/match.md#reconnecting).
+
 T-554 adds the Positional audio player setting (owner, 2026-12-04): off plays the blimp loop as the original does, on fades it linearly to 0 at its maximum distance; Classic onboarding stores off, Modern on. [Audio spec](specs/game/engine/audio.md#positional-audio-setting).
 
 T-553 shows the local player's camera look in the frame the mouse moves (owner decision, INV-PLATFORM-007 amended) and computes a rollback room's tick fraction at the frame. It stays open until the owner confirms the feel. Measurements: `work/camera-rate/result.md`.

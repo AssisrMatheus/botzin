@@ -27,7 +27,8 @@ export function menuSession(
   onLaunch: (url: string, room: RoomSnapshot) => void,
   onFailure: (error: unknown) => void,
   onLost: () => void,
-  onRoom: (room: null | RoomSnapshot) => void
+  onRoom: (room: null | RoomSnapshot) => void,
+  confirmedTick?: () => number | undefined
 ) {
   const page = new URL(href);
   const localNetwork = page.protocol === 'https:' && lanAddress(page.hostname);
@@ -68,14 +69,18 @@ export function menuSession(
   // Solid stages signal writes until the next flush, so `room()` still returns the left room right after
   // `accept(null)`. `seated` mirrors the accepted room synchronously for the lost-membership check in `refresh`.
   let seated = false;
+  /** Own frontier before loss, retained across failed heartbeat requests. */
+  let recoveryTick: number | undefined;
 
   /** Applies an ordered directory response. Match credentials are consumed only by this page. */
   const accept = (next: null | RoomSnapshot) => {
     if (lifetime.signal.aborted) return;
+    if (!next?.matchUrl || next.matchUrl !== room()?.matchUrl)
+      recoveryTick = undefined;
     onRoom(next);
     seated = next !== null;
     setRoom(next);
-    if (next?.matchUrl && launched !== next.matchUrl) {
+    if (next?.matchUrl && !next.away && launched !== next.matchUrl) {
       launched = next.matchUrl;
       onLaunch(launched, next);
     }
@@ -109,7 +114,12 @@ export function menuSession(
     try {
       if (client.hasSeat()) {
         if (!reachable()) return;
-        const next = await client.poll();
+        const recovering = recoveryTick;
+        const next = await client.poll(
+          recovering ?? confirmedTick?.(),
+          recovering !== undefined
+        );
+        if (recoveryTick === recovering) recoveryTick = undefined;
         if (expected === epoch) {
           setDisconnected(false);
           const restore = restoring;
@@ -212,6 +222,11 @@ export function menuSession(
     });
   };
   return {
+    /** Leaves the live scene with the seat reserved for re-entry. */
+    away: () => {
+      launched = null;
+      return update(client.away(confirmedTick?.()));
+    },
     /** Selects a channel and fetches its room advertisements. */
     channel(value: null | number) {
       selectChannel(value);
@@ -236,6 +251,8 @@ export function menuSession(
       mode: RoomMode = 'normal'
     ) => update(client.create(name, pass, nick, settings, profile, mode)),
     disconnected,
+    /** Publishes the agreed expiry tick for this host's round. */
+    drop: (seat: number, tick: number) => update(client.drop(seat, tick)),
     // spec: docs/specs/networking/match-report.md#the-finish-request
     /** Sends the match report at the confirmed verdict; resolves to the pending awards, or undefined (no points). */
     finish: client.finish,
@@ -281,10 +298,18 @@ export function menuSession(
     profile: (profile: RoomProfile) => update(client.profile(profile)),
     // spec: docs/specs/networking/classic-directory.md#ranked-key-registration
     /** Registers the ranked match's per-match key before tick 0; resolves to whether the directory holds it. */
+    rankBoundary: client.rankBoundary,
     rankKey: client.rankKey,
     reachable,
     /** Applies the server's readiness acknowledgement. */
     ready: (value: boolean) => update(client.ready(value)),
+    /** Reopens this device's reserved launch. */
+    reclaim: () => update(client.reclaim()),
+    /** Attests the local seat recovered, even if its link loss was shorter than a directory heartbeat. */
+    recovered: (frontier: number) => {
+      recoveryTick = frontier;
+      void refresh();
+    },
     refresh,
     /** Returns to the same room with a fresh ready vote. */
     rematch: async (tick?: number, bytes?: Uint8Array) => {

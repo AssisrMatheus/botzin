@@ -30,7 +30,11 @@ import {
   rankKeyFields,
   readPending
 } from './match-report.ts';
-import { type Membership, parseMembership } from './membership.ts';
+import {
+  type Membership,
+  parseMembership,
+  type RankBoundary
+} from './membership.ts';
 import { activePlayerProfileId, profileRoomStorage } from './player-profile.ts';
 import { legacyRoundKey, openRound, sealRound } from './round-key.ts';
 import { membershipKey } from './tab.ts';
@@ -243,14 +247,39 @@ const directoryRequest = (
     fields: Record<string, unknown> = {},
     signal?: AbortSignal
   ) => {
-    const res = await fetch(url, {
-      body: encode({ ...fields, op, versions }),
-      cache: 'no-store',
-      headers: { 'content-type': 'application/msgpack' },
-      method: 'POST',
-      redirect: 'error',
-      ...(signal ? { signal } : {})
-    });
+    const body = encode({ ...fields, op, versions });
+    /** Retains the exact encoded request if the directory asks for a single delayed retry. */
+    const send = () =>
+      fetch(url, {
+        body,
+        cache: 'no-store',
+        ...(op === 'away' ? { keepalive: true } : {}),
+        headers: { 'content-type': 'application/msgpack' },
+        method: 'POST',
+        redirect: 'error',
+        ...(signal ? { signal } : {})
+      });
+    let res = await send();
+    // A verdict may arrive before the directory observes the missing heartbeat. Retry this exact signed report once.
+    if (op === 'finish' && res.status === 425) {
+      const reply = decode(await res.arrayBuffer());
+      const wait =
+        !(reply instanceof Error) &&
+        reply.value &&
+        typeof reply.value === 'object' &&
+        'retryAfterMs' in reply.value
+          ? reply.value.retryAfterMs
+          : undefined;
+      if (
+        typeof wait !== 'number' ||
+        !Number.isSafeInteger(wait) ||
+        wait < 0 ||
+        wait > 6000
+      )
+        throw new Error('Invalid directory retry interval');
+      await new Promise<void>((resolve) => setTimeout(resolve, wait));
+      res = await send();
+    }
     if (res.status >= 500) throw new TypeError('Directory unavailable');
     const data = decode(await res.arrayBuffer());
     if (data instanceof Error) throw new Error('Invalid directory response');
@@ -320,6 +349,42 @@ export const createClassicNetwork = ({
   };
   let member = savedRoom(storage, key);
   const request = directoryRequest(href, endpoint, versions);
+  let registering: Promise<void> | undefined;
+  /** Replays authenticated epoch boundaries in order across a failed fetch or a page reload. */
+  const flushBoundaries = () => {
+    if (registering) return registering;
+    const own = member;
+    const launch = own?.launch;
+    const records = own?.rankBoundaries;
+    if (!launch || !records?.length) return;
+    registering = (async () => {
+      while (member === own && own.launch === launch && records.length > 0) {
+        const boundary = records[0];
+        if (!boundary) return;
+        const { op, ...fields } = boundary;
+        const ack = await request(
+          op,
+          { id: own.id, launch, token: own.token, ...fields },
+          AbortSignal.timeout(RANK_KEY_TIMEOUT_MS)
+        );
+        if (
+          !ack ||
+          typeof ack !== 'object' ||
+          !('registered' in ack) ||
+          ack.registered !== true
+        )
+          return;
+        if (member !== own || own.launch !== launch) return;
+        records.shift();
+        storage.setItem(key, JSON.stringify(own));
+      }
+    })()
+      .catch(() => undefined)
+      .finally(() => {
+        registering = undefined;
+      });
+    return registering;
+  };
   /** Maps a directory reply to the UI contract and computes the match URL at its recipient. */
   const present = async (
     value: unknown,
@@ -339,9 +404,12 @@ export const createClassicNetwork = ({
       roundUrl = launch ? await matchUrlOf(href, versions, own, result) : null;
     lastState = result;
     const matchUrl = roundUrl;
-    if (!launch) {
+    if (!launch || (own.launch && own.launch !== launch)) {
       if (own.launch && typeof window !== 'undefined')
         clearPendingExit(window.localStorage, own.launch);
+      delete own.awayLaunch;
+      delete own.awayFrontier;
+      delete own.rankBoundaries;
       delete own.returning;
       delete own.returnTick;
       delete own.returnSealed;
@@ -466,8 +534,25 @@ export const createClassicNetwork = ({
     ...(member?.returnSealed ? { sealed: member.returnSealed } : {})
   });
   return {
+    /** Reserves the seat while this player is in the lobby. Retry through polling if the directory is offline. */
+    away: (frontier?: number) => {
+      if (member?.launch) {
+        member.awayLaunch = member.launch;
+        member.awayFrontier = frontier;
+        storage.setItem(key, JSON.stringify(member));
+      }
+      return ordered(() =>
+        command('away', {
+          launch: member?.awayLaunch,
+          ...(frontier === undefined ? {} : { frontier })
+        })
+      );
+    },
     /** The last acknowledged room view can render before reconnecting. */
-    cachedRoom: () => member?.cached,
+    cachedRoom: () =>
+      member?.awayLaunch && member.cached
+        ? { ...member.cached, away: true as const }
+        : member?.cached,
     /** Reads the latest public messages for a channel. */
     channelMessages: async (channel: number) =>
       (await request('channelMessages', { channel })) as ChatLine[],
@@ -504,6 +589,9 @@ export const createClassicNetwork = ({
           ...(profile ? { profile } : {})
         })
       ),
+    /** Records the elected host's expiry tick once for every peer in this launch. */
+    drop: (slot: number, tick: number) =>
+      ordered(() => command('drop', { launch: member?.launch, slot, tick })),
     // spec: docs/specs/networking/match-report.md#the-finish-request
     /**
      * Sends the match report at the confirmed verdict (the `finish` op, T-528): never ordered behind the room's
@@ -516,6 +604,7 @@ export const createClassicNetwork = ({
       const fields = member ? finishFields(member, report) : undefined;
       if (!fields) return undefined;
       try {
+        await flushBoundaries();
         return readPending(
           await request('finish', fields, AbortSignal.timeout(15_000))
         );
@@ -575,14 +664,51 @@ export const createClassicNetwork = ({
         })
       ),
     /** Reads room and launch changes. */
-    poll: () =>
+    poll: (frontier?: number, recovering = false) =>
       ordered(async () => {
+        if (member?.awayLaunch && !lastState?.away) {
+          const launch = member.awayLaunch;
+          // A quit made offline can arrive after the room has already reopened. Read its current launch before
+          // retrying so a stale intent never reserves a seat in the next round.
+          const current = await command('poll');
+          if (member.launch !== launch || current.away) return current;
+          return command('away', {
+            launch,
+            ...(member.awayFrontier === undefined
+              ? {}
+              : { frontier: member.awayFrontier })
+          });
+        }
         if (member?.returning) return command('rematch', returnFields());
-        return member ? command('poll') : null;
+        if (!member) return null;
+        void flushBoundaries();
+        const progress =
+          member.launch && frontier !== undefined
+            ? {
+                frontier,
+                launch: member.launch,
+                ...(recovering ? { recovering: true } : {})
+              }
+            : {};
+        return command('poll', progress);
       }),
     /** Publishes the local WASM menu's kit before ready. */
     profile: (profile: RoomProfile) =>
       ordered(() => command('profile', { profile })),
+    /** Persists a loss or reclaim until the directory witnesses it for this launch. */
+    rankBoundary: (entry: RankBoundary) => {
+      if (!member?.launch) return;
+      const records = (member.rankBoundaries ??= []);
+      if (
+        !records.some(
+          (prior) => prior.op === entry.op && prior.epoch === entry.epoch
+        )
+      ) {
+        records.push(entry);
+        storage.setItem(key, JSON.stringify(member));
+      }
+      void flushBoundaries();
+    },
     // spec: docs/specs/networking/classic-directory.md#ranked-key-registration
     /**
      * Registers this seat's per-match key, seed commitment and match id for the launched round (the `rankKey` op,
@@ -627,6 +753,22 @@ export const createClassicNetwork = ({
           return command('ready', { mode, ready, settings });
         }
         return command('ready', { ready });
+      }),
+    /** Reclaims this profile's reserved seat and resumes its existing launch. */
+    reclaim: () =>
+      ordered(async () => {
+        const room = await command('reclaim', {
+          launch: member?.launch,
+          ...(member?.awayFrontier === undefined
+            ? {}
+            : { frontier: member.awayFrontier })
+        });
+        if (member) {
+          delete member.awayLaunch;
+          delete member.awayFrontier;
+          storage.setItem(key, JSON.stringify(member));
+        }
+        return room;
       }),
     /** Returns this member from the previous round. */
     rematch: (tick?: number, bytes?: Uint8Array) =>

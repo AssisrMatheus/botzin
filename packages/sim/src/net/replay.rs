@@ -36,6 +36,11 @@
 //! `matchId` and the digests are binary (32 bytes), a signature 64 bytes; `account` is the seat's account id (a
 //! guest has none) and `level` its committed level (1 to 3) at launch (ADR 0062, Decision 2).
 //!
+//! Version 5 (T-555, `docs/research/replay-format.md#ranked-recovery-t-555`) adds one root key, `recovery`, written only when a seat was
+//! absent ([`super::recovery`]): per client, `[]` for a seat that never was, else its signing epochs
+//! `[epoch, start, end, key, receipt | nil]`. The gaps between them (and after the last one, up to the seat's end) are
+//! its absences, during which its inputs are neutral. A match without an absence still writes version 4, byte for byte.
+//!
 //! `departures` (T-528) lists the seats that left on purpose before the end, as the session agreed them
 //! ([`super::NetSession::departures`]): client `client` played its real inputs through tick `last`, neutral ones after,
 //! and the sim ran `respawn::leave_client` for it right after tick `last + 1`, after that tick's inputs. A validator
@@ -52,6 +57,7 @@ use super::error::NetError;
 use super::integrity::{
     KEY_BYTES, NONCE_BYTES, SIGNATURE_BYTES, SeatSigner, chunk_message, start_digest, verify,
 };
+use super::recovery::{DEPARTURE_GRACE, Proof, Receipt, ReceiptBook, ReceiptError, ReceiptStatus};
 use super::session::HASH_EVERY;
 
 /// The replay format name.
@@ -61,6 +67,9 @@ pub const FORMAT: &str = "botzin-replay";
 /// refused, never read with a default (versions.md, "Carrying the versions").
 // spec: docs/specs/release/versions.md#carrying-the-versions
 pub const VERSION: u32 = 4;
+/// The replay format version of a replay that carries the `recovery` section (T-555). Version 4 stays the one written
+/// when no seat was absent, so a match without an absence exports the same bytes as before.
+pub const RECOVERY_VERSION: u32 = 5;
 /// The signature scheme a signed replay names in its root `signatures`.
 pub const SIGNATURE_SCHEME: &str = "ed25519";
 /// Confirmed ticks per chunk (the checkpoint interval of ADR 0006).
@@ -199,6 +208,16 @@ pub fn digest_input<D: sha2::digest::Update>(digest: &mut D, tick: u32, input: &
     ]);
 }
 
+/// The input of `client` at `tick` from its input change runs (neutral before the first).
+fn run_input(runs: &[Run], client: u8, tick: u32) -> ClientInput {
+    let index = runs.partition_point(|run| run.tick <= tick);
+
+    index
+        .checked_sub(1)
+        .and_then(|last| runs.get(last))
+        .map_or_else(|| neutral(client), |run| run.input)
+}
+
 /// A neutral input for `client_id`: what a client has before its first run.
 #[must_use]
 pub const fn neutral(client_id: u8) -> ClientInput {
@@ -250,6 +269,37 @@ pub struct Recorder {
     tail_tick: u32,
     /// The tail checkpoint's signatures, one per seat.
     tail: Vec<Option<[u8; SIGNATURE_BYTES]>>,
+    /// The input-prefix receipts and absences of the signing seats (T-555).
+    book: ReceiptBook,
+    /// Chunk signatures imported from a survivor's proof (recorder migration), `(tick, seat, signature)` ascending,
+    /// each checked against this page's own checkpoint when it is recorded and kept only if it verifies.
+    imported: Vec<(u32, usize, [u8; SIGNATURE_BYTES])>,
+    /// The next imported signature to check.
+    import_next: usize,
+}
+
+/// What a ranked report still lacks ([`Recorder::missing_evidence`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Missing {
+    /// The seat's chunk signature at this checkpoint is required and not held.
+    Signature {
+        /// The seat.
+        client: u8,
+        /// The checkpoint.
+        tick: u32,
+    },
+    /// The seat's receipt at the end of one of its signing epochs is not held.
+    Receipt {
+        /// The seat.
+        client: u8,
+        /// The epoch's last tick in the replay.
+        tick: u32,
+    },
+    /// The seat's evidence cannot be complete: a receipt failed, or a non-neutral input landed in its absence.
+    Broken {
+        /// The seat.
+        client: u8,
+    },
 }
 
 impl Recorder {
@@ -264,8 +314,20 @@ impl Recorder {
             0
         };
 
+        let match_id = start_digest(&header, ids);
+        let book = ReceiptBook::new(
+            match_id,
+            ids.iter()
+                .copied()
+                .zip(header.seats.iter().map(|seat| seat.key))
+                .take(signing),
+        );
+
         Self {
-            match_id: start_digest(&header, ids),
+            book,
+            imported: Vec::new(),
+            import_next: 0,
+            match_id,
             signing,
             signer: None,
             signatures: vec![None; chunks * signing],
@@ -291,6 +353,55 @@ impl Recorder {
     #[must_use]
     pub const fn recorded_tick(&self) -> u32 {
         self.recorded
+    }
+
+    /// Refreshes state hashes after the directory's expiry arrives late. All inputs stay identical, so the
+    /// existing input receipts and per-seat digests remain valid. Only this device can sign corrected checkpoints.
+    /// Returns false if the replay's recorded history exceeds the hashes available from re-simulation.
+    // spec: docs/specs/networking/match-report.md#absence-and-recovery
+    pub(super) fn correct_expiry_hashes(&mut self, last: u32, corrected: &[(u32, u64)]) -> bool {
+        if self.recorded <= last {
+            return true;
+        }
+        let hash_at = |tick| {
+            corrected
+                .binary_search_by_key(&tick, |(at, _)| *at)
+                .ok()
+                .and_then(|index| corrected.get(index))
+                .map(|(_, hash)| *hash)
+        };
+        let Some(final_hash) = hash_at(self.recorded) else {
+            return false;
+        };
+        for index in self.chunks.partition_point(|chunk| chunk.tick <= last)..self.chunks.len() {
+            let Some(chunk) = self.chunks.get_mut(index) else {
+                return false;
+            };
+            let Some(hash) = hash_at(chunk.tick) else {
+                return false;
+            };
+            if chunk.hash == hash {
+                continue;
+            }
+            chunk.hash = hash;
+            let corrected_chunk = *chunk;
+            let start = index * self.signing;
+            if let Some(signatures) = self.signatures.get_mut(start..start + self.signing) {
+                signatures.fill(None);
+            }
+            if let Some(signature) = self.sign_own(&corrected_chunk)
+                && let Some((seat, _)) = &self.signer
+                && let Some(slot) = self.signatures.get_mut(start + seat)
+            {
+                *slot = Some(signature);
+            }
+        }
+        self.last_hash = final_hash;
+        if self.tail_tick > last {
+            self.tail.fill(None);
+            self.tail_tick = 0;
+        }
+        true
     }
 
     /// The first tick that did not fit the limits, if recording stopped.
@@ -356,9 +467,255 @@ impl Recorder {
             {
                 *slot = Some(signature);
             }
+            self.check_imported(index, &chunk);
+        }
+        if self.signing != 0 {
+            self.book.record(tick, used);
         }
         self.recorded = tick;
         self.last_hash = hash;
+    }
+
+    /// Keeps each imported signature of checkpoint `chunk` (whole chunk `index`) that verifies against this page's own
+    /// digests and state hash; drops one that does not, so the report then finds it missing (fail closed).
+    fn check_imported(&mut self, index: usize, chunk: &Chunk) {
+        while let Some((tick, seat, signature)) = self.imported.get(self.import_next).copied() {
+            if tick > chunk.tick {
+                break;
+            }
+            self.import_next += 1;
+            if tick != chunk.tick {
+                continue;
+            }
+            let key = self.header.seats.get(seat).map(|seat| seat.key);
+            let client = self.ids.get(seat).copied();
+            let digest = chunk.digests.get(seat);
+            let verified = match (key, client, digest) {
+                (Some(key), Some(client), Some(digest)) => verify(
+                    &key,
+                    &chunk_message(&self.match_id, tick, client, digest, chunk.hash),
+                    &signature,
+                ),
+                _ => false,
+            };
+
+            if verified
+                && let Some(slot) = self.signatures.get_mut(index * self.signing + seat)
+                && slot.is_none()
+            {
+                *slot = Some(signature);
+            }
+        }
+    }
+
+    /// The proof a recording survivor hands a returning page beside the hand-over (recorder migration, T-555 contract
+    /// section 7): every whole-chunk signature it holds and each seat's signing epochs.
+    ///
+    /// # Errors
+    ///
+    /// [`NetError::Setup`] for an unsigned replay or a recording stopped at a cap; [`NetError::Message`] when it does
+    /// not encode.
+    pub fn export_proof(&self) -> Result<Vec<u8>, NetError> {
+        if self.signing == 0 || self.capped.is_some() {
+            return Err(NetError::Setup("only a whole signed recording has a proof"));
+        }
+        let mut signatures = Vec::with_capacity(self.chunks.len() * self.signing);
+
+        for (index, chunk) in self.chunks.iter().enumerate() {
+            for (seat, client) in self.ids.iter().enumerate() {
+                if let Some(Some(signature)) = self.signatures.get(index * self.signing + seat) {
+                    signatures.push((chunk.tick, *client, *signature));
+                }
+            }
+        }
+        Proof {
+            match_id: self.match_id,
+            signatures,
+            seats: self.book.proof_seats(),
+        }
+        .encode()
+    }
+
+    /// Takes a survivor's proof on a page rebuilt from its hand-over, before the hand-over is merged (recorder
+    /// migration, T-555 contract section 7). This page then records every tick itself; each imported signature and
+    /// receipt is kept only if it verifies against what it records.
+    ///
+    /// # Errors
+    ///
+    /// [`NetError::Message`] for bytes that are not a proof; [`NetError::Setup`] for an unsigned replay, a tick
+    /// already recorded, a proof of another match, an unknown seat or epochs that are not well formed.
+    pub fn import_proof(&mut self, bytes: &[u8]) -> Result<(), NetError> {
+        let proof = Proof::decode(bytes).ok_or(NetError::Message("not a ranked proof"))?;
+
+        if self.signing == 0 || self.recorded != 0 || !self.imported.is_empty() {
+            return Err(NetError::Setup(
+                "a proof is imported once, by a signed recording, before its first tick",
+            ));
+        }
+        if proof.match_id != self.match_id {
+            return Err(NetError::Setup("the proof is of another match"));
+        }
+        let mut imported = Vec::with_capacity(proof.signatures.len());
+
+        for (tick, client, signature) in proof.signatures {
+            let seat = self
+                .ids
+                .iter()
+                .position(|id| *id == client)
+                .ok_or(NetError::Setup("the proof names an unknown seat"))?;
+
+            if tick.is_multiple_of(CHUNK_TICKS) && tick != 0 {
+                imported.push((tick, seat, signature));
+            }
+        }
+        imported.sort_unstable_by_key(|(tick, seat, _)| (*tick, *seat));
+        for (client, segments) in &proof.seats {
+            self.book
+                .import(*client, segments)
+                .map_err(|_| NetError::Setup("the proof's epochs are not well formed"))?;
+        }
+        self.imported = imported;
+        self.import_next = 0;
+        Ok(())
+    }
+
+    /// Checks seat `client`'s input-prefix receipt against the inputs this peer confirmed for it, or holds it until
+    /// its tick is confirmed (T-555). Allocates nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`ReceiptError`]; [`ReceiptError::Forged`] means the ranked match is disputed. An unsigned replay, or a
+    /// recording that stopped at a cap, knows no seat.
+    // INV-NET-007
+    pub fn add_receipt(
+        &mut self,
+        client: u8,
+        receipt: Receipt,
+    ) -> Result<ReceiptStatus, ReceiptError> {
+        if self.signing == 0 || self.capped.is_some() {
+            return Err(ReceiptError::UnknownSeat);
+        }
+        let runs = self
+            .ids
+            .iter()
+            .position(|id| *id == client)
+            .and_then(|index| self.runs.get(index))
+            .map_or(&[][..], Vec::as_slice);
+
+        self.book.add(client, receipt, self.recorded, |tick| {
+            run_input(runs, client, tick)
+        })
+    }
+
+    /// Registers the key the directory attests for seat `client`'s signing epoch `epoch` (at least 1) (T-555).
+    ///
+    /// # Errors
+    ///
+    /// [`ReceiptError`].
+    pub fn set_epoch_key(
+        &mut self,
+        client: u8,
+        epoch: u32,
+        key: [u8; KEY_BYTES],
+    ) -> Result<(), ReceiptError> {
+        self.book.set_key(client, epoch, key)
+    }
+
+    /// Where a lost seat may be cut: the newest receipt of its open epoch inside `confirmed ..= contiguous` (T-555).
+    #[must_use]
+    pub fn receipt_boundary(&self, client: u8, confirmed: u32, contiguous: u32) -> Option<u32> {
+        self.book.boundary(client, confirmed, contiguous)
+    }
+
+    /// Closes seat `client`'s signing epoch at `end`: it is absent from `end + 1` on (T-555).
+    ///
+    /// # Errors
+    ///
+    /// [`ReceiptError`].
+    pub fn close_epoch(&mut self, client: u8, end: u32) -> Result<(), ReceiptError> {
+        self.book.close(client, end)
+    }
+
+    /// Whether the replay names no seats, so it carries no signatures and no receipts.
+    #[must_use]
+    pub const fn receipts_unsigned(&self) -> bool {
+        self.signing == 0
+    }
+
+    /// The receipts and absences (T-555).
+    #[must_use]
+    pub const fn receipts(&self) -> &ReceiptBook {
+        &self.book
+    }
+
+    /// The tick a replay cut at `end_tick` ends on: the last recorded tick, or the last whole chunk at or before it.
+    #[must_use]
+    pub const fn export_end(&self, end_tick: u32) -> u32 {
+        let at = if end_tick < self.recorded {
+            end_tick
+        } else {
+            self.recorded
+        };
+
+        if at == self.recorded {
+            at
+        } else {
+            at - at % CHUNK_TICKS
+        }
+    }
+
+    /// The first thing a ranked report of the replay ending at `end_tick` (with the session's `departures`) lacks,
+    /// applying the validator's rules (T-526, T-528, T-555): every seat's chunk signature at every checkpoint, except
+    /// from [`DEPARTURE_GRACE`] before its departure or its first absence; and, for a seat that was absent, the
+    /// receipt at the end of each of its signing epochs. `None` when nothing is missing.
+    #[must_use]
+    pub fn missing_evidence(&self, end_tick: u32, departures: &[(u8, u32)]) -> Option<Missing> {
+        if self.signing == 0 {
+            return None;
+        }
+        let end = self.export_end(end_tick);
+        let landed = self.landed(end, departures);
+        let tail = (!end.is_multiple_of(CHUNK_TICKS)).then_some(end);
+        let checkpoints = (1..=end / CHUNK_TICKS)
+            .map(|chunk| chunk * CHUNK_TICKS)
+            .chain(tail);
+
+        for tick in checkpoints {
+            for client in self.ids.iter().copied() {
+                let excused_from = landed
+                    .iter()
+                    .find(|(id, _)| *id == client)
+                    .map(|(_, last)| *last)
+                    .into_iter()
+                    .chain(self.book.first_absence(client))
+                    .map(|at| at.saturating_sub(DEPARTURE_GRACE))
+                    .min();
+
+                if self.signature(client, tick).is_none()
+                    && excused_from.is_none_or(|from| tick <= from)
+                {
+                    return Some(Missing::Signature { client, tick });
+                }
+            }
+        }
+        for client in self.ids.iter().copied() {
+            let seat_end = landed
+                .iter()
+                .find(|(id, _)| *id == client)
+                .map_or(end, |(_, last)| (*last).min(end));
+            let (segments, broken) = self.book.segments(client, seat_end);
+
+            if broken || self.book.forged(client) {
+                return Some(Missing::Broken { client });
+            }
+            if let Some(segment) = segments.iter().find(|segment| segment.receipt.is_none()) {
+                return Some(Missing::Receipt {
+                    client,
+                    tick: segment.end.unwrap_or(seat_end),
+                });
+            }
+        }
+        None
     }
 
     /// The match id the chunk signatures sign ([`start_digest`] of the header and clients).
@@ -660,42 +1017,12 @@ impl Recorder {
         landed
     }
 
-    /// Writes the replay up to `end_tick` (clamped to the last recorded tick) as odinlite `MessagePack`, with no
-    /// departure ([`Self::export_with`]).
+    /// The `inputs` of a replay ending at `end`: each client's input change runs up to it.
     ///
     /// # Errors
     ///
-    /// [`NetError::Message`] when an input float is not finite or the value does not encode.
-    pub fn export(&self, end_tick: u32, reason: &str) -> Result<Vec<u8>, NetError> {
-        self.export_with(end_tick, reason, &[])
-    }
-
-    /// Writes the replay up to `end_tick` (clamped to the last recorded tick) as odinlite `MessagePack`, with the
-    /// agreed `departures` `(client, last tick)` of the session: those of a recorded client that land inside the
-    /// replay (`last + 1 <= end`) are written, ascending by client (see the module docs).
-    ///
-    /// # Errors
-    ///
-    /// [`NetError::Message`] when an input float is not finite or the value does not encode.
-    // ADR 0062
-    pub fn export_with(
-        &self,
-        end_tick: u32,
-        reason: &str,
-        departures: &[(u8, u32)],
-    ) -> Result<Vec<u8>, NetError> {
-        if !self.header.seats.is_empty() && self.signing == 0 {
-            return Err(NetError::Message("replay seats do not match its clients"));
-        }
-        // A checkpoint attests inputs and state, so a replay ends on one: at the last recorded tick (a final
-        // checkpoint is written for the partial chunk) or, when cut earlier, at the last whole chunk.
-        let end = match end_tick.min(self.recorded) {
-            at if at == self.recorded => at,
-            at => at - at % CHUNK_TICKS,
-        };
-        let landed = self.landed(end, departures);
-        let key = |name: &str| Value::Plain(Wire::from(name));
-        let text = |value: &str| Value::Plain(Wire::from(value));
+    /// [`NetError::Message`] when an input float is not finite.
+    fn inputs_value(&self, end: u32) -> Result<Vec<Value>, NetError> {
         let uint = |number: u64| Value::Plain(Wire::from(number));
         let float = |number: f32| -> Result<Value, NetError> {
             number
@@ -732,6 +1059,82 @@ impl Recorder {
             }
             inputs.push(Value::Array(list));
         }
+        Ok(inputs)
+    }
+
+    /// The `recovery` section of a replay ending at `end` with the `landed` departures (T-555): per client, its
+    /// signing epochs `[epoch, start, end, key, receipt | nil]`, `[]` for a seat that was never absent.
+    fn recovery_value(&self, end: u32, landed: &[(u8, u32)]) -> Value {
+        let uint = |number: u64| Value::Plain(Wire::from(number));
+
+        Value::Array(
+            self.ids
+                .iter()
+                .map(|client| {
+                    let seat_end = landed
+                        .iter()
+                        .find(|(id, _)| id == client)
+                        .map_or(end, |(_, last)| (*last).min(end));
+                    let (segments, _) = self.book.segments(*client, seat_end);
+
+                    Value::Array(
+                        segments
+                            .iter()
+                            .map(|segment| {
+                                Value::Array(vec![
+                                    uint(u64::from(segment.epoch)),
+                                    uint(u64::from(segment.start)),
+                                    uint(u64::from(segment.end.unwrap_or(seat_end))),
+                                    Value::ArrayBuffer(segment.key.to_vec()),
+                                    segment
+                                        .receipt
+                                        .map_or(Value::Plain(Wire::Nil), |signature| {
+                                            Value::ArrayBuffer(signature.to_vec())
+                                        }),
+                                ])
+                            })
+                            .collect(),
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    /// Writes the replay up to `end_tick` (clamped to the last recorded tick) as odinlite `MessagePack`, with no
+    /// departure ([`Self::export_with`]).
+    ///
+    /// # Errors
+    ///
+    /// [`NetError::Message`] when an input float is not finite or the value does not encode.
+    pub fn export(&self, end_tick: u32, reason: &str) -> Result<Vec<u8>, NetError> {
+        self.export_with(end_tick, reason, &[])
+    }
+
+    /// Writes the replay up to `end_tick` (clamped to the last recorded tick) as odinlite `MessagePack`, with the
+    /// agreed `departures` `(client, last tick)` of the session: those of a recorded client that land inside the
+    /// replay (`last + 1 <= end`) are written, ascending by client (see the module docs).
+    ///
+    /// # Errors
+    ///
+    /// [`NetError::Message`] when an input float is not finite or the value does not encode.
+    // ADR 0062
+    pub fn export_with(
+        &self,
+        end_tick: u32,
+        reason: &str,
+        departures: &[(u8, u32)],
+    ) -> Result<Vec<u8>, NetError> {
+        if !self.header.seats.is_empty() && self.signing == 0 {
+            return Err(NetError::Message("replay seats do not match its clients"));
+        }
+        // A checkpoint attests inputs and state, so a replay ends on one: at the last recorded tick (a final
+        // checkpoint is written for the partial chunk) or, when cut earlier, at the last whole chunk.
+        let end = self.export_end(end_tick);
+        let landed = self.landed(end, departures);
+        let key = |name: &str| Value::Plain(Wire::from(name));
+        let text = |value: &str| Value::Plain(Wire::from(value));
+        let uint = |number: u64| Value::Plain(Wire::from(number));
+        let inputs = self.inputs_value(end)?;
         let digest = |bytes: [u8; 32]| Value::ArrayBuffer(bytes.to_vec());
         let tail = (end == self.recorded && !end.is_multiple_of(CHUNK_TICKS))
             .then(|| self.checkpoint(end, self.last_hash));
@@ -781,14 +1184,27 @@ impl Recorder {
                 (key("matchId"), Value::ArrayBuffer(self.match_id.to_vec())),
             ])
         };
-        let root = Value::Object(vec![
+        let recovered = self.signing != 0 && self.book.any_recovered();
+        let mut entries = vec![
             (key("format"), text(FORMAT)),
-            (key("version"), uint(u64::from(VERSION))),
+            (
+                key("version"),
+                uint(u64::from(if recovered {
+                    RECOVERY_VERSION
+                } else {
+                    VERSION
+                })),
+            ),
             (key("header"), self.header_value(end, reason, &landed)),
             (key("signatures"), signatures),
             (key("inputs"), Value::Array(inputs)),
             (key("chunks"), Value::Array(chunks)),
-        ]);
+        ];
+
+        if recovered {
+            entries.push((key("recovery"), self.recovery_value(end, &landed)));
+        }
+        let root = Value::Object(entries);
 
         encode(&root).map_err(|_| NetError::Message("replay does not encode"))
     }

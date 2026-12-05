@@ -4,7 +4,10 @@
 // signature reports nothing; a match with a CPU seat, a sandbox, an observer or one person never runs the ranked side.
 import { decode, encode } from '@botzin/codec/msgpack';
 import { contentKeys } from '@botzin/snapshot/snapshot';
+import { SEAT_GRACE_MS } from '@botzin/transport/classic-room';
 import { describe, expect, test } from 'bun:test';
+
+import type { NetSession, SeatDeparture } from '../../sim/sim-wasm.ts';
 
 import content from '../../../../../../../packages/game-schema/fixtures/content.mvp.json';
 import { createInputSource } from '../../sim/input-source.ts';
@@ -16,9 +19,11 @@ import { hexOf, readRankFrame } from './handshake.ts';
 import {
   CHUNK_TICKS,
   createRankedMatch,
+  DEPARTURE_GRACE,
   GUEST,
   rankedEligible,
   type RankedReport,
+  type RankedSession,
   type RankKeyRegistration,
   sha256Hex
 } from './ranked-match.ts';
@@ -55,13 +60,17 @@ type ValidatorExports = {
   readonly botzin_validator_validate_ranked: (
     ...arguments_: number[]
   ) => number;
+  readonly botzin_validator_validate_recovered: (
+    ...arguments_: number[]
+  ) => number;
   readonly memory: WebAssembly.Memory;
 };
 
 /** Re-simulates `replay` ranked in the validator module: its code and report line. */
 const validateRanked = async (
   documents: readonly [Uint8Array, Uint8Array, Uint8Array],
-  replay: Uint8Array
+  replay: Uint8Array,
+  evidence?: unknown
 ) => {
   const { instance } = await WebAssembly.instantiate(
     await Bun.file(VALIDATOR_WASM).arrayBuffer(),
@@ -84,16 +93,27 @@ const validateRanked = async (
       version: 1
     })
   );
-  const buffers = [manifest, contentBytes, terrain, shapes, replay].map(
-    (bytes) => {
-      const pointer = exported.botzin_validator_alloc(bytes.length);
+  const buffers = [
+    manifest,
+    contentBytes,
+    terrain,
+    shapes,
+    replay,
+    ...(evidence === undefined
+      ? []
+      : [new TextEncoder().encode(JSON.stringify(evidence))])
+  ].map((bytes) => {
+    const pointer = exported.botzin_validator_alloc(bytes.length);
 
-      new Uint8Array(exported.memory.buffer, pointer, bytes.length).set(bytes);
+    new Uint8Array(exported.memory.buffer, pointer, bytes.length).set(bytes);
 
-      return [pointer, bytes.length] as const;
-    }
-  );
-  const code = exported.botzin_validator_validate_ranked(...buffers.flat());
+    return [pointer, bytes.length] as const;
+  });
+  const code = (
+    evidence === undefined
+      ? exported.botzin_validator_validate_ranked
+      : exported.botzin_validator_validate_recovered
+  )(...buffers.flat());
   const report = new TextDecoder().decode(
     new Uint8Array(
       exported.memory.buffer,
@@ -148,7 +168,8 @@ const log = {
  * created from its seed with the signed replay attached. `tamper` may change a reliable frame on its way.
  */
 const rankedPair = async (
-  tamper: (frame: Uint8Array, to: number) => Uint8Array = (frame) => frame
+  tamper: (frame: Uint8Array, to: number) => Uint8Array = (frame) => frame,
+  legacy = false
 ) => {
   const simBytes = await Bun.file(SIM_WASM).bytes();
   const terrain = flatTerrain();
@@ -173,8 +194,11 @@ const rankedPair = async (
   const clock = { now: 0 };
   const reports: RankedReport[][] = [[], []];
   const registrations: RankKeyRegistration[][] = [[], []];
+  const losses: { client: number; epoch: number; from: number }[] = [];
+  const returns: { client: number; epoch: number; to: number }[] = [];
   const storages = [memoryStorage(), memoryStorage()];
-  const ranked = [0, 1].map((index) => {
+  /** Opens the ranked shell for a fresh page over that device's durable launch. */
+  const openRanked = (index: number) => {
     const module = modules[index];
 
     if (module === undefined || module instanceof Error)
@@ -188,6 +212,10 @@ const rankedPair = async (
         index === 0 ? GUEST : { account: 'acc-1', level: 2 as const }
       ),
       log,
+      /** Captures the continuing client's authenticated loss boundary. */
+      loss: (client, epoch, from) => {
+        losses.push({ client, epoch, from });
+      },
       /** The test clock. */
       now: () => clock.now,
       people: [0, 1],
@@ -199,13 +227,18 @@ const rankedPair = async (
       report: (report) => {
         reports[index]?.push(report);
       },
+      /** Captures the returning device's independently authenticated boundary. */
+      resume: (epoch, to) => {
+        returns.push({ client: index, epoch, to });
+      },
       roomId: 'room-1',
       setup,
       storage: storages[index],
       /** A fixed wall clock. */
       wall: () => 1_764_500_000_000
     });
-  });
+  };
+  const ranked = [0, 1].map(openRanked);
   const [first, second] = ranked;
 
   if (!first || !second) throw new Error('no ranked side');
@@ -214,10 +247,12 @@ const rankedPair = async (
   await Promise.resolve();
 
   const inbox: { frame: Uint8Array; to: number }[] = [];
+  const away = new Set<number>();
   /** Puts frames from `from` on the reliable channel to the other peer. */
   const send = (from: number, frames: Error | readonly Uint8Array[]) => {
     if (frames instanceof Error) throw frames;
-    for (const frame of frames) inbox.push({ frame, to: 1 - from });
+    if (!away.has(1 - from))
+      for (const frame of frames) inbox.push({ frame, to: 1 - from });
   };
   /** Delivers every frame in flight, and the answers they cause. */
   const deliver = () => {
@@ -238,7 +273,10 @@ const rankedPair = async (
   }
   deliver();
 
-  const sessions = ranked.map((peer, index) => {
+  /** Opens the same seeded simulation with either a new launch or a returning seat's recorder. */
+  const openSession = (index: number, replacement = false) => {
+    const peer = ranked[index];
+    if (!peer) throw new Error('no ranked page');
     const module = modules[index];
 
     if (module === undefined || module instanceof Error)
@@ -252,12 +290,18 @@ const rankedPair = async (
 
     if (session instanceof Error) throw session;
 
-    peer.attach(session, setupText);
+    peer.attach(
+      legacy ? { ...session, recovery: undefined } : session,
+      setupText,
+      replacement
+    );
 
     return session;
-  });
+  };
+  const sessions = ranked.map((_, index) => openSession(index));
   const netInbox: { at: number; bytes: Uint8Array; to: number }[] = [];
-  const drivers = sessions.map((session, index) =>
+  /** Builds a clocked rollback driver for the current session at the seat. */
+  const openDriver = (session: NetSession, index: number) =>
     createNetDriver({
       inputs: createInputSource({
         clientIds: [index],
@@ -272,11 +316,16 @@ const rankedPair = async (
       onTick: () => undefined,
       /** Puts the net message on the link, one round later. */
       send: (bytes) => {
-        netInbox.push({ at: clock.now + TICK_MS, bytes, to: 1 - index });
+        if (!away.has(1 - index))
+          netInbox.push({
+            at: clock.now + TICK_MS,
+            bytes: ranked[index]?.sendInput(bytes) ?? bytes,
+            to: 1 - index
+          });
       },
       session
-    })
-  );
+    });
+  const drivers = sessions.map(openDriver);
   let round = 0;
 
   /** Runs `rounds` frames on both peers: net messages, a tick each, then the ranked step's frames. */
@@ -286,24 +335,76 @@ const rankedPair = async (
       clock.now = round * TICK_MS;
 
       for (const message of netInbox.splice(0)) {
-        if (message.at <= clock.now)
-          drivers[message.to]?.receive(message.bytes);
-        else netInbox.push(message);
+        if (message.at <= clock.now) {
+          const input = ranked[message.to]?.receiveInput(
+            1 - message.to,
+            message.bytes
+          );
+          if (input) drivers[message.to]?.receive(input);
+        } else netInbox.push(message);
       }
 
-      for (const driver of drivers) driver.advance(TICK_MS);
-      for (const [index, peer] of ranked.entries()) send(index, peer.step());
+      for (const [index, driver] of drivers.entries())
+        if (!away.has(index)) driver.advance(TICK_MS);
+      for (const [index, peer] of ranked.entries())
+        if (!away.has(index)) send(index, peer.step());
       deliver();
     }
   };
 
+  /** Removes the seat's link. Pending packets to or from it were lost with the real transport. */
+  const disconnect = (index: number) => {
+    away.add(index);
+    netInbox.length = 0;
+    const live = sessions[1 - index];
+    if (!live) throw new Error('no continuing session');
+    const firstNeutral = live.peerContiguous(index) + 1;
+    const cut = ranked[1 - index]?.cut(index);
+    if (!cut) expect(live.peerLeft()).toBeUndefined();
+    else expect(cut.code).toBe(0);
+    return (cut?.boundary ?? firstNeutral - 1) + 1;
+  };
+  /** The returning page adopts the current history, then both sides exchange their retained evidence. */
+  const reconnect = async (index: number, reload = false) => {
+    if (reload) {
+      const fresh = openRanked(index);
+      ranked[index] = fresh;
+      await documents;
+      await Promise.resolve();
+      const opened = fresh.join(index, () => undefined);
+      expect(opened instanceof Error ? false : opened.ready).toBe(true);
+    }
+    const live = sessions[1 - index];
+    const page = ranked[index];
+    if (!live || !page) throw new Error('missing continuing or returning page');
+    const history = live.exportResume();
+    if (history instanceof Error) throw history;
+    const proof = ranked[1 - index]?.exportProof();
+    const old = sessions[index];
+    const replacement = openSession(index, true);
+    page.importProof(proof);
+    expect(replacement.mergeResume(history)).toBeUndefined();
+    page.adopted();
+    old?.free();
+    sessions[index] = replacement;
+    drivers[index] = openDriver(replacement, index);
+    away.delete(index);
+    for (const [from, side] of ranked.entries()) send(from, side.rejoin());
+    deliver();
+    return replacement.stats().confirmedTick;
+  };
+
   return {
     clock,
+    disconnect,
     documents: [contentBytes, terrain, new Uint8Array(0)] as const,
     drivers,
+    losses,
     ranked,
+    reconnect,
     registrations,
     reports,
+    returns,
     run,
     sessions: sessions,
     setup,
@@ -378,6 +479,144 @@ describe('the ranked match (T-528)', () => {
     expect(verdict.report).toContain('level:1');
     expect(verdict.report).toContain('level:2');
   }, 60_000);
+
+  for (const end of ['reconnected', 'reloaded', 'time-expired'] as const) {
+    test(`a ${end} seat produces ranked scores with directory-certified absence`, async () => {
+      const returns = end !== 'time-expired';
+      const pair = await rankedPair();
+      const live = pair.sessions[0];
+      if (!live) throw new Error('missing recording seat');
+      expect(live.recovery).toBeDefined();
+      pair.run(100);
+      const first = pair.disconnect(1);
+      // A slow directory delivers its expiry 32 ticks after the full wall-clock grace.
+      pair.run(returns ? 125 : Math.ceil(SEAT_GRACE_MS / TICK_MS) + 32);
+      if (returns) await pair.reconnect(1, end === 'reloaded');
+      else
+        expect(
+          live.departAt(1, live.stats().confirmedTick - 32)
+        ).toBeUndefined();
+      const verdictTick = returns ? 610 : live.stats().confirmedTick + 10;
+      pair.run(returns ? 475 : 45);
+      const frame = pair.drivers[0]?.latest();
+      pair.ranked[0]?.verdict(
+        verdictTick,
+        frame instanceof Error ? undefined : frame
+      );
+      pair.run(240);
+      const report = pair.reports[0]?.[0];
+      if (!report) throw new Error('continuing seat produced no ranked report');
+      expect(pair.losses).toEqual([{ client: 1, epoch: 1, from: first }]);
+      expect(pair.returns.length).toBe(returns ? 1 : 0);
+      const evidence = {
+        absences: [
+          { client: 1, from: first, key: null, to: pair.returns[0]?.to ?? null }
+        ],
+        matchId: report.matchId
+      };
+      const accepted = await validateRanked(
+        pair.documents,
+        report.replay,
+        evidence
+      );
+      expect(accepted.report).toStartWith('VALID');
+      expect(accepted.code).toBe(0);
+      const forged = valueOf(report.replay.slice()) as {
+        recovery: [number, number, number, ArrayBuffer, ArrayBuffer][][];
+      };
+      const signature = forged.recovery[1]?.[0]?.[4];
+      if (!signature) throw new Error('no epoch-ending receipt in replay');
+      new Uint8Array(signature).fill(0);
+      expect(
+        (await validateRanked(pair.documents, encode(forged), evidence)).code
+      ).not.toBe(0);
+      expect(
+        (await validateRanked(pair.documents, report.replay)).code
+      ).not.toBe(0);
+      expect(
+        (
+          await validateRanked(pair.documents, report.replay, {
+            ...evidence,
+            absences: []
+          })
+        ).code
+      ).not.toBe(0);
+    }, 60000);
+  }
+
+  test('either restored seat can report both players’ alternating absences from proofs carried in the handovers', async () => {
+    const pair = await rankedPair();
+    pair.run(100);
+    for (const seat of [1, 0]) {
+      pair.disconnect(seat);
+      pair.run(90);
+      await pair.reconnect(seat, true);
+      pair.run(105);
+    }
+    pair.run(220);
+    for (const [index, side] of pair.ranked.entries()) {
+      const frame = pair.drivers[index]?.latest();
+      side.verdict(610, frame instanceof Error ? undefined : frame);
+    }
+    pair.run(240);
+    expect(pair.losses.map((loss) => loss.client)).toEqual([1, 0]);
+    for (const reports of pair.reports) {
+      const report = reports[0];
+      if (!report) throw new Error('the restored recorder could not report');
+      const absences = pair.losses.map((loss) => ({
+        client: loss.client,
+        from: loss.from,
+        key: null,
+        to: pair.returns.find(
+          (back) => back.client === loss.client && back.epoch === loss.epoch
+        )?.to
+      }));
+      const accepted = await validateRanked(pair.documents, report.replay, {
+        absences,
+        matchId: report.matchId
+      });
+      expect(accepted.report).toStartWith('VALID');
+      expect(accepted.code).toBe(0);
+    }
+  }, 60000);
+
+  test('the migrated recorder signs its own ending receipt while the original recorder is away through expiry', async () => {
+    const pair = await rankedPair();
+    pair.run(100);
+    pair.disconnect(1);
+    pair.run(90);
+    await pair.reconnect(1, true);
+    pair.run(105);
+    pair.disconnect(0);
+    pair.run(Math.ceil(SEAT_GRACE_MS / TICK_MS) + 32);
+    const survivor = pair.sessions[1];
+    if (!survivor) throw new Error('missing survivor');
+    const end = survivor.stats().confirmedTick;
+    expect(survivor.departAt(0, end - 32)).toBeUndefined();
+    const frame = pair.drivers[1]?.latest();
+    pair.ranked[1]?.verdict(end, frame instanceof Error ? undefined : frame);
+    pair.run(240);
+    const report = pair.reports[1]?.[0];
+    if (!report)
+      throw new Error(
+        'absent opponent prevented the migrated recorder from closing its own epoch'
+      );
+    const absences = pair.losses.map((loss) => ({
+      client: loss.client,
+      from: loss.from,
+      key: null,
+      to:
+        pair.returns.find(
+          (back) => back.client === loss.client && back.epoch === loss.epoch
+        )?.to ?? null
+    }));
+    const accepted = await validateRanked(pair.documents, report.replay, {
+      absences,
+      matchId: report.matchId
+    });
+    expect(accepted.report).toStartWith('VALID');
+    expect(accepted.code).toBe(0);
+  }, 60000);
 
   test('a forged chunk signature makes the page that received it report nothing', async () => {
     let forged = false;
@@ -462,6 +701,277 @@ describe('the ranked match (T-528)', () => {
     expect(refused).toBeInstanceOf(Error);
     expect(a.settled()).toBe(false);
     expect(a.join(0, () => undefined)).toBeInstanceOf(Error);
+  });
+});
+
+/** Fixed documents for a ranked side whose header is never validated. */
+const FAKE_DOCUMENTS = Promise.resolve({
+  content: 'c',
+  shapes: 's',
+  simBuild: 'b',
+  terrain: 't',
+  versions: { assets: 'dev', client: 'dev', sim: 'dev' }
+});
+
+/**
+ * Two ranked sides of room `roomId` on the real module's crypto, their commit-reveal settled over an in-memory channel;
+ * no session yet. `storages` keep each page's stored launch.
+ */
+const settledRanked = async (roomId: string) => {
+  const module = await loadSimWasm(await Bun.file(SIM_WASM).bytes());
+
+  if (module instanceof Error) throw module;
+
+  const reports: RankedReport[][] = [[], []];
+  const registrations: RankKeyRegistration[][] = [[], []];
+  const storages = [memoryStorage(), memoryStorage()];
+  /** A ranked side of seat `index`. */
+  const make = (index: number) =>
+    createRankedMatch({
+      botsPerClient: 1,
+      crypto: module.rankedCrypto,
+      documents: FAKE_DOCUMENTS,
+      identity: Promise.resolve(GUEST),
+      log,
+      people: [0, 1],
+      /** Keeps the registration. */
+      register: (registration) => {
+        registrations[index]?.push(registration);
+      },
+      /** Keeps the report. */
+      report: (report) => {
+        reports[index]?.push(report);
+      },
+      roomId,
+      setup: { seed: [1, 2] },
+      storage: storages[index]
+    });
+  const sides = [make(0), make(1)];
+
+  for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
+
+  const inbox: { frame: Uint8Array; to: number }[] = [];
+  /** Puts frames from `from` on the channel to the other side. */
+  const send = (from: number, frames: Error | readonly Uint8Array[]) => {
+    if (frames instanceof Error) throw frames;
+    for (const frame of frames) inbox.push({ frame, to: 1 - from });
+  };
+
+  for (const [index, side] of sides.entries()) {
+    const opened = side.join(index, () => undefined);
+
+    send(index, opened instanceof Error ? opened : opened.frames);
+  }
+  for (let message = inbox.shift(); message; message = inbox.shift())
+    send(message.to, sides[message.to]?.receive(valueOf(message.frame)) ?? []);
+
+  return { module, registrations, reports, sides, storages };
+};
+
+/**
+ * A recording session that has confirmed through tick `recorded`: `signed` says which seat signatures it holds. It
+ * counts the recorder calls the ranked side makes.
+ */
+const fakeSession = ({
+  departures = [],
+  recorded = CHUNK_TICKS * 21,
+  signed
+}: {
+  readonly departures?: readonly SeatDeparture[];
+  readonly recorded?: number;
+  readonly signed: (seat: number, tick: number) => boolean;
+}) => {
+  const calls = { added: 0, signer: 0, start: 0 };
+  const session: RankedSession = {
+    /** Counts a received signature, kept. */
+    addReplaySignature: () => {
+      calls.added += 1;
+
+      return 0;
+    },
+    /** The agreed departures. */
+    departures: () => departures,
+    /** Some replay bytes. */
+    exportReplay: () => new Uint8Array([1, 2, 3]),
+    /** A fixed match id. */
+    replayMatchId: () => new Uint8Array(32).fill(7),
+    /** A signature when `signed` says the seat holds one. */
+    replaySignature: (seat, tick) =>
+      signed(seat, tick) ? new Uint8Array(64).fill(seat + 1) : undefined,
+    /** Signs nothing more. */
+    replaySignEnd: () => undefined,
+    /** Counts the signer. */
+    replaySigner: () => {
+      calls.signer += 1;
+
+      return undefined;
+    },
+    /** The last recorded tick. */
+    replayTick: () => recorded,
+    /** Counts the start. */
+    startReplay: () => {
+      calls.start += 1;
+
+      return undefined;
+    }
+  };
+
+  return { calls, session };
+};
+
+// INV-NET-007: a page whose session takes history it did not stamp never signs; a report goes only with every
+// signature the validator needs.
+describe('ranked integrity across absence and recovery', () => {
+  /** Supplies a signature for every seat and tick. */
+  const allSigned = () => true;
+  test('INV-NET-007: a replacement session records nothing, never signs, and the page reports nothing', async () => {
+    const { reports, sides } = await settledRanked('room-replace');
+    const [side] = sides;
+    const first = fakeSession({ signed: allSigned });
+    const replacement = fakeSession({ signed: allSigned });
+
+    if (!side) throw new Error('no side');
+    side.attach(first.session, '{}');
+    expect(first.calls).toEqual({ added: 0, signer: 1, start: 1 });
+
+    // The session is rebuilt from a peer's history (its own neutral time away included).
+    side.attach(replacement.session, '{}', true);
+
+    expect(replacement.calls).toEqual({ added: 0, signer: 0, start: 0 });
+    expect(side.disabled()).toBe(true);
+    expect(side.step()).toEqual([]);
+    expect(side.rejoin()).toEqual([]);
+    side.verdict(610, undefined);
+    side.step();
+    expect(reports[0]).toEqual([]);
+  });
+
+  test('INV-NET-007: a page reloaded mid-match keeps the seed but never signs, registers or reports', async () => {
+    const { module, sides, storages } = await settledRanked('room-reload');
+    const reports: RankedReport[] = [];
+    const registrations: RankKeyRegistration[] = [];
+    const reloaded = createRankedMatch({
+      botsPerClient: 1,
+      crypto: module.rankedCrypto,
+      documents: FAKE_DOCUMENTS,
+      identity: Promise.resolve(GUEST),
+      log,
+      people: [0, 1],
+      /** Keeps the registration. */
+      register: (registration) => {
+        registrations.push(registration);
+      },
+      /** Keeps the report. */
+      report: (report) => {
+        reports.push(report);
+      },
+      roomId: 'room-reload',
+      setup: { seed: [1, 2] },
+      storage: storages[0]
+    });
+    const fake = fakeSession({ signed: allSigned });
+
+    for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
+
+    expect(reloaded.settled()).toBe(true);
+    expect(reloaded.seed()).toEqual(sides[0]?.seed() ?? [0, 0]);
+    reloaded.attach(fake.session, '{}');
+    expect(fake.calls).toEqual({ added: 0, signer: 0, start: 0 });
+    expect(registrations).toEqual([]);
+    reloaded.verdict(610, undefined);
+    expect(reloaded.step()).toEqual([]);
+    expect(reports).toEqual([]);
+  });
+
+  test('a legacy module discards incomplete signatures after a confirmed absence', async () => {
+    const pair = await rankedPair(undefined, true);
+    const [first] = pair.ranked;
+
+    if (!first) throw new Error('no ranked side');
+
+    pair.run(100);
+    // Peer 0's session confirmed a filler for seat 1 from tick 100: its signatures from the checkpoint at 120 on are
+    // not evidence, even the ones seat 1 really sent.
+    first.absent(1, 100);
+    pair.run(600);
+    for (const [index, peer] of pair.ranked.entries()) {
+      const latest = pair.drivers[index]?.latest();
+
+      peer.verdict(610, latest instanceof Error ? undefined : latest);
+    }
+    // Five frames, far inside `VERDICT_WAIT_MS`: the page does not wait for the absent seat's closing signature.
+    pair.run(5);
+
+    expect(first.disabled()).toBe(true);
+    expect(pair.reports[0]).toEqual([]);
+    // The launch is forgotten: this match can no longer report from this page.
+    expect(pair.storages[0]?.map.size).toBe(0);
+    // A page that was not told (its own records are whole) reports as before.
+    expect(pair.reports[1]?.length).toBe(1);
+  }, 60_000);
+
+  test('INV-NET-007: this seat told it was absent stops signing and reporting', async () => {
+    const { reports, sides } = await settledRanked('room-self');
+    const [side] = sides;
+    const fake = fakeSession({ signed: allSigned });
+
+    if (!side) throw new Error('no side');
+    side.attach(fake.session, '{}');
+    side.absent(0, 40);
+    expect(side.disabled()).toBe(true);
+    expect(side.step()).toEqual([]);
+    side.verdict(610, undefined);
+    side.step();
+    expect(reports[0]).toEqual([]);
+  });
+
+  test('a departed seat is excused only from DEPARTURE_GRACE before its last real tick', async () => {
+    const last = 500;
+    // The validator needs seat 1's checkpoints through `last - DEPARTURE_GRACE` (459): through 450.
+    const required = Math.floor((last - DEPARTURE_GRACE) / CHUNK_TICKS);
+
+    for (const [signedThrough, reports] of [
+      [required * CHUNK_TICKS, 1],
+      [(required - 1) * CHUNK_TICKS, 0]
+    ] as const) {
+      const ranked = await settledRanked(`room-grace-${String(reports)}`);
+      const [side] = ranked.sides;
+      const fake = fakeSession({
+        departures: [{ seat: 1, tick: last }],
+        /** Seat 0 signs everything; seat 1 stopped after `signedThrough`. */
+        signed: (seat, tick) => seat === 0 || tick <= signedThrough
+      });
+
+      if (!side) throw new Error('no side');
+      side.attach(fake.session, '{}');
+      side.absent(1, 470);
+      side.verdict(610, undefined);
+      side.step();
+
+      expect(ranked.reports[0]?.length).toBe(reports);
+      expect(side.disabled()).toBe(reports === 0);
+    }
+  });
+
+  test('a seat kicked long after its absence began leaves the match unreported (no backdated departure)', async () => {
+    const { reports, sides } = await settledRanked('room-kick');
+    const [side] = sides;
+    // Away from tick 100, kicked at expiry (tick 4787, 150 s later): its checkpoints from 120 to 4746 never exist.
+    const fake = fakeSession({
+      departures: [{ seat: 1, tick: 4787 }],
+      recorded: 5010,
+      /** Seat 1 signed only while present. */
+      signed: (seat, tick) => seat === 0 || tick < 100
+    });
+
+    if (!side) throw new Error('no side');
+    side.attach(fake.session, '{}');
+    side.absent(1, 100);
+    side.verdict(4990, undefined);
+    side.step();
+
+    expect(reports[0]).toEqual([]);
+    expect(side.disabled()).toBe(true);
   });
 });
 

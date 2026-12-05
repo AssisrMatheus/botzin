@@ -53,6 +53,7 @@ export const createNetLink = ({
   onReliable,
   onResume,
   random = Math.random,
+  running,
   seat,
   slot: assignedSlot,
   transport
@@ -102,6 +103,8 @@ export const createNetLink = ({
   readonly onResume?: (part: unknown, slot?: number) => void;
   /** The random source of the jitter and loss knobs, 0 to 1 (a test seam; the page's `Math.random`). */
   readonly random?: () => number;
+  /** Whether the attached simulation has confirmed this round's first tick. */
+  readonly running?: () => boolean;
   readonly seat?: MatchSeat;
   /** The classic directory's fixed seat over the two-peer link. */
   readonly slot?: number | undefined;
@@ -133,6 +136,7 @@ export const createNetLink = ({
           {
             ...(onGone === undefined ? {} : { gone: onGone }),
             now,
+            ...(running ? { running } : {}),
             /** A silent connection lost its seat to the same player's newer one: forget it as the opponent. */
             replaced: (peer) => {
               if (opponent === peer) {
@@ -247,7 +251,11 @@ export const createNetLink = ({
   const stopLeave = transport.onPeerLeave((peer) => {
     if (team !== undefined) {
       const slot = team.remove(peer);
-      if (opponent !== undefined && slot !== undefined) {
+      if (
+        opponent !== undefined &&
+        slot !== undefined &&
+        !team.players.has(slot)
+      ) {
         opponent = team.players.values().next().value;
         if (opponent === undefined) lastReceivedAt = undefined;
         onLeave(slot, opponent === undefined);

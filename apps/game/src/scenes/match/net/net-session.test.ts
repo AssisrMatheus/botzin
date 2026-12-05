@@ -43,8 +43,9 @@ const fixture = (
     readonly halted?: boolean;
     /** What the page's storage holds before the session starts. */
     readonly initial?: Readonly<Record<string, string>>;
-    /** Runs inside the loop's `advance`, as a sim error or a desync does. */
     readonly onAdvance?: () => void;
+    /** Runs inside the loop's `advance`, as a sim error or a desync does. */
+    readonly onDropExpired?: MatchNetOptions['onDropExpired'];
     /** How many people the match has (its CPU seats left out). */
     readonly people?: number;
     /** The ranked side of the match (T-528). */
@@ -126,10 +127,16 @@ const fixture = (
     free: () => {
       freed += 1;
     },
+    /** No certified state hash in the default fake session. */
+    hashes: () => [],
     /** Merges a hand-over. */
     mergeResume: () => undefined,
+    /** The last received contiguous input for the test peer. */
+    peerContiguous: () => 12,
     /** The other peer left. */
     peerLeft: () => undefined,
+    /** This fixture never fills its prediction window. */
+    ready: () => true,
     /** Records a departure merged from bytes. */
     receiveDeparture: () => {
       calls.push('receiveDeparture');
@@ -141,7 +148,8 @@ const fixture = (
       desyncTick: 0,
       predicted: 3,
       rollbacks: 4,
-      stalls: 5
+      stalls: 5,
+      tick: 12
     }),
     ...options.session
   } as unknown as NetSession;
@@ -193,6 +201,9 @@ const fixture = (
             }
           }
         }),
+    ...(options.onDropExpired === undefined
+      ? {}
+      : { onDropExpired: options.onDropExpired }),
     debugPerformance: false,
     /** A failure that stops the match: the loop keeps it, as `SimLoop.fail` does; the session reports it itself. */
     fail: (error) => {
@@ -474,7 +485,7 @@ describe('createMatchNet: joining', () => {
     run.calls.length = 0;
     run.handlers()?.onJoin({ clientId: 0, peer: 'new-id' });
 
-    expect(run.calls).toEqual(['publish playing']);
+    expect(run.calls).toEqual([]);
     expect(run.net.session()).toBe(session);
     expect(run.net.localClient()).toBe(1);
   });
@@ -597,7 +608,7 @@ describe('createMatchNet: messages', () => {
 
 // spec: docs/specs/game/scenes/match.md#the-net-session
 describe('createMatchNet: leaving and failing', () => {
-  test('the opponent leaving a running match pauses it to reconnect, with no deadline, and keeps the record', () => {
+  test('a lost opponent releases rollback immediately and keeps the surviving seat playing', () => {
     let told = 0;
     const run = fixture({
       session: {
@@ -615,14 +626,14 @@ describe('createMatchNet: leaving and failing', () => {
     run.calls.length = 0;
     run.handlers()?.onLeave();
 
-    expect(run.calls).toEqual(['publish reconnecting']);
+    expect(run.calls).toEqual([]);
 
     for (let round = 0; round < 20; round += 1) run.fire();
 
-    expect(run.net.state().net).toBe('reconnecting');
+    expect(run.net.state().net).toBe('playing');
     expect(run.net.hasOpponent()).toBe(false);
     expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(true);
-    expect(told).toBe(0);
+    expect(told).toBe(1);
   });
 
   test('the opponent leaving a finished match shows left', () => {
@@ -1089,7 +1100,7 @@ describe('createMatchNet: dispose', () => {
 
 // spec: docs/specs/game/scenes/match.md#reconnecting
 describe('createMatchNet: reconnecting', () => {
-  test('a lost opponent pauses the pump; nothing advances until it is back, then the same match goes on', () => {
+  test('a lost opponent and a returning opponent both leave the pump running', () => {
     const run = fixture();
 
     run.connect();
@@ -1104,14 +1115,14 @@ describe('createMatchNet: reconnecting', () => {
     run.timers[0]?.work();
     run.timers[0]?.work();
 
-    expect(run.advances()).toBe(before);
-    expect(run.net.state().net).toBe('reconnecting');
+    expect(run.advances()).toBe(before + 2);
+    expect(run.net.state().net).toBe('playing');
 
     run.handlers()?.onJoin(JOIN);
     run.clock.now = 516;
     run.timers[0]?.work();
 
-    expect(run.advances()).toBe(before + 1);
+    expect(run.advances()).toBe(before + 3);
     expect(run.net.state().net).toBe('playing');
     expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(true);
   });
@@ -1145,6 +1156,7 @@ describe('createMatchNet: reconnecting', () => {
       )
     ).toBe(true);
 
+    run.seat([undefined]);
     run.handlers()?.onJoin(JOIN);
 
     expect(run.net.state().net).toBe('playing');
@@ -1152,7 +1164,7 @@ describe('createMatchNet: reconnecting', () => {
     expect(run.net.reconnectAttempts()).toBe(0);
   });
 
-  test('going offline pauses at once and relinks at once; coming online relinks again without waiting', async () => {
+  test('going offline shows reconnecting and relinks at once; coming online relinks again without waiting', async () => {
     const run = fixture();
 
     run.connect();
@@ -1192,7 +1204,7 @@ describe('createMatchNet: reconnecting', () => {
     run.handlers()?.onJoin(JOIN);
     run.handlers()?.onLeave(2, false);
 
-    expect(run.net.state().net).toBe('reconnecting');
+    expect(run.net.state().net).toBe('playing');
 
     run.fire(RECONNECT_GRACE_MS);
 
@@ -1203,28 +1215,157 @@ describe('createMatchNet: reconnecting', () => {
     expect(run.net.state().net).toBe('playing');
   });
 
-  test('a team seat that does not come back is awaited without a deadline: it never departs by time', () => {
-    const left: (number | undefined)[] = [];
-    const run = fixture({
-      session: {
-        /** Records the departed seat. */
-        peerLeft: (slot?: number) => {
-          left.push(slot);
+  test('a missing direct seat lives until 150 seconds and is removed once at its expiry tick', () => {
+    const run = fixture({ people: 2 });
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    run.seat([]);
+    run.handlers()?.onLeave();
+    run.clock.now = 149_999;
+    run.timers[0]?.work();
+    expect(run.net.departures()).toEqual([]);
+    run.clock.now = 150_000;
+    run.timers[0]?.work();
+    run.timers[0]?.work();
+    expect(run.net.departures()).toEqual([{ seat: 0, tick: 12 }]);
+    expect(run.net.state().net).toBe('playing');
+    run.showPhase('over', 13, 13, 2);
+    run.timers[0]?.work();
+    expect(run.net.state().phase).toBe('over');
+  });
 
+  test('a delayed directory heartbeat leaves a seat with live authenticated game traffic in the mesh', () => {
+    const drops: number[] = [];
+    const run = fixture({
+      people: 3,
+      session: {
+        /** Records every seat rollback was asked to neutralize. */
+        peerLeft: (seat) => {
+          if (seat !== undefined) drops.push(seat);
           return undefined;
         }
       }
     });
+    run.seat([0, 2]);
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    for (let time = 0; time <= 12_000; time += 1500) {
+      run.clock.now = time;
+      run.handlers()?.onMessage(Uint8Array.of(1), 2);
+      run.net.presence(0, [{ slot: 2, state: 'absent' }]);
+      run.timers[0]?.work();
+    }
+    run.net.presence(0, [{ slot: 2, state: 'present' }]);
+    expect(drops).toEqual([]);
+    expect(run.net.lostSeats()).toEqual([]);
+    expect(run.advances()).toBe(9);
+    // Even live game traffic cannot reclaim a seat after the authoritative deadline.
+    run.net.presence(0, [{ slot: 2, state: 'expired' }]);
+    run.handlers()?.onMessage(Uint8Array.of(2), 2);
+    expect(drops).toEqual([2]);
+    expect(run.net.lostSeats()).toEqual([2]);
+  });
 
+  test('a survivor with the same authority hash and cut keeps its driver and acknowledged inputs', () => {
+    const hash = '000000000000abcd';
+    const run = fixture({
+      people: 3,
+      session: {
+        /** The simulated timeline already contains the host's state. */
+        hashes: () => [{ hash, tick: 7 }]
+      }
+    });
+    run.seat([0, 2]);
     run.connect();
     run.handlers()?.onJoin(JOIN);
     run.handlers()?.onLeave(2, false);
-    for (let round = 0; round < 20; round += 1) run.fire();
+    const session = run.net.session();
+    const created = run.created.length;
+    run.handlers()?.onResume(
+      {
+        ...handOver(Uint8Array.of(9)),
+        a: [2],
+        p: { boundaries: [12], hash, tick: 7 }
+      },
+      0
+    );
+    expect(run.net.session()).toBe(session);
+    expect(run.created.length).toBe(created);
+    expect(run.net.lostSeats()).toEqual([2]);
+  });
 
-    expect(left).toEqual([]);
-    expect(run.links()).toBe(1);
-    expect(run.net.state().net).toBe('reconnecting');
-    expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(true);
+  test('a directory-only suspension reopens on fresh peer traffic without needing a transport join', () => {
+    const run = fixture({ people: 3 });
+    run.seat([0, 2]);
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    run.net.presence(0, [{ slot: 2, state: 'absent' }]);
+    expect(run.net.lostSeats()).toEqual([]);
+    run.clock.now = 6001;
+    run.net.presence(0, [{ slot: 2, state: 'absent' }]);
+    expect(run.net.lostSeats()).toEqual([2]);
+    run.handlers()?.onMessage(Uint8Array.of(1), 2);
+    expect(run.net.lostSeats()).toEqual([]);
+    run.net.presence(0, [{ slot: 2, state: 'present' }]);
+    expect(run.net.state().net).toBe('playing');
+  });
+
+  test('an assembling mesh keeps a connected seat during a stale directory poll before the first confirmation', () => {
+    const run = fixture({
+      people: 3,
+      session: {
+        /** No player has confirmed the first launch tick yet. */
+        stats: () => ({
+          confirmedTick: 0,
+          delay: 0,
+          delayChanges: 0,
+          desyncTick: 0,
+          maxDelay: 0,
+          maxDepth: 0,
+          predicted: 0,
+          received: 0,
+          rejected: 0,
+          resimulated: 0,
+          rollbacks: 0,
+          stalls: 0,
+          tick: 0
+        })
+      }
+    });
+    run.seat([0, 2]);
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    run.clock.now = 9000;
+    run.net.presence(0, [{ slot: 2, state: 'absent' }]);
+    expect(run.net.lostSeats()).toEqual([]);
+  });
+
+  test('only the current directory host offers a stable expiry tick until the directory agrees it', () => {
+    const drops: number[][] = [];
+    const run = fixture({
+      /** Records the host proposal. */
+      onDropExpired: (seat, tick) => {
+        drops.push([seat, tick]);
+      },
+      people: 3,
+      session: { tickMs: 32 }
+    });
+    run.seat([0, 2]);
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    const expired = [{ slot: 2, state: 'expired' }] as const;
+    run.net.presence(0, expired);
+    expect(drops).toEqual([]);
+    run.net.presence(1, expired);
+    run.net.presence(1, expired);
+    expect(drops).toEqual([
+      [2, 12],
+      [2, 12]
+    ]);
+    expect(run.net.departures()).toEqual([]);
+    run.net.depart({ seat: 2, tick: 12 });
+    run.net.presence(1, expired);
+    expect(drops).toHaveLength(2);
   });
 
   test('a leave after the match is over is not a reconnect: the peer left', () => {
@@ -1321,7 +1462,7 @@ describe('createMatchNet: the resume hand-over', () => {
     expect(run.advances()).toBe(2);
   });
 
-  test('a rejoin stays reconnecting until the other hand-over is merged, then plays the same session', () => {
+  test('the surviving page keeps playing through the rejoin hand-over', () => {
     const merged: Uint8Array[] = [];
     const run = fixture({ session: resumable(merged) });
 
@@ -1331,7 +1472,7 @@ describe('createMatchNet: the resume hand-over', () => {
     run.handlers()?.onLeave();
     run.handlers()?.onJoin(JOIN);
 
-    expect(run.net.state().net).toBe('reconnecting');
+    expect(run.net.state().net).toBe('playing');
     expect(run.reliable).toHaveLength(2);
 
     run.handlers()?.onResume(handOver(Uint8Array.of(2), 2));
@@ -1339,6 +1480,19 @@ describe('createMatchNet: the resume hand-over', () => {
     expect(run.net.state().net).toBe('playing');
     expect(merged).toHaveLength(2);
     expect(run.created).toEqual([1]);
+  });
+
+  test('a returning page adopts the continuing group once and consumes each surviving link’s input tail', () => {
+    const merged: Uint8Array[] = [];
+    const run = fixture({ session: resumable(merged) });
+    run.seat([0, 2]);
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    run.handlers()?.onResume({ ...handOver(Uint8Array.of(22)), c: 2, h: 0 }, 2);
+    run.handlers()?.onResume({ ...handOver(Uint8Array.of(33)), c: 2, h: 0 }, 0);
+    expect(merged).toEqual([Uint8Array.of(22), Uint8Array.of(33)]);
+    expect(run.created).toEqual([1, 1]);
+    expect(run.net.isSyncing()).toBe(false);
   });
 
   test('a hand-over the module refuses stops the match', () => {
@@ -1403,7 +1557,7 @@ describe('createMatchNet: the resume hand-over', () => {
     expect(run.failures).toEqual([]);
   });
 
-  test('the checkpoint is written every interval, on a loss and on dispose, and cleared when the device leaves', async () => {
+  test('the checkpoint is written every interval, on a loss and on dispose, and kept when the device leaves', async () => {
     const run = fixture({ session: resumable([]), stored: null });
 
     run.connect();
@@ -1425,8 +1579,8 @@ describe('createMatchNet: the resume hand-over', () => {
 
     run.net.leave();
 
-    expect(run.store.cleared).toBe(1);
-    expect(run.saved).toHaveLength(3);
+    expect(run.store.cleared).toBe(0);
+    expect(run.saved).toHaveLength(4);
   });
 });
 
@@ -1737,7 +1891,7 @@ describe('createMatchNet: rooms of more than two seats', () => {
     run.handlers()?.onJoin({ clientId: 1, peer: 'p2b', slot: 2 });
 
     expect(exported).toEqual([2]);
-    expect(run.net.state().net).toBe('reconnecting');
+    expect(run.net.state().net).toBe('playing');
 
     run.handlers()?.onResume(handOver(Uint8Array.of(3), 2), 2);
 
@@ -1764,7 +1918,7 @@ describe('createMatchNet: rooms of more than two seats', () => {
     run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
     run.handlers()?.onLeave(2, false);
 
-    expect(run.net.state().net).toBe('reconnecting');
+    expect(run.net.state().net).toBe('playing');
 
     run.handlers()?.onDeparture(bye, 2);
     // The same bye forwarded by seat 0 changes nothing.
@@ -1807,7 +1961,7 @@ describe('createMatchNet: rooms of more than two seats', () => {
     expect(run.logs).toContain('warn departure names another tick');
   });
 
-  test('once every other seat has left, the opponent left', () => {
+  test('the last human departure keeps the match ticking to the confirmed verdict', () => {
     const run = fixture();
 
     run.seat([0]);
@@ -1821,11 +1975,13 @@ describe('createMatchNet: rooms of more than two seats', () => {
         0
       );
 
-    expect(run.net.state().net).toBe('left');
+    run.timers[0]?.work();
+    expect(run.net.state().net).toBe('playing');
+    expect(run.advances()).toBeGreaterThan(0);
   });
 
   // spec: docs/specs/game/cpu-players.md#seat
-  test('CPU seats never depart: with two people and three CPUs, the other person leaving is the opponent leaving', () => {
+  test('CPU seats never depart: with two people and three CPUs, the match continues with the remaining CPU bots', () => {
     const run = fixture({ people: 2 });
 
     run.seat([0]);
@@ -1840,25 +1996,19 @@ describe('createMatchNet: rooms of more than two seats', () => {
         0
       );
 
-    expect(run.net.state().net).toBe('left');
+    run.timers[0]?.work();
+    expect(run.net.state().net).toBe('playing');
+    expect(run.advances()).toBeGreaterThan(0);
   });
 
-  test('leaving on purpose sends the departure to every seat and returns it for the directory', () => {
+  test('quitting closes the link and leaves the seat reclaimable', () => {
     const run = fixture();
-
     run.seat([0, 2]);
     run.connect();
     run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
-
-    const offered = run.net.leave();
-
-    expect(offered?.seat).toBe(0);
-    expect(offered?.tick).toBe(12);
-    expect(offered?.bytes).toBeInstanceOf(Uint8Array);
-    const frame = decode(run.reliable.at(-1) ?? new Uint8Array());
-
-    expect('ok' in frame && (frame.value as { k: string }).k).toBe('bye');
-    expect(run.reliableTo.at(-1)).toBeUndefined();
+    expect(run.net.leave()).toEqual({ seat: 1, tick: 12 });
+    expect(run.reliable).toEqual([]);
+    expect(run.linkDisposed()).toBe(1);
   });
 
   test('a leave before the first join names the room seat at tick 0', () => {
@@ -1895,189 +2045,36 @@ describe('createMatchNet: rooms of more than two seats', () => {
   });
 });
 
-describe('createMatchNet: a pending explicit exit', () => {
-  /** A session that hands over per seat (a resumable team session). */
-  const handing = () => ({
-    /** The checkpoint bytes. */
-    checkpoint: () => Uint8Array.of(7),
-    /** The hand-over for one seat. */
-    exportResume: (peer?: number) => Uint8Array.of(peer ?? 99),
-    /** Takes every merge. */
-    mergeResume: () => undefined
-  });
-  /** The active-match record of `room-1` an earlier page wrote. */
-  const RECORD = {
-    [ACTIVE_MATCH_KEY]: JSON.stringify({
-      format: 1,
-      room: 'room-1',
-      versions: VERSIONS
-    })
-  };
-  /** The stored exit of `room-1`. */
-  const stored = (run: ReturnType<typeof fixture>) =>
-    readPendingExit(
-      {
-        /** Reads the fixture's storage. */
-        getItem: (key) => run.storage.get(key) ?? null,
-        /** Removes from it. */
-        removeItem: (key) => run.storage.delete(key),
-        /** Writes to it. */
-        setItem: (key, value) => run.storage.set(key, value)
-      },
-      'room-1'
-    );
-
-  test('a reload then an immediate Escape waits until every seat handed over, then offers the exact tick', async () => {
+describe('createMatchNet: a saved quit', () => {
+  test('a reloaded page can quit immediately before its hand-over arrives', async () => {
     const run = fixture({
       seat: 1,
-      session: handing(),
+      session: resumable([]),
       stored: checkpointOf(1)
     });
-
-    run.seat([0, 2]);
     run.connect();
-
-    // The checkpoint is still loading: the farewell could name a tick behind the others'.
-    expect(run.net.leave()).toBeUndefined();
-    expect(run.net.exitState()).toBe('pending');
-    expect(stored(run)).toEqual({ room: 'room-1', seat: 1 });
-
+    run.handlers()?.onJoin(JOIN);
+    expect(run.net.leave()).toEqual({ seat: 1, tick: 0 });
     await settle();
-    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
-    run.handlers()?.onResume(handOver(Uint8Array.of(1)), 0);
-    run.timers[0]?.work();
-
-    expect(run.net.exitState()).toBe('pending');
-    expect(run.advances()).toBe(0);
-    expect(run.exits).toEqual([]);
-
-    run.handlers()?.onResume(handOver(Uint8Array.of(2)), 2);
-
+    expect(run.exits).toEqual([{ seat: 1, tick: 0 }]);
     expect(run.net.exitState()).toBe('ready');
-    expect(run.exits).toHaveLength(1);
-    expect(run.exits[0]?.tick).toBe(12);
-    const frame = decode(run.reliable.at(-1) ?? new Uint8Array());
-
-    expect('ok' in frame && (frame.value as { k: string }).k).toBe('bye');
-    expect(stored(run)?.tick).toBe(12);
-    expect(stored(run)?.bytes).toBeInstanceOf(Uint8Array);
-    expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(false);
-    expect(run.store.cleared).toBeGreaterThan(0);
-    expect(run.linkDisposed()).toBe(1);
+    expect(run.created).toEqual([]);
   });
 
-  test('a refresh while pending keeps the intent: the next page catches up and offers the exit without a new Escape', async () => {
-    const run = fixture({
-      initial: {
-        ...RECORD,
-        [PENDING_EXIT_KEY + 'room-1']: JSON.stringify({
-          room: 'room-1',
-          seat: 1
-        })
-      },
-      session: handing(),
-      stored: checkpointOf(1)
-    });
-
-    run.seat([0]);
-    run.connect();
-    await settle();
-
-    expect(run.net.exitState()).toBe('pending');
-
-    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
-    run.timers[0]?.work();
-
-    expect(run.advances()).toBe(0);
-
-    run.handlers()?.onResume(handOver(Uint8Array.of(1)), 0);
-
-    expect(run.exits.map(({ tick }) => tick)).toEqual([12]);
-  });
-
-  test('a page that loads with a departure already offered re-offers it, tells the seats again and plays nothing', async () => {
+  test('a stored exit intent is acknowledged without publishing a permanent departure', () => {
     const run = fixture({
       initial: {
         [PENDING_EXIT_KEY + 'room-1']: JSON.stringify({
-          bytes: btoa(String.fromCodePoint(1, 2, 3)),
           room: 'room-1',
-          seat: 1,
+          seat: 2,
           tick: 40
         })
-      },
-      stored: null
+      }
     });
-
     run.connect();
-
-    expect(run.exits).toEqual([
-      { bytes: Uint8Array.of(1, 2, 3), seat: 1, tick: 40 }
-    ]);
-
-    await settle();
-    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
-
-    expect(run.created).toEqual([]);
-    expect(decode(run.reliable.at(-1) ?? new Uint8Array())).toEqual({
-      ok: true,
-      value: { b: Uint8Array.of(1, 2, 3), k: 'bye' }
-    });
-    expect(run.net.leave()?.tick).toBe(40);
-  });
-
-  test('a seat that never played leaves at tick 0 at once, even when the menu recorded its Escape first', async () => {
-    const early = fixture({ seat: 3, stored: null });
-
-    early.connect();
-    await settle();
-
-    expect(early.net.leave()).toEqual({ seat: 3, tick: 0 });
-    expect(early.exits).toEqual([{ seat: 3, tick: 0 }]);
-
-    const menu = fixture({
-      initial: {
-        [PENDING_EXIT_KEY + 'room-1']: JSON.stringify({
-          room: 'room-1',
-          seat: 3
-        })
-      },
-      seat: 3,
-      stored: null
-    });
-
-    menu.connect();
-    await settle();
-
-    expect(menu.exits).toEqual([{ seat: 3, tick: 0 }]);
-    expect(menu.net.exitState()).toBe('ready');
-  });
-
-  test('a page that caught up stays on the fast path, also while it reconnects after going offline', () => {
-    const run = fixture({ initial: RECORD, session: handing() });
-
-    run.seat([0]);
-    run.connect();
-    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
-    run.handlers()?.onResume(handOver(Uint8Array.of(1)), 0);
-    run.network.offline?.();
-
-    expect(run.net.state().net).toBe('reconnecting');
-    expect(run.net.leave()?.tick).toBe(12);
-    expect(run.exits).toHaveLength(1);
-  });
-
-  test('a page that played before (its record names the room) but lost its checkpoint waits for the hand-overs', () => {
-    const run = fixture({ initial: RECORD, session: handing() });
-
-    run.seat([0]);
-    run.connect();
-    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
-
-    expect(run.net.leave()).toBeUndefined();
-
-    run.handlers()?.onResume(handOver(Uint8Array.of(1)), 0);
-
-    expect(run.exits.map(({ tick }) => tick)).toEqual([12]);
+    expect(run.exits).toEqual([{ seat: 2, tick: 40 }]);
+    expect(run.net.leave()).toEqual({ seat: 2, tick: 40 });
+    expect(run.reliable).toEqual([]);
   });
 
   test('the stored exit round-trips; a recorded intent keeps a departure already stored; the acknowledgement clears it', () => {
@@ -2129,6 +2126,10 @@ const fakeRanked = (refuse?: Error) => {
   let settled = false;
   let onSettled: (() => void) | undefined;
   const ranked: NonNullable<MatchNetOptions['ranked']> = {
+    /** Records the unavailable range of signed inputs. */
+    absent: (seat, tick) => {
+      calls.push('absent ' + String(seat) + '@' + String(tick));
+    },
     /** Records the join; refuses with the given error, or settles on the first frame. */
     join: (seat, settle) => {
       calls.push('join ' + String(seat));
@@ -2192,6 +2193,26 @@ describe('createMatchNet: the ranked match (T-528)', () => {
       k: 'rank',
       t: 'r'
     } as never);
+  });
+
+  test('backpressured ranked traffic is retried in order for every link', () => {
+    const ranked = fakeRanked();
+    const run = fixture({ ranked: ranked.ranked });
+    run.seat([0, 2]);
+    run.connect();
+    run.reliableOpen.value = false;
+    run.handlers()?.onJoin(JOIN);
+    run.handlers()?.onRanked({ k: 'rank', t: 'c' });
+    expect(run.reliable).toEqual([]);
+    run.reliableOpen.value = true;
+    run.timers[0]?.work();
+    expect(run.reliableTo).toEqual([0, 0, 2, 2]);
+    expect(
+      run.reliable.map((frame) => {
+        const decoded = decode(frame);
+        return 'ok' in decoded ? (decoded.value as { t: string }).t : undefined;
+      })
+    ).toEqual(['c', 'r', 'c', 'r']);
   });
 
   test('a seat that broke the commit-reveal stops the match before any session', () => {

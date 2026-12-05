@@ -648,3 +648,33 @@ describe('seat ticket for a signed-in player', () => {
     }
   });
 });
+
+// spec: docs/specs/networking/classic-directory.md#seat-absence-and-host-migration
+test('a quit host keeps its encrypted launch and slot while a guest takes ownership', async () => {
+  const rooms: Rooms = [];
+  stubDirectoryFetch(rooms);
+  const profiles = Array.from({ length: 2 }, () => ({
+    href: 'https://botzin.test/en/',
+    storage: memoryStorage(),
+    versions: VERSIONS
+  }));
+  const [first, second] = profiles;
+  if (!first || !second) throw new Error('Missing profiles');
+  const host = createClassicNetwork(first);
+  const guest = createClassicNetwork(second);
+  const room = await host.create('Rejoin', '', 'Host', SETTINGS, HOST_KIT);
+  await guest.join(room.id, '', 'Guest', GUEST_KIT);
+  await Promise.all([host.ready(true), guest.ready(true)]);
+  const launched = await host.start();
+  await guest.poll();
+  const absent = await host.away();
+  expect(absent.away).toBe(true);
+  expect((await guest.poll())?.host).toBe(true);
+  const restored = createClassicNetwork(first);
+  expect((await restored.poll())?.away).toBe(true);
+  const reclaimed = await restored.reclaim();
+  expect(reclaimed.matchUrl).toBe(launched.matchUrl);
+  expect(reclaimed.slot).toBe(0);
+  expect(reclaimed.hostSlot).toBe(1);
+  expect(reclaimed.away).toBeUndefined();
+});

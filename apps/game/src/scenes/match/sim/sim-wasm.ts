@@ -1319,12 +1319,15 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     };
 
     /** Merges the other peer's hand-over, or this peer's own checkpoint, into the session (`botzin_net_resume`). */
-    const mergeResume = (bytes: Uint8Array) => {
+    const mergeResume = (bytes: Uint8Array, localTail = false) => {
+      // Earlier pinned builds restore the elected checkpoint without the optional local tail.
+      if (localTail && !isWasmFunction(exports.botzin_net_restore_local_tail))
+        return undefined;
       const buffer = put(bytes);
 
       try {
         const reason = must(
-          'botzin_net_resume',
+          localTail ? 'botzin_net_restore_local_tail' : 'botzin_net_resume',
           handle,
           buffer.pointer,
           buffer.length
@@ -1480,6 +1483,146 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       }
     };
 
+    /** Receipt signing is optional on earlier pinned simulations. All output buffers are copied before release. */
+    const recovery = !isWasmFunction(exports.botzin_ranked_epoch_begin)
+      ? undefined
+      : {
+          /** Verifies a peer receipt, or keeps it pending until its inputs are confirmed. */
+          add: (client: number, receipt: Uint8Array) => {
+            if (receipt.length !== 76) return 11;
+            const bytes = put(receipt);
+            try {
+              return must(
+                'botzin_ranked_receipt_add',
+                handle,
+                client,
+                bytes.pointer
+              );
+            } finally {
+              release(bytes);
+            }
+          },
+          /** Opens an authored input epoch; the module returns its first tick after the installed history. */
+          begin: (header: string, secret: Uint8Array, epoch: number) => {
+            if (secret.length !== 32) return new SimStepError('replay', 11);
+            const doc = put(new TextEncoder().encode(header));
+            const seed = put(secret);
+            const out = put(new Uint8Array(4));
+            try {
+              const code = must(
+                'botzin_ranked_epoch_begin',
+                handle,
+                doc.pointer,
+                doc.length,
+                seed.pointer,
+                epoch,
+                out.pointer
+              );
+              return code === 0
+                ? new DataView(memory.buffer).getUint32(out.pointer, true)
+                : new SimStepError('replay', code);
+            } finally {
+              release(out);
+              release(seed);
+              release(doc);
+            }
+          },
+          /** Exports only proof material held by the recorder for transfer beside the corresponding history. */
+          exportProof: () => {
+            if (!isWasmFunction(exports.botzin_ranked_proof_export))
+              return undefined;
+            const proof = takeOutgoing(
+              must('botzin_ranked_proof_export', handle)
+            );
+            return proof instanceof Error ? undefined : proof;
+          },
+          /** Stages proofs for re-verification as the fresh recorder replays the survivor's history. */
+          importProof: (proof: Uint8Array) => {
+            if (!isWasmFunction(exports.botzin_ranked_proof_import)) return 13;
+            const bytes = put(proof);
+            try {
+              return must(
+                'botzin_ranked_proof_import',
+                handle,
+                bytes.pointer,
+                bytes.length
+              );
+            } finally {
+              release(bytes);
+            }
+          },
+          /** Registers the public key independently certified for a returning seat. */
+          key: (client: number, epoch: number, key: Uint8Array) => {
+            if (key.length !== 32) return 11;
+            const bytes = put(key);
+            try {
+              return must(
+                'botzin_ranked_epoch_key',
+                handle,
+                client,
+                epoch,
+                bytes.pointer
+              );
+            } finally {
+              release(bytes);
+            }
+          },
+          /** Cuts a disconnected seat at its last certified input tick. Incomplete proof still allows play. */
+          lost: (client: number) => {
+            const out = put(new Uint8Array(4));
+            try {
+              const code = must(
+                'botzin_ranked_peer_lost',
+                handle,
+                client,
+                out.pointer
+              );
+              return {
+                boundary: new DataView(memory.buffer).getUint32(
+                  out.pointer,
+                  true
+                ),
+                code
+              };
+            } finally {
+              release(out);
+            }
+          },
+          /** Returns zero when the recorder has every signature and receipt for this report. */
+          ready: (end: number) => {
+            const out = put(new Uint8Array(6));
+            try {
+              return must(
+                'botzin_ranked_report_ready',
+                handle,
+                end,
+                out.pointer
+              );
+            } finally {
+              release(out);
+            }
+          },
+          /** Signs a tick stamped by this device; zero requests the most recent stamp. */
+          receipt: (tick: number) => {
+            const out = put(new Uint8Array(76));
+            try {
+              const code = must(
+                'botzin_ranked_receipt',
+                handle,
+                tick,
+                out.pointer
+              );
+              return code === 0
+                ? new Uint8Array(
+                    memory.buffer.slice(out.pointer, out.pointer + 76)
+                  )
+                : undefined;
+            } finally {
+              release(out);
+            }
+          }
+        };
+
     /** Tells the module the other peer left. */
     const peerLeft = (peer?: number) => {
       const reason =
@@ -1504,10 +1647,16 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       limit,
       mergeResume,
       outgoing,
+      /** Last gap-free tick authored by the named peer, before neutral fills its absence. */
+      peerContiguous: (seat: number) =>
+        isWasmFunction(exports.botzin_net_peer_contiguous)
+          ? must('botzin_net_peer_contiguous', handle, seat) >>> 0
+          : stats().confirmedTick,
       peerLeft,
       ready,
       receive,
       receiveDeparture,
+      recovery,
       replayMatchId,
       replaySignature,
       replaySignEnd,

@@ -310,7 +310,8 @@ null]` as opaque strings the transport never parses; a malformed triple drops th
     each refused, reported through `onConnectionFailed` and logged at error level with both sides' versions. The reload is logged with the URL up to its fragment, never the room secret (INV-NET-003).
   - **Replay header:** `header.versions: { sim, client, assets }`, opaque strings written by the recorder
     (`packages/sim/src/net/replay.rs`, `ReplayVersions`). Replay format version 2 added them (version 3 added the
-    seats and signatures beside them, T-526; version 4 the departures, T-528); the recorder refuses a header with a blank version when recording
+    seats and signatures beside them, T-526; version 4 the departures, T-528; version 5 the `recovery` section, T-555, written only when a seat was absent, so
+    a match without an absence still writes version 4); the recorder refuses a header with a blank version when recording
     starts, and the validator (`packages/validator/src/replay.rs`) refuses an older-version replay by name and a replay
     with a blank version as malformed, never reading either with defaults.
     The validator reads held release names and sim module hashes from their own `release.json` files. Before creating a match or computing a state hash, it refuses an unknown release by name and refuses a known release that differs from the selected release, naming both. It requires the selected release's sim module hash to equal the engine's build hash. Comparisons are exact. A `dev` replay skips release lookup and retains the build-hash check (T-398). The state hash and every sim value are unchanged. The ADR 0020 start record is the replay header's `start` with its

@@ -5,6 +5,8 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Live multiplayer seat recovery](2026-12-04-live-seat-recovery.md) records the owner decisions, ranked replay evidence and final checks of T-555.
+
 [Main integration](2026-12-03-main-integration.md) records the citation updates, rank migration and scenery checks.
 
 [Browser tab icon](2026-12-03-favicon.md) records the original artwork bundled with the shell.

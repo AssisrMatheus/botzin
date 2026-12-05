@@ -1,4 +1,5 @@
 import type { TrayView, TurnPhase } from '@botzin/snapshot/types';
+import type { SeatPresence } from '@botzin/transport/classic-room';
 
 import { stepUserScale } from '@botzin/ui-behaviours/scale';
 
@@ -80,6 +81,23 @@ export type GameEvent =
   | HudEvent
   | SandboxEvent
   | {
+      /** An expired seat and its removal tick chosen by the current host. */
+      readonly seat: number;
+      readonly tick: number;
+      readonly type: 'match/drop-expired';
+    }
+  | {
+      /** The directory's elected host and stable launch slots. */
+      readonly host: number;
+      readonly seats: readonly SeatPresence[];
+      readonly type: 'match/seat-presence';
+    }
+  | {
+      /** The local seat's confirmed input frontier before its own connection went away. */
+      readonly frontier: number;
+      readonly type: 'match/rank-recover';
+    }
+  | {
       /** The signed replay and claim a ranked match exported at its confirmed verdict (T-528, ADR 0062). */
       readonly report: RankedReport;
       readonly type: 'match/report';
@@ -99,6 +117,24 @@ export type GameEvent =
       readonly bytes?: Uint8Array;
       readonly tick: number;
       readonly type: 'match/left-round';
+    }
+  | {
+      readonly epoch: number;
+      readonly from: number;
+      readonly seat: number;
+      readonly type: 'match/rank-loss';
+    }
+  | {
+      readonly epoch: number;
+      readonly key: string;
+      readonly seat: number;
+      readonly type: 'match/rank-epoch-key';
+    }
+  | {
+      readonly epoch: number;
+      readonly key?: string;
+      readonly to: number;
+      readonly type: 'match/rank-resume';
     }
   | { readonly lap: number; readonly type: 'object/lap' }
   | { readonly type: 'match/leave-round' }
@@ -271,10 +307,11 @@ export type MatchHud = {
 
 /**
  * What the network panel shows of a rollback match (ADR 0006, ADR 0010): the module's own counters, copied. `status`
- * is `waiting` until the other peer joins, then `playing`; `reconnecting` while a lost link is re-established (the
- * match is paused and resumes as the same match), and `left` once the peer departs for good.
+ * is `waiting` until the other peer joins, then `playing`; `reconnecting` while the local device re-establishes its link, and `left` once the peer departs for good.
  */
 export type NetHud = {
+  /** Last shared frontier this seat can attest to the ranked directory. */
+  readonly certifiedTick?: number;
   readonly client: null | number;
   readonly confirmedTick: number;
   readonly delay: number;
@@ -564,6 +601,7 @@ export type GameBus = ReturnType<typeof createGameBus>;
 const sameNet = (a: NetHud | null, b: NetHud) =>
   a !== null &&
   a.client === b.client &&
+  a.certifiedTick === b.certifiedTick &&
   a.confirmedTick === b.confirmedTick &&
   a.delay === b.delay &&
   a.desync === b.desync &&

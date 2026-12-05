@@ -45,7 +45,8 @@ export const createTeamLink = (
   {
     gone: learnedGone,
     now = () => performance.now(),
-    replaced
+    replaced,
+    running
   }: {
     /** A peer announced seats that left the match on purpose, which this link did not know. */
     readonly gone?: (slots: readonly number[]) => void;
@@ -53,6 +54,8 @@ export const createTeamLink = (
     readonly now?: () => number;
     /** A silent holder lost its seat to a newer claimant: the old connection is no longer that seat. */
     readonly replaced?: (peer: string, slot: number) => void;
+    /** The rollback session has established an authoritative live history. */
+    readonly running?: () => boolean;
   } = {}
 ) => {
   const slots = new Map<string, number>();
@@ -67,17 +70,22 @@ export const createTeamLink = (
 
   /** The announcement of this seat, with the departed seats it knows. */
   const hello = () =>
-    encode({ gone: [...departed], k: 'seat', slot: seat.slot });
+    encode({
+      ...(running?.() ? { running: true } : {}),
+      gone: [...departed],
+      k: 'seat',
+      slot: seat.slot
+    });
 
   /** Send a reliable seat announcement after the transport proves room membership. */
   const announce = (peer: string) => transport.send(peer, 'reliable', hello());
 
   /** Fires `ready` once every seat that has not left is held. */
-  const checkReady = () => {
+  const checkReady = (running = false) => {
     if (
       !started &&
       players.size > 0 &&
-      players.size >= seat.count - 1 - departed.size
+      (running || players.size >= seat.count - 1 - departed.size)
     ) {
       started = true;
       ready(players.values().next().value ?? '');
@@ -85,7 +93,7 @@ export const createTeamLink = (
   };
 
   /** Seats `peer` for `slot` (the seat is free). */
-  const take = (peer: string, slot: number) => {
+  const take = (peer: string, slot: number, running = false) => {
     claims.delete(slot);
     players.set(slot, peer);
     slots.set(peer, slot);
@@ -94,7 +102,7 @@ export const createTeamLink = (
     if (started) {
       returned?.(peer, slot);
     } else {
-      checkReady();
+      checkReady(running);
     }
   };
 
@@ -165,19 +173,27 @@ export const createTeamLink = (
       slot < 0 ||
       slot >= seat.count ||
       slot === seat.slot ||
-      departed.has(slot) ||
-      slots.has(peer)
+      departed.has(slot)
     ) {
       return true;
     }
 
+    if (slots.has(peer)) {
+      if (
+        slots.get(peer) === slot &&
+        'running' in value &&
+        value.running === true
+      )
+        checkReady(true);
+      return true;
+    }
     if (players.has(slot)) {
       // A second claimant for a held seat waits for the holder to leave or fall silent.
       claims.set(slot, peer);
       heardAt.set(peer, now());
       sweep();
     } else {
-      take(peer, slot);
+      take(peer, slot, 'running' in value && value.running === true);
     }
 
     return true;

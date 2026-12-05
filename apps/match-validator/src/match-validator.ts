@@ -1,6 +1,8 @@
 import {
   type PendingAward,
+  type RankedAbsence,
   type RankedSeat,
+  type ReplayFacts,
   replayFacts,
   type ValidatorStart
 } from '@botzin/classic-directory/finish';
@@ -92,6 +94,8 @@ type Kept = { code: number; outcome: null | Outcome; report: string };
 
 /** The validator's state, stored under `meta`. */
 type Meta = {
+  /** Immutable evidence from the trusted directory start, retained through all retries and reports. */
+  absences?: RankedAbsence[];
   /** Absent in matches already in flight at upgrade. */
   bots?: number;
   channel: number;
@@ -155,9 +159,9 @@ const replayOf = (value: unknown) =>
 const ofMatch = (
   replay: Uint8Array,
   matchId: string,
-  keys: readonly string[] | undefined
+  keys: readonly string[] | undefined,
+  facts = replayFacts(replay)
 ) => {
-  const facts = replayFacts(replay);
   return (
     facts?.matchId === matchId &&
     facts.keys.length === keys?.length &&
@@ -165,8 +169,76 @@ const ofMatch = (
   );
 };
 
+/**
+ * Checks the bounds the directory clock and expiry decision place on neutral gaps. Rust separately verifies
+ * exact epoch boundaries, keys, signed inputs and neutral samples.
+ */
+// spec: docs/specs/networking/match-validator.md#re-simulation
+const withinWindows = (
+  facts: ReplayFacts,
+  windows: readonly RankedAbsence[]
+) => {
+  for (const [client, from, to] of facts.absences) {
+    const window = windows.find(
+      (entry) => entry.client === client && entry.from === from
+    );
+    if (!window || to > window.maxTo) return false;
+    const drop = facts.departures.find(([seat]) => seat === client)?.[1];
+    if (drop === to && window.drop !== drop) return false;
+  }
+  return windows.every((entry) => {
+    const last = facts.departures.find(
+      ([client]) => client === entry.client
+    )?.[1];
+    if (entry.to === null && last !== undefined && last !== entry.drop)
+      return false;
+    return (
+      entry.drop === undefined ||
+      facts.endTick <= entry.drop ||
+      last === entry.drop
+    );
+  });
+};
+
 /** A per-match public key as the directory forwards it: 64 lower-case hex characters. */
 const KEY = /^[0-9a-f]{64}$/u;
+
+/** Validates server-only tick caps before storing a trusted start, including during rolling upgrades. */
+const validWindows = (raw: unknown, clients: number) =>
+  raw === undefined ||
+  (Array.isArray(raw) &&
+    raw.length <= clients * 64 &&
+    raw.every((value: unknown) => {
+      if (!value || typeof value !== 'object') return false;
+      const { client, drop, from, key, maxTo, to } = value as Record<
+        string,
+        unknown
+      >;
+      return (
+        typeof client === 'number' &&
+        Number.isSafeInteger(client) &&
+        client >= 0 &&
+        client < clients &&
+        typeof from === 'number' &&
+        Number.isSafeInteger(from) &&
+        from >= 1 &&
+        typeof maxTo === 'number' &&
+        Number.isSafeInteger(maxTo) &&
+        maxTo >= from &&
+        maxTo <= 0xffff_ffff &&
+        (to === null ||
+          (typeof to === 'number' &&
+            Number.isSafeInteger(to) &&
+            to >= from &&
+            to <= maxTo)) &&
+        (drop === undefined ||
+          (typeof drop === 'number' &&
+            Number.isSafeInteger(drop) &&
+            drop >= 0 &&
+            drop <= 0xffff_ffff)) &&
+        (key === null || (typeof key === 'string' && KEY.test(key)))
+      );
+    }));
 
 /** A valid replay as the dropped rule reads it: its re-simulated outcome and the departures its header records. */
 type DroppedView = {
@@ -444,11 +516,19 @@ export class MatchValidator {
         report: 'INVALID tick=0 malformed replay',
         tick: 0
       };
-    if (!ofMatch(replay, meta.matchId, meta.keys))
+    const facts = replayFacts(replay);
+    if (!facts || !ofMatch(replay, meta.matchId, meta.keys, facts))
       return {
         code: 1,
         outcome: null,
         report: 'INVALID tick=0 replay of another match',
+        tick: 0
+      };
+    if (!withinWindows(facts, meta.absences ?? []))
+      return {
+        code: 24,
+        outcome: null,
+        report: 'INVALID tick=0 absence outside directory bounds',
         tick: 0
       };
     if (build.sim !== sim.build)
@@ -466,12 +546,26 @@ export class MatchValidator {
       this.env.VALIDATION_DOCUMENTS,
       build
     );
-    let verdict = sim.open(documents, replay, meta.state);
+    const evidence =
+      facts.absences.length && meta.absences?.length
+        ? new TextEncoder().encode(
+            JSON.stringify({
+              absences: meta.absences.map(({ client, from, key, to }) => ({
+                client,
+                from,
+                key,
+                to
+              })),
+              matchId: meta.matchId
+            })
+          )
+        : undefined;
+    let verdict = sim.open(documents, replay, meta.state, evidence);
     if (verdict === 'not-resumed') {
       meta.restarts += 1;
       meta.state = null;
       meta.tick = 0;
-      verdict = sim.open(documents, replay, null);
+      verdict = sim.open(documents, replay, null, evidence);
     } else if (meta.state) meta.resumes += 1;
     if (verdict === 'not-resumed')
       throw new Error('a fresh open cannot fail to resume');
@@ -542,6 +636,7 @@ export class MatchValidator {
       typeof body.seat !== 'number' ||
       !Array.isArray(body.keys) ||
       body.keys.length !== body.seats.length ||
+      !validWindows(body.absences, body.seats.length) ||
       !body.keys.every((key) => typeof key === 'string' && KEY.test(key))
     )
       return answer(400, { error: 'invalid_request' });
@@ -549,6 +644,7 @@ export class MatchValidator {
       return answer(400, { error: 'other_match' });
     const now = Date.now();
     const meta: Meta = {
+      ...(body.absences ? { absences: body.absences } : {}),
       bots: body.bots,
       channel: body.channel,
       collectUntil: now + tunable(this.env.COLLECT_MS, DEFAULTS.COLLECT_MS),

@@ -264,3 +264,7 @@ mechanics checked against GGPO's `DeveloperGuide.md` and `src/lib/ggpo/sync.cpp`
 
 Verdict: **Accepted with changes** (R1, R2, R4, R5, R6, R7, R8, R9), conditional on gates A–D. Not checked:
 whether Botzin's binary matches stock 1.4 on any cited line (T-002, T-006).
+
+## Amendment, 2026-12-04
+
+The owner requires an uninterrupted match on disconnect and quit, including loss of the host. Missing human input becomes neutral as soon as the loss is detected. The player keeps their seat for 150 seconds. The current host publishes a single expiry tick for the surviving peers, which apply the usual bot removal and victory checks. The directory reassigns the host role without changing launch slots. A returning player re-simulates the surviving group's history. [Match recovery](../specs/game/scenes/match.md#reconnecting)

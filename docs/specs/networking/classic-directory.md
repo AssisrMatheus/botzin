@@ -4,7 +4,7 @@
 
 ## Directory and room membership
 
-The browser posts bounded MessagePack frames to the same-origin `/classic-directory` endpoint. Vite serves the development shard. Production routes that path on the game's HTTPS origin to the Worker in `apps/classic-directory`, with its `DIRECTORY` Durable Object binding and migration from `wrangler.jsonc`. The directory holds channel listings, ordered membership, ready votes and the last twenty chat lines in each room and channel. It serves up to 48 concurrent rooms. The host occupies slot zero. Closing the host's room removes its listing. Each seated player keeps the room alive by heartbeating. A waiting room or active round expires 90 seconds after the last attached player's heartbeat. Until then the same profile can reconnect. Expiry releases every seat and deletes the room, its active round and its stored departure records. A directory alarm handles cleanup even when nobody visits the site.
+The browser posts bounded MessagePack frames to the same-origin `/classic-directory` endpoint. Vite serves the development shard. Production routes that path on the game's HTTPS origin to the Worker in `apps/classic-directory`, with its `DIRECTORY` Durable Object binding and migration from `wrangler.jsonc`. The directory holds channel listings, ordered membership, ready votes and the last twenty chat lines in each room and channel. It serves up to 48 concurrent rooms. The host occupies slot zero. Closing the host's room removes its listing. Each seated player keeps the room alive by heartbeating. A waiting room expires 90 seconds after the last attached player's heartbeat; a launched round lives while any of its seats is within its 150-second grace ([Seat absence and host migration](#seat-absence-and-host-migration)). Until then the same profile can reconnect. Expiry releases every seat and deletes the room, its active round and its stored departure records. A directory alarm handles cleanup even when nobody visits the site.
 
 **Storage scope.** Ordinary requests load only the state their operation needs inside the Durable Object
 transaction: room table for `create`, `join` and `list`; the addressed room for room operations; one chat key for
@@ -72,7 +72,36 @@ An installed window and a browser tab share this lease. Opening a new window tra
 Independent browser profiles can play together. Creation and admission also check a digest of the session identity
 in the directory transaction. Leaving the room releases its seat.
 
-Directory membership and the private key persist in the browser profile across refresh and tab transfer. While disconnected the room or match displays a reconnect message in place of its bulletin. Completing the round returns players to their waiting room. An explicit departure in a larger match, or in any round that counts (no CPU seat, more than one player: its report may award points, T-528), keeps every seat in its original position and the room launched until the round finishes: a seat returns first (`rematch`, with its departure tick) and may then leave, which only detaches it; one return never reopens or deletes the room under a seat still playing. The room reopens without the departed seats once every attached seat returned, a counted round's report deletes it, and otherwise it expires with the last attached heartbeat. A returning browser can replay a pending acknowledgement after a disconnection. The room keeps its identity, immutable play mode, host settings, roster and equipment. A fresh vote from each member starts a new round with a new secret.
+Directory membership and the private key persist in the browser profile across refresh and tab transfer. While disconnected the room or match displays a reconnect message in place of its bulletin. Completing the round returns players to their waiting room. An explicit departure in any multi-seat round of more than one player, or in any round that counts (no CPU seat, more than one player: its report may award points, T-528), keeps every seat in its original position and the room launched until the round finishes: a seat returns first (`rematch`, with its departure tick) and may then leave, which only detaches it; one return never reopens or deletes the room under a seat still playing. The room reopens without the departed seats once every seat returned, left or expired, a counted round's report deletes it, and otherwise it ends when every seat's grace ended ([Seat absence and host migration](#seat-absence-and-host-migration)). A returning browser can replay a pending acknowledgement after a disconnection. The room keeps its identity, immutable play mode, host settings, roster and equipment. A fresh vote from each member starts a new round with a new secret.
+
+## Seat absence and host migration
+
+A launched multi-seat round never pauses for the directory, and its slots never change: `slot`, the roster order and
+`departures[].slot` stay fixed until the room reopens. Code: `packages/classic-directory/src/presence.ts`, the `away`,
+`reclaim`, `drop` and `leave` operations in `directory.ts`; constants in `@botzin/transport/classic-room`.
+
+- **Absent.** A seat is `absent` once it quits (`{ op: 'away', launch }`) or once its last request is
+  `SEAT_ABSENT_AFTER_MS` (6 s, four missed 1.5-second polls) old. Every seat of a launched round keeps polling for the
+  whole match, hidden tab included; any request is its heartbeat.
+- **Grace.** An absent seat keeps its slot for `SEAT_GRACE_MS` (150 s), counted from the quit, or from its last request
+  on a heartbeat loss. A quit gets the same grace as a lost link. Within it the seat comes back to the same slot with the
+  same token: a plain request brings back a silent seat; a seat that quit sends `{ op: 'reclaim', launch }` (its menu's
+  polls never reclaim it). A seat that quit may `leave`: its token stops acting at once, and the seat stays `absent`
+  until its grace deadline.
+- **Expired.** When the grace ends the seat is `expired`: it stays in the roster, its token answers
+  `Membership expired`, its player may seat in another room, and it is removed when the room reopens. The directory
+  never ends the match itself; the game decides. The current host records the tick at which the simulation drops the
+  seat with `{ op: 'drop', launch, slot, tick }` (only an expired slot; `Seat still in grace` before). The tick is final:
+  a retry or a later host may send the same tick, any other answers `Seat already dropped`. It appears in `departures`
+  for peers that reconnect.
+- **Host.** The room's host is `hostSlot` (slot 0 in a waiting room). While the round runs, a host that quit, went
+  silent, expired, left or departed for good (a return with its tick) gives the role at once to the lowest `present`
+  slot, on the next request any seat makes. A host that returns at the verdict keeps it, a seat that reclaims does not
+  take it back, and with no present seat it stays where it is. At reopen the host moves to slot 0.
+- **End.** The room reopens once every seat returned, left or expired, and is deleted when every seat expired or left.
+- **Snapshot.** Every snapshot carries `hostSlot` (`host` is `slot === hostSlot`). During a launched multi-seat round it
+  carries `seats: { slot, state, graceMs? }[]` in slot order, with `state` one of `present`, `absent` (with `graceMs`
+  left on the directory clock), `expired` and `returned`, and `away: true` for a seat that quit and has not reclaimed.
 
 ## Live spectators
 
@@ -168,6 +197,32 @@ is advisory and never used; the match end time the awards carry is the directory
   or the secret a report awards nothing (ADR 0062 "Offline"); play is never blocked. The validator itself:
   [`match-validator.md`](match-validator.md).
 
+## Ranked absence evidence
+
+Each ranked round keeps a lease history alongside the public key its seat registered. A game `poll` carries the current
+`launch` and the seat's own last confirmed `frontier`. An explicit `away` records the last available frontier and
+opens the seat's absence. After a missed heartbeat the directory opens it from the last heartbeat before processing
+the next request, including when the next request is the returning seat's own. A reclaim closes it. The returning
+seat can acknowledge a short link loss with `recovering: true` on its first game poll. These operations authenticate
+the same membership token as the seat's key registration. A caller can speak only for its own slot.
+
+In a two-seat registered match, the survivor sends `rankLoss {launch, slot, epoch, from}`, where `from` is the
+first neutral tick following a verified receipt. After adopting the match, the returning seat sends
+`rankResume {launch, epoch, to, key?}`, where `to` is the last neutral tick. It can register a new public key
+for this epoch. Subsequent snapshots carry `rankEpochs` with the slot, epoch and public key. Epoch numbering
+starts at 1. The two operations can arrive in either order. Retries must repeat the original boundary and key.
+
+The directory bounds candidate neutral tick ranges against that seat's recent frontier, the 32 ms tick, and time on
+the directory clock, with 64 ticks of allowance for polling and rollback. An open interval ends at the earlier of the
+report or the grace deadline. The host can register the final drop tick only after expiry. For a delayed expiry
+notification the recorded drop still has to fit the fixed-tick bound at the time of reporting and the validator's
+maximum gap. A drop earlier than the live progress already witnessed before expiry cannot rank. The directory stores up to
+64 intervals per seat. The first match report freezes the registered match ID, keys and independently observed bounds
+in the finished round. The validator receives these over the private service binding. Public finish requests and later
+reports cannot alter the evidence. A verdict just after an abrupt loss can precede the six-second lease timeout.
+A report with such a gap receives HTTP 425 and a MessagePack `{retryAfterMs}` (at most six seconds from its
+first attempt). The caller resubmits its original report at that deadline. It cannot extend the deadline.
+
 ## Live releases
 
 `GET /classic-directory/live-releases` answers `200` with `application/json` and `cache-control: no-store`:
@@ -187,6 +242,8 @@ version ids, never a room, player or key. The deploy workflow reads it to decide
 - `apps/game/src/pages/_spectator-link.ts` creates and reads match invitations.
 - `packages/sim/src/net/solo.rs` records a local host's inputs for late joiners.
 - `packages/classic-directory/src/` handles admission and room commands, CPU seats included (`cpu.test.ts`), and the seat ticket and level gate (`seat-ticket.ts`, `identity.test.ts`).
+- `packages/classic-directory/src/ranked-presence.ts` records authenticated per-seat absence evidence (`presence.test.ts`).
+- `packages/classic-directory/src/presence.ts` decides seat absence, grace, expiry and host migration (`presence.test.ts`, `worker.test.ts`).
 - `apps/classic-directory/src/worker.ts` persists directory updates and finished matches; `services.ts` reaches the
   account and validator workers for the match report (`worker.test.ts`, "match report").
 - `packages/classic-directory/src/finish.ts` decides and carries out the match report (`finish.test.ts`).

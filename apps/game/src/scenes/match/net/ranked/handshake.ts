@@ -47,6 +47,12 @@ export type RankFrame =
   | {
       readonly c: number;
       readonly k: 'rank';
+      readonly p: Uint8Array;
+      readonly t: 'p';
+    }
+  | {
+      readonly c: number;
+      readonly k: 'rank';
       readonly s: readonly (readonly [number, Uint8Array])[];
       readonly t: 's';
     };
@@ -111,6 +117,10 @@ export const readRankFrame = (value: unknown): RankFrame | undefined => {
   if (frame.t === 'r') {
     const n = fixed(frame.n, 32);
     return n ? { c, k: 'rank', n, t: 'r' } : undefined;
+  }
+  if (frame.t === 'p') {
+    const p = fixed(frame.p, 76);
+    return p ? { c, k: 'rank', p, t: 'p' } : undefined;
   }
   if (frame.t === 's' && Array.isArray(frame.s) && frame.s.length <= 4096) {
     const s: (readonly [number, Uint8Array])[] = [];

@@ -28,13 +28,12 @@ to the net session (`ranked` option of `createMatchNet`):
   match never waits on it: a registration that fails or times out (10 s) only leaves the round unranked. A page
   reloaded mid-match registers the same values again, which the directory accepts.
 - **Pump.** After every pump that advanced the loop the net session calls `step` and sends what it returns (the
-  signature exchange below). A paused, exiting or reconnecting match does not pump, so a quit before the verdict never
-  reports.
+  signature exchange below). Remaining players keep pumping during a disconnect or quit.
 - **Verdict.** From the first confirmed `over` tick on (the net session's `observe`), it tells `verdict(overTick,
 latest)` after every pump; the ranked side keeps the first. The claim is read from that snapshot.
 - **Reload.** The settled launch (seat, seed, header seats and the per-match secret) is kept in `localStorage` under
-  `botzin.ranked.v1:<room>` for six hours, so a page reloaded mid-match recreates the same session; it is removed once
-  reported.
+  `botzin.ranked.v1:<room>` for six hours, so a page reloaded mid-match recreates the session from the same seed; it is
+  removed once reported, or once the match can no longer report. A returning page uses its own key for new controls.
 
 ## Commit-reveal at launch
 
@@ -57,9 +56,7 @@ it): no seed every seat agrees on exists. The link routes `{ k: 'rank' }` frames
 
 ## Signed replay
 
-The replay is format version 4 (`docs/research/replay-format.md`): the start record with the seats, every input change,
-a checkpoint every 30 confirmed ticks with each seat's Ed25519 signature, and the agreed departures, so a seat that left
-re-simulates as dropped. Room is reserved for 65 536 ticks and 43 690 input runs per client.
+An uninterrupted round exports replay version 4. It records the seats, input changes, checkpoints every 30 ticks and agreed departures. A ranked round with a gap exports version 5. Its recovery section carries the first and last ticks of each active interval and the seat's signed input receipt at its end. The recorder reserves space for 65 536 ticks and 43 690 input runs per client. [Replay format](../../research/replay-format.md)
 
 ## Signature exchange
 
@@ -74,8 +71,19 @@ this page reports nothing. A seat that comes back on a fresh link gets every loc
 The replay closes on the first whole checkpoint at or after the verdict tick, `E = ceil(over / 30) * 30`, which every
 seat signs as it records, so no tail signature has to be agreed. The report goes once the recorder reached `E` and
 every seat that has not departed has signed it, or after `VERDICT_WAIT_MS` (6 s, inside the results screen's 10 s):
-then it closes on `E` if recorded, else on this seat's signed tail. A departed seat's missing signatures near and after
+then it closes on `E` if recorded, else on this seat's signed tail, and reports only when every required signature
+is held ("Missing evidence"). A departed seat's missing signatures near and after
 its departure are excused by the validator (`DEPARTURE_GRACE`).
+
+## Absence and recovery
+
+A disconnect or quit keeps the round eligible for ranked scoring. During the 150-second grace the simulation applies neutral controls for each absent seat. Its bots remain subject to ordinary damage and victory rules. The replay records the exact ticks covered by each absence. An interval can end on return, expiry or the match verdict.
+
+A returning seat resumes authoring controls with its own registered match key. Each signature covers inputs the player supplied. Restoring the surviving group's history authorizes no signature over another device's reconstruction. The directory supplies its own evidence of the seat's absence directly to the validator. The survivor also sends its existing signatures and input receipts with the match history. The returning page checks those proofs as it rebuilds its recording and can submit the result if the other player later disconnects.
+
+## Missing evidence
+
+The validator checks each claimed absence against the directory evidence for that match and seat, checks that controls throughout the interval are neutral, and verifies the player's signatures on the surrounding active play. Missing evidence prevents a ranked award. The validator re-simulates the full round, including the absent player's bots and any expiry departure, to decide the score.
 
 ## The finish request
 
@@ -90,7 +98,7 @@ transport (INV-NET-004; the transport adds `op` and `versions` to every op), onc
 `seat` is the client id; `kills`, `alive` (`numPlayers`), `dropped` (not connected) and `won` (team is the winner) are
 read from the verdict snapshot and are optimistic only. The answer `{ ok: true, pending: [{ seat, bonus, credits }] }`
 is read by `readPending`; an `{ error }`, a malformed entry, a timeout (15 s), no network or a page without a seat gives
-no points. The menu sends it from the bus event `match/report` and never waits on it.
+no points. If a verdict precedes the missing heartbeat, the directory can answer HTTP 425 with a bounded delay. The page resubmits the same encoded report once. The results screen stays responsive during that wait.
 
 ## Results
 

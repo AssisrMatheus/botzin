@@ -5,8 +5,8 @@ import { type Browser, createBrowser } from './browser.ts';
 import { enterHarness } from './harness-lifecycle.ts';
 
 /** Waits for visible state on an ordinary game page. */
-const until = (page: Browser, predicate: string) =>
-  page.run(['wait', '--fn', predicate, '--timeout', '120000']);
+const until = (page: Browser, predicate: string, timeout = 120000) =>
+  page.run(['wait', '--fn', predicate, '--timeout', String(timeout)]);
 /** Selects a localized menu button by its accessible name. */
 const click = async (page: Browser, name: string) => {
   const label = JSON.stringify(name.toLowerCase());
@@ -56,6 +56,9 @@ async function enterChannel(page: Browser, address: string) {
     "document.body?.innerText.includes('Game content unavailable')";
   for (let attempt = 0; attempt < 3; attempt++) {
     await page.run(attempt ? ['reload'] : ['open', address]);
+    const login = "!!document.querySelector('[data-login-mode]')";
+    await until(page, [available, failed, login].join(' || '));
+    if (await page.evaluate<boolean>(login)) await click(page, 'GUEST');
     await until(page, available + ' || ' + failed);
     if (await page.evaluate<boolean>(available)) {
       await page.run(['set', 'viewport', '640', '480']);
@@ -81,6 +84,8 @@ async function teams(root: string, count: number) {
   const name = 'Teams ' + crypto.randomUUID().slice(0, 8);
   const url = new URL('en/game/', root);
   const sandbox = process.argv.includes('--sandbox');
+  if (['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname))
+    url.searchParams.set('sim', 'dev');
   const takeover = process.argv.includes('--takeover');
   const opened: Browser[] = [];
   const perPlayer = process.argv.includes('--two-bots') ? 2 : 1;
@@ -252,6 +257,12 @@ async function teams(root: string, count: number) {
         guest,
         "document.body.innerText.includes('Connection lost. Rejoining your game')"
       );
+      const during = await host.evaluate<number>(confirmed);
+      console.log('Disconnected guest; survivor confirmed tick', during);
+      await Promise.all(
+        pages.slice(0, -1).map((page) => advances(page, (during ?? 0) + 45))
+      );
+      assert.equal(await host.evaluate<number>(healthRows), count * perPlayer);
     } finally {
       await guest.run(['set', 'offline', 'off']);
     }
@@ -275,42 +286,47 @@ async function teams(root: string, count: number) {
         )
     );
     console.log('PASS chat reached every remaining seat');
-    const absent = process.argv.includes('--exit-reloading') ? pages[1] : null;
-    const reconnecting =
-      "document.body.innerText.includes('Connection lost. Rejoining your game')";
-    const exitIntent =
-      'JSON.parse(localStorage.getItem(' +
-      JSON.stringify('botzin.pendingExit:' + id) +
-      '))';
-    if (absent) {
-      await absent.run(['open', 'about:blank']);
-      await until(host, reconnecting);
-      await guest.run(['reload']);
-      await until(guest, reconnecting);
-    }
+    // The original host closes its tab. The survivors must advance while the directory elects a successor.
+    const membership =
+      "Object.keys(localStorage).filter(k => k.startsWith('botzin.player.v1.') && k.endsWith('.room')).map(k => JSON.parse(localStorage[k])).find(m => m?.launch === " +
+      JSON.stringify(id) +
+      ')?.cached';
+    const checkpoint = await guest.evaluate<number>(confirmed);
+    await host.run(['open', 'about:blank']);
+    await until(guest, membership + '?.hostSlot === 1');
+    await Promise.all(
+      pages.slice(1).map((page) => advances(page, (checkpoint ?? 0) + 60))
+    );
+    await host.run(['open', url.href]);
+    await until(host, round + ' === ' + JSON.stringify(id));
+    await until(host, membership + '?.hostSlot === 1');
+    const migrated = await guest.evaluate<number>(confirmed);
+    await Promise.all(
+      pages.map((page) => advances(page, (migrated ?? 0) + 60))
+    );
+    console.log(
+      'PASS host migrated while play continued; original host rejoined the same round'
+    );
+
     await guest.run(['press', 'Escape']);
     await click(guest, 'Exit level');
-    await click(guest, 'Yes');
-    if (absent) {
-      await until(guest, exitIntent + '?.room === ' + JSON.stringify(id));
-      assert.equal(
-        await guest.evaluate<boolean>(exitIntent + '.tick === undefined'),
-        true
-      );
-      await guest.run(['reload']);
-      await until(guest, reconnecting);
-      assert.equal(
-        await guest.evaluate<boolean>(
-          exitIntent + '?.room === ' + JSON.stringify(id)
-        ),
-        true
-      );
-      await absent.run(['open', url.href]);
-      await until(guest, exitIntent + ' === null');
-      console.log(
-        'PASS a reload preserved the pending exit until the absent seat returned'
-      );
-    }
+    await guest.run(['click', '[role=alertdialog] [data-notice-primary]']);
+    await until(guest, membership + '?.away === true');
+    const away = await host.evaluate<number>(confirmed);
+    await Promise.all(
+      pages.slice(0, -1).map((page) => advances(page, (away ?? 0) + 90))
+    );
+    assert.equal(await host.evaluate<number>(healthRows), count * perPlayer);
+    await click(guest, 'Start');
+    await until(guest, round + ' === ' + JSON.stringify(id));
+    const reclaimed = await host.evaluate<number>(confirmed);
+    await Promise.all(
+      pages.map((page) => advances(page, (reclaimed ?? 0) + 45))
+    );
+    console.log('PASS Exit Level reserved the seat and Start reclaimed it');
+    await guest.run(['press', 'Escape']);
+    await click(guest, 'Exit level');
+    await guest.run(['click', '[role=alertdialog] [data-notice-primary]']);
     const after = await host.evaluate<number>(confirmed);
     await Promise.all(
       pages.slice(0, -1).map((page) => advances(page, (after ?? 0) + 90))
@@ -324,7 +340,8 @@ async function teams(root: string, count: number) {
             healthRows +
               '===' +
               String((count - 1) * perPlayer) +
-              " && document.querySelector('[data-testid=hud-net-desync]')?.textContent==='no'"
+              " && document.querySelector('[data-testid=hud-net-desync]')?.textContent==='no'",
+            180000
           )
         )
     );
@@ -336,7 +353,7 @@ async function teams(root: string, count: number) {
     const states = await Promise.allSettled(
       opened.map((page) =>
         page.evaluate<string>(
-          "document.body?.innerText.slice(-500) ?? 'Loading'"
+          "JSON.stringify(Object.fromEntries([...document.querySelectorAll('[data-testid^=hud-net-]')].map(el => [el.dataset.testid, el.textContent]))) + ' ' + (document.body?.innerText.slice(-500) ?? 'Loading')"
         )
       )
     );

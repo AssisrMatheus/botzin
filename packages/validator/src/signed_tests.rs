@@ -21,18 +21,18 @@ use crate::validate::{ResumeError, Validation, validate, validate_ranked};
 use crate::verdict::{Outcome, Reason, Verdict};
 
 /// The MVP content document.
-const CONTENT: &[u8] = include_bytes!("../../game-schema/fixtures/content.mvp.json");
+pub(crate) const CONTENT: &[u8] = include_bytes!("../../game-schema/fixtures/content.mvp.json");
 /// The sim build the header names; the engine is built with the same id.
-const BUILD: &str = "test-build";
+pub(crate) const BUILD: &str = "test-build";
 /// Ticks the match runs.
-const TICKS: u32 = 2_000;
+pub(crate) const TICKS: u32 = 2_000;
 /// The seats' per-match secrets (the shell draws them at random).
-const SECRETS: [[u8; 32]; 2] = [[0x11; 32], [0x22; 32]];
+pub(crate) const SECRETS: [[u8; 32]; 2] = [[0x11; 32], [0x22; 32]];
 /// The seats' commit-reveal nonces.
-const NONCES: [[u8; 32]; 2] = [[0x33; 32], [0x44; 32]];
+pub(crate) const NONCES: [[u8; 32]; 2] = [[0x33; 32], [0x44; 32]];
 
 /// A flat `.ter` v3 file: every height 0, one material (as `botzin-terrain`'s tests).
-fn flat_terrain() -> Vec<u8> {
+pub(crate) fn flat_terrain() -> Vec<u8> {
     let cells = 256 * 256;
     let mut bytes = vec![3];
 
@@ -45,7 +45,7 @@ fn flat_terrain() -> Vec<u8> {
 }
 
 /// Two clients on opposite teams, one bot each, the default 15 s clock, with `seed`.
-fn setup(seed: [u32; 2]) -> String {
+pub(crate) fn setup(seed: [u32; 2]) -> String {
     format!(
         r#"{{"mapId":"world_1","seed":[{},{}],"settings":{{"turnTimeMs":15000,"playersPerClient":1,"windEnabled":true}},"clients":[{{"id":0,"team":1,"isAdmin":true,"botDef":"Bot01Shape","items":["SingleCannon"]}},{{"id":1,"team":2,"isAdmin":false,"botDef":"Bot01Shape","items":["SingleCannon"]}}]}}"#,
         seed[0], seed[1]
@@ -53,7 +53,7 @@ fn setup(seed: [u32; 2]) -> String {
 }
 
 /// 64 lower-case hex characters.
-fn hex(bytes: &[u8; 32]) -> String {
+pub(crate) fn hex(bytes: &[u8; 32]) -> String {
     bytes.iter().fold(String::new(), |mut out, byte| {
         use core::fmt::Write as _;
 
@@ -63,7 +63,7 @@ fn hex(bytes: &[u8; 32]) -> String {
 }
 
 /// The header document the shell passes to `botzin_net_start_replay`.
-fn header_document(setup: &str, seed: [u32; 2], terrain: &[u8]) -> String {
+pub(crate) fn header_document(setup: &str, seed: [u32; 2], terrain: &[u8]) -> String {
     let seat = |index: usize, account: &str, level: u8| {
         format!(
             r#"{{"key":"{}","account":{account},"level":{level},"commit":"{}","reveal":"{}"}}"#,
@@ -88,16 +88,16 @@ fn header_document(setup: &str, seed: [u32; 2], terrain: &[u8]) -> String {
 
 /// What each seat's script does: on its own aiming turn, it equips its cannon (tray slot 0) and holds fire for ten
 /// ticks a little over a second in.
-struct Script {
+pub(crate) struct Script {
     /// The seat.
-    local: u8,
+    pub(crate) local: u8,
     /// Ticks into the current own turn, `None` off turn.
-    into: Option<u32>,
+    pub(crate) into: Option<u32>,
 }
 
 impl Script {
     /// The input for the next tick.
-    fn next(&mut self, session: &Session) -> ClientInput {
+    pub(crate) fn next(&mut self, session: &Session) -> ClientInput {
         let mut input = neutral(self.local);
         let state = session.state().unwrap();
 
@@ -115,7 +115,7 @@ impl Script {
 }
 
 /// The confirmed tick of a rollback session.
-fn confirmed(session: &Session) -> u32 {
+pub(crate) fn confirmed(session: &Session) -> u32 {
     session.net().unwrap().confirmed_tick()
 }
 
@@ -232,7 +232,7 @@ fn play() -> Played {
 }
 
 /// The documents and manifest the validator holds for [`play`]'s match.
-fn holdings(terrain: &[u8]) -> Manifest {
+pub(crate) fn holdings(terrain: &[u8]) -> Manifest {
     let entry = |bytes: &[u8]| Entry {
         source_sha256: sha256_hex(bytes),
         sha256: sha256_hex(bytes),
@@ -260,7 +260,7 @@ fn check(replay: &[u8], ranked: bool) -> Verdict {
 }
 
 /// The value at `path` (object keys, or array indexes written as numbers) of a decoded replay.
-fn walk<'a>(root: &'a mut Value, path: &[&str]) -> &'a mut Value {
+pub(crate) fn walk<'a>(root: &'a mut Value, path: &[&str]) -> &'a mut Value {
     path.iter().fold(root, |value, step| match value {
         Value::Object(entries) => entries
             .iter_mut()
@@ -273,7 +273,7 @@ fn walk<'a>(root: &'a mut Value, path: &[&str]) -> &'a mut Value {
 }
 
 /// `replay` with `change` applied to its decoded value.
-fn edit(replay: &[u8], change: impl FnOnce(&mut Value)) -> Vec<u8> {
+pub(crate) fn edit(replay: &[u8], change: impl FnOnce(&mut Value)) -> Vec<u8> {
     let mut root = decode(replay).unwrap();
 
     change(&mut root);
@@ -281,7 +281,7 @@ fn edit(replay: &[u8], change: impl FnOnce(&mut Value)) -> Vec<u8> {
 }
 
 /// A binary value's bytes.
-fn binary(value: &mut Value) -> &mut Vec<u8> {
+pub(crate) fn binary(value: &mut Value) -> &mut Vec<u8> {
     match value {
         Value::ArrayBuffer(bytes) => bytes,
         _ => panic!("not binary"),
@@ -289,7 +289,7 @@ fn binary(value: &mut Value) -> &mut Vec<u8> {
 }
 
 /// The invalid verdict's tick and reason.
-fn failure(verdict: Verdict) -> (u32, Reason) {
+pub(crate) fn failure(verdict: Verdict) -> (u32, Reason) {
     match verdict {
         Verdict::Invalid { tick, reason } => (tick, reason),
         Verdict::Valid(outcome) => panic!("valid: {outcome:?}"),

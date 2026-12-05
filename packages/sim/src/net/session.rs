@@ -33,6 +33,7 @@ use super::error::NetError;
 use super::message::{
     MAX_COMMANDS, MAX_FRAMES, MAX_HASHES, NetMessage, decode_command, encode_command,
 };
+use super::recovery::EpochSigner;
 use super::replay::{Recorder, ReplayHeader, ReplayLimits};
 use super::resume::{
     Departure, Resume, decode_departure, decode_resume, encode_departure, encode_resume,
@@ -42,6 +43,8 @@ use crate::hash::state_hash;
 use crate::rollback::SnapshotRing;
 use crate::state_copy::StateCopier;
 use crate::tick::{TickBuffers, tick_with};
+
+pub mod ranked;
 
 /// Checkpoint hashes are exchanged for ticks that are a multiple of this (ADR 0006: every 30 ticks).
 pub const HASH_EVERY: u32 = 30;
@@ -334,9 +337,19 @@ enum Presence {
     /// It left on purpose after its stamped tick `T`, a departure every peer agrees on ([`Departure`]): its real inputs
     /// through `T` count, neutral ones after, and it is removed from the match right after tick `T + 1`.
     Gone(u32),
-    /// It left before the shell could agree on a tick (the match was already over or stopped): what arrived counts,
-    /// every missing input is neutral.
-    Dropped,
+    /// Its link dropped. Received samples count and missing samples are neutral until a hand-over or expiry.
+    Dropped(Option<u32>),
+}
+
+impl Presence {
+    /// The final tick before bot removal, from an explicit farewell or the expiry of an absent seat.
+    const fn departure(self) -> Option<u32> {
+        match self {
+            Self::Here => None,
+            Self::Gone(last) => Some(last),
+            Self::Dropped(deadline) => deadline,
+        }
+    }
 }
 
 /// The input stream and acknowledgements for one authenticated transport peer.
@@ -365,13 +378,13 @@ struct PeerStream {
 impl PeerStream {
     /// The actual sample, or the predicted held state when a sample is late.
     fn input(&self, tick: u32) -> ClientInput {
-        if matches!(self.presence, Presence::Gone(last) if tick > last) {
+        if self.presence.departure().is_some_and(|last| tick > last) {
             return neutral(self.id);
         }
         if let Some(input) = self.inputs.get(tick) {
             return *input;
         }
-        if self.presence == Presence::Dropped {
+        if matches!(self.presence, Presence::Dropped(_)) {
             return neutral(self.id);
         }
         self.inputs
@@ -384,7 +397,7 @@ impl PeerStream {
         match self.presence {
             Presence::Here => self.inputs.contains(tick),
             Presence::Gone(last) => tick > last || self.inputs.contains(tick),
-            Presence::Dropped => true,
+            Presence::Dropped(_) => true,
         }
     }
 
@@ -410,6 +423,10 @@ pub struct NetSession {
     peers: Vec<PeerStream>,
     /// Client ids in simulation input order.
     order: Vec<u8>,
+    /// Launch state for re-simulating a directory expiry delivered after its agreed removal tick.
+    initial: MatchState,
+    /// Fixed tick duration of this launch, reused by recovery.
+    tick_ms: u32,
     /// The latest (possibly speculative) state.
     state: MatchState,
     /// The state one tick earlier, for interpolation.
@@ -456,6 +473,8 @@ pub struct NetSession {
     stats: NetStats,
     /// The replay recorder, once started (T-134).
     recorder: Option<Recorder>,
+    /// The local seat's input-prefix receipt signer of a ranked match, once armed (T-555, [`ranked`]).
+    receipts: Option<EpochSigner>,
     /// The tick the session started at.
     base: u32,
     /// The inputs of every confirmed tick from `base + 1` on as change runs `(first tick, input)`, one list per client
@@ -559,6 +578,8 @@ impl NetSession {
                     commands: Vec::new(),
                 })
                 .collect(),
+            initial: initial.clone(),
+            tick_ms,
             state: initial.clone(),
             prev: initial.clone(),
             ring: SnapshotRing::new(window, initial),
@@ -589,6 +610,7 @@ impl NetSession {
             limit: None,
             stats: NetStats::default(),
             recorder: None,
+            receipts: None,
             base: initial.tick,
             history: (0..clients).map(|_| Vec::with_capacity(runs)).collect(),
             salt: 0,
@@ -911,11 +933,17 @@ impl NetSession {
     pub fn departures(&self) -> Vec<(u8, u32)> {
         self.peers
             .iter()
-            .filter_map(|peer| match peer.presence {
-                Presence::Gone(last) => Some((peer.id, last)),
-                Presence::Here | Presence::Dropped => None,
-            })
+            .filter_map(|peer| Some((peer.id, peer.presence.departure()?)))
             .collect()
+    }
+
+    /// Last gap-free input received from this peer, before neutral fills its absence.
+    #[must_use]
+    pub fn peer_contiguous(&self, id: u8) -> u32 {
+        self.peers
+            .iter()
+            .find(|p| p.id == id)
+            .map_or(self.base, |p| p.contiguous)
     }
 
     /// The stream of client `id`, which must not be the local one.
@@ -959,10 +987,21 @@ impl NetSession {
     /// [`NetError::Message`] when it does not encode.
     // spec: docs/specs/game/scenes/match.md#reconnecting
     pub fn export_resume_to(&mut self, env: &Env<'_>, id: u8) -> Result<Vec<u8>, NetError> {
+        let confirmed = self.confirmed;
         let peer = self.peer_mut(id)?;
 
-        if !peer.live() {
-            return Err(NetError::Setup("the other client left"));
+        match peer.presence {
+            Presence::Here => {}
+            Presence::Gone(_) | Presence::Dropped(Some(_)) => {
+                return Err(NetError::Setup("the other client left"));
+            }
+            Presence::Dropped(None) => {
+                // The hand-over includes the confirmed neutral interval. Resume retransmissions from its end:
+                // the old link's acknowledgement can be thousands of ticks behind the retained input window.
+                peer.presence = Presence::Here;
+                peer.ack = peer.ack.max(confirmed);
+                peer.last_sent = None;
+            }
         }
         let contiguous = peer.contiguous;
 
@@ -987,6 +1026,26 @@ impl NetSession {
     pub fn merge_resume(&mut self, env: &Env<'_>, bytes: &[u8]) -> Result<(), NetError> {
         let resume = decode_resume(bytes, self.base, &self.order)?;
 
+        self.merge_history(env, &resume)?;
+        if resume.tick > self.base
+            && let Ok(index) = self
+                .hash_log
+                .binary_search_by_key(&resume.tick, |(tick, _)| *tick)
+            && self.hash_log.get(index).map(|(_, hash)| *hash) != Some(resume.hash)
+        {
+            return Err(NetError::Setup(
+                "the resumed state differs from the other peer's",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Re-simulates the supplied history. Wire hand-overs verify the resulting hash in `merge_resume`.
+    fn merge_history(&mut self, env: &Env<'_>, resume: &Resume) -> Result<(), NetError> {
+        // A hand-over may teach local inputs this page did not stamp: its receipts stop until a new epoch (T-555).
+        if let Some(signer) = self.receipts.as_mut() {
+            signer.poison();
+        }
         if resume.commands.is_some() != self.is_sandbox() {
             return Err(NetError::Setup(
                 "the hand-over is of another kind of match (sandbox or normal)",
@@ -1061,7 +1120,7 @@ impl NetSession {
             let stamped = self.stamped_through;
             let peer = self.peer_mut(id)?;
 
-            peer.ack = peer.ack.max(local_held.min(stamped));
+            peer.ack = local_held.min(stamped);
         }
         // Ticks simulated straight from the hand-over may have caught up with the stamps; the next stamp lands at
         // the tick after next plus the delay, so the ticks between are written as the held state (ADR 0010, a rise).
@@ -1072,20 +1131,46 @@ impl NetSession {
         }
         self.reconcile(env)?;
         self.advance_confirmed();
-        if resume.tick > self.base
-            && let Ok(index) = self
-                .hash_log
-                .binary_search_by_key(&resume.tick, |(tick, _)| *tick)
-            && self.hash_log.get(index).map(|(_, hash)| *hash) != Some(resume.hash)
-        {
-            return Err(NetError::Setup(
-                "the resumed state differs from the other peer's",
-            ));
-        }
         if fresh {
             self.confirmed_events.clear();
         }
 
+        Ok(())
+    }
+
+    /// Reapplies this active seat's own unacknowledged stamps after adopting the host's loss checkpoint.
+    /// The already agreed prefix stays intact. No other client's column is imported from the discarded history.
+    ///
+    /// # Errors
+    /// Refuses another seat's checkpoint, a malformed history or a gap in this client's input stamps.
+    // spec: docs/specs/game/scenes/match.md#reconnecting
+    pub fn restore_local_tail(&mut self, bytes: &[u8]) -> Result<(), NetError> {
+        let previous = decode_resume(bytes, self.base, &self.order)?;
+        if previous.from != self.local || previous.commands.is_some() != self.is_sandbox() {
+            return Err(NetError::Setup("expected this seat's checkpoint"));
+        }
+        let column = self
+            .order
+            .iter()
+            .position(|id| *id == self.local)
+            .ok_or(NetError::Setup("unknown local seat"))?;
+        let commands = previous.commands.as_deref().unwrap_or_default();
+        let mut cursor = 0;
+        for tick in self.stamped_through.saturating_add(1)..=previous.tick {
+            let input = previous
+                .input_at(column, tick, &mut cursor)
+                .ok_or(NetError::Setup("missing local stamp"))?;
+            self.learn_local(tick, input, commands)?;
+        }
+        let pending = previous
+            .pending
+            .get(column)
+            .ok_or(NetError::Setup("missing local column"))?;
+        for (tick, input) in (previous.tick.saturating_add(1)..).zip(pending.iter().copied()) {
+            if tick > self.stamped_through {
+                self.learn_local(tick, input, commands)?;
+            }
+        }
         Ok(())
     }
 
@@ -1293,9 +1378,72 @@ impl NetSession {
     /// tick already past it; [`NetError::Sim`] when the re-simulation fails.
     // spec: docs/specs/game/scenes/match.md#reconnecting
     pub fn depart_at(&mut self, env: &Env<'_>, id: u8, last: u32) -> Result<(), NetError> {
+        if last < self.confirmed && self.peer_mut(id)?.presence == Presence::Dropped(None) {
+            return self.apply_late_expiry(env, id, last);
+        }
         self.mark_gone(id, last)?;
         self.reconcile(env)?;
         self.advance_confirmed();
+        Ok(())
+    }
+
+    /// Replays an already idle seat's expiry when a delayed directory response arrives past the removal tick.
+    /// Discard signatures over the superseded timeline. Keep the current link and its unconfirmed input buffers.
+    fn apply_late_expiry(&mut self, env: &Env<'_>, id: u8, last: u32) -> Result<(), NetError> {
+        let mut history = self.known();
+        let column = self
+            .order
+            .iter()
+            .position(|client| *client == id)
+            .ok_or(NetError::Setup("unknown peer slot"))?;
+        let runs = history
+            .runs
+            .get(column)
+            .ok_or(NetError::Setup("client column"))?;
+        if last < self.base
+            || runs
+                .iter()
+                .any(|(at, input)| *at > last && *input != neutral(id))
+            || runs
+                .iter()
+                .rev()
+                .find(|(at, _)| *at <= last + 1)
+                .is_some_and(|(_, input)| *input != neutral(id))
+        {
+            return Err(NetError::Setup("a late expiry would discard player input"));
+        }
+        history.gone.push((id, last));
+        let mut corrected = if self.is_observer() {
+            Self::new_observer(&self.initial, self.tick_ms, self.is_sandbox())?
+        } else {
+            Self::new(&self.initial, self.local, self.tick_ms)?
+        };
+        corrected.salt = self.salt;
+        corrected.merge_history(env, &history)?;
+        let frontier = self.state.tick;
+        self.peer_mut(id)?.presence = Presence::Dropped(Some(last));
+        if let Some(recorder) = self.recorder.as_mut()
+            && !recorder.correct_expiry_hashes(last, &corrected.hash_log)
+        {
+            self.recorder = None;
+        }
+        self.state = corrected.state;
+        self.prev = corrected.prev;
+        self.ring = corrected.ring;
+        self.hash_log = corrected.hash_log;
+        self.checkpoints = corrected.checkpoints;
+        self.desync = self.desync.filter(|mismatch| mismatch.tick <= last);
+        self.confirmed_events.clear();
+        while let Some(record) = self.records.pop_front() {
+            self.spare_events.push(record.events);
+        }
+        for peer in &mut self.peers {
+            peer.hashes = PendingHashes::new();
+        }
+        self.commands_dirty = None;
+        for tick in self.confirmed + 1..=frontier {
+            self.simulate_known(env, tick)?;
+        }
         Ok(())
     }
 
@@ -1309,12 +1457,12 @@ impl NetSession {
         let state_tick = self.state.tick;
         let peer = self.peer_mut(id)?;
 
-        match peer.presence {
-            Presence::Gone(known) if known == last => return Ok(()),
-            Presence::Gone(_) => {
-                return Err(NetError::Setup("a departure names another tick"));
-            }
-            Presence::Here | Presence::Dropped => {}
+        if let Some(known) = peer.presence.departure() {
+            return if known == last {
+                Ok(())
+            } else {
+                Err(NetError::Setup("a departure names another tick"))
+            };
         }
         if last.checked_add(1).is_none_or(|lands| lands <= confirmed) {
             return Err(NetError::Setup(
@@ -1324,7 +1472,11 @@ impl NetSession {
         peer.inputs.retain_through(last);
         peer.commands.retain(|(tick, _)| *tick <= last);
         peer.contiguous = peer.contiguous.min(last.max(confirmed));
-        peer.presence = Presence::Gone(last);
+        peer.presence = if matches!(peer.presence, Presence::Dropped(_)) {
+            Presence::Dropped(Some(last))
+        } else {
+            Presence::Gone(last)
+        };
         self.controller.drop_peer(id);
         let lands = last + 1;
 
@@ -1395,7 +1547,11 @@ impl NetSession {
         let peer = self.peer_mut(id)?;
 
         if peer.presence == Presence::Here {
-            peer.presence = Presence::Dropped;
+            // Only the gap-free prefix is shared in a hand-over. An out-of-order tail may have reached just one
+            // surviving peer and cannot become an authoritative input after the sender is gone.
+            peer.inputs.retain_through(peer.contiguous);
+            peer.commands.retain(|(tick, _)| *tick <= peer.contiguous);
+            peer.presence = Presence::Dropped(None);
         }
         self.controller.drop_peer(id);
         self.reconcile(env)?;
@@ -1478,6 +1634,9 @@ impl NetSession {
         self.local_inputs.insert(tick, stamped);
         self.stamped_through = tick;
         self.last_stamped = stamped;
+        if let Some(signer) = self.receipts.as_mut() {
+            signer.absorb(tick, &stamped);
+        }
     }
 
     /// Why the next step would not advance, if it would not: the tick limit, or the rollback window being full
@@ -1611,9 +1770,8 @@ impl NetSession {
             self.simulate_commands(env, tick, &mut outcomes);
         }
         for index in 0..self.peers.len() {
-            let Some(id) = self.peers.get(index).and_then(|peer| match peer.presence {
-                Presence::Gone(last) if last.checked_add(1) == Some(tick) => Some(peer.id),
-                _ => None,
+            let Some(id) = self.peers.get(index).and_then(|peer| {
+                (peer.presence.departure()?.checked_add(1) == Some(tick)).then_some(peer.id)
             }) else {
                 continue;
             };
@@ -1700,7 +1858,8 @@ impl NetSession {
         }
         self.stats.received += 1;
         self.controller.on_message(id, now_ms, message);
-        peer.ack = peer.ack.max(message.ack.min(self.stamped_through));
+        // A receiver rebuilt from a checkpoint can legitimately acknowledge less than before.
+        peer.ack = message.ack.min(self.stamped_through);
         if !sandbox && !message.commands.is_empty() {
             // A normal match never takes a debug command from a peer.
             self.stats.rejected += 1;
@@ -1999,20 +2158,44 @@ impl NetSession {
         if sandbox {
             // Every command of a carried tick goes with its frame, so stop before a tick whose commands do not fit.
             for tick in first..=last {
-                let held = commands_at(&self.local_commands, tick);
-
-                if commands.len() + held.len() > MAX_COMMANDS {
+                let before = commands.len();
+                if tick <= self.confirmed && self.local_inputs.get(tick).is_none() {
+                    let start = self
+                        .command_history
+                        .partition_point(|(at, _, _)| *at < tick);
+                    commands.extend(
+                        self.command_history
+                            .get(start..)
+                            .unwrap_or_default()
+                            .iter()
+                            .take_while(|(at, _, _)| *at == tick)
+                            .filter(|(_, client, _)| *client == self.local)
+                            .map(|(at, _, command)| (*at, command.clone())),
+                    );
+                } else {
+                    commands.extend_from_slice(commands_at(&self.local_commands, tick));
+                }
+                if commands.len() > MAX_COMMANDS {
+                    commands.truncate(before);
                     last = tick - 1;
                     break;
                 }
-                commands.extend(held.iter().cloned());
             }
         }
         let frames = (first..=last)
             .filter_map(|tick| {
-                self.local_inputs.get(tick).map(|input| TickInputs {
+                let input = self.local_inputs.get(tick).copied().or_else(|| {
+                    if tick > self.confirmed {
+                        return None;
+                    }
+                    let column = self.order.iter().position(|id| *id == self.local)?;
+                    let runs = self.history.get(column)?;
+                    let end = runs.partition_point(|(at, _)| *at <= tick);
+                    runs.get(end.checked_sub(1)?).map(|(_, input)| *input)
+                })?;
+                Some(TickInputs {
                     tick,
-                    inputs: vec![*input],
+                    inputs: vec![input],
                 })
             })
             .collect();

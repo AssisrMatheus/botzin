@@ -926,6 +926,10 @@ export const composeMatch = async (
           })),
           identity: modules.rankedIdentity(),
           log,
+          /** Authenticates this recorder's last certified remote input. */
+          loss: (seat, epoch, from) => {
+            bus.emit({ epoch, from, seat, type: 'match/rank-loss' });
+          },
           people,
           /** Hands the registration to the shell, which sends it to the room directory before tick 0 (never awaited). */
           register: (registration) => {
@@ -934,6 +938,10 @@ export const composeMatch = async (
           /** Hands the report to the shell, which sends it to the room directory (never awaited). */
           report: (report) => {
             bus.emit({ report, type: 'match/report' });
+          },
+          /** Authenticates this device's first newly authored input epoch. */
+          resume: (epoch, to) => {
+            bus.emit({ epoch, to, type: 'match/rank-resume' });
           },
           roomId: room.roomId,
           setup,
@@ -944,6 +952,14 @@ export const composeMatch = async (
   // The net session (T-381): the rollback session and its driver exist once the opponent has joined; it owns the
   // match's state (the network status, the active-match record, the failure that stopped it) and the link.
   const matchNet = modules.createMatchNet({
+    ...(context.spectators?.role === 'player'
+      ? {
+          /** Offers one agreed removal tick to the room directory. */
+          onDropExpired: (seat: number, tick: number) => {
+            bus.emit({ seat, tick, type: 'match/drop-expired' });
+          }
+        }
+      : {}),
     /** Publishes the farewell once every input needed to leave is available. */
     onExitReady: ({ bytes, tick }) => {
       bus.emit({
@@ -951,6 +967,10 @@ export const composeMatch = async (
         type: 'match/left-round',
         ...(bytes ? { bytes } : {})
       });
+    },
+    /** Authenticates the returning seat's last connected frontier independently of the replay report. */
+    onRecoverSeat: (frontier) => {
+      bus.emit({ frontier, type: 'match/rank-recover' });
     },
     // The match's durable checkpoint on this device, so a reload or a new tab resumes it (match.md, "Reconnecting").
     ...(room.kind === 'local'
@@ -989,9 +1009,10 @@ export const composeMatch = async (
       }),
     /**
      * Creates the rollback session for the local seat; a ranked match starts from its commit-reveal's seed and records
-     * its signed replay from tick 0 (T-528).
+     * its signed replay from tick 0 (T-528). A `replacement` session recovers from another peer's history: the ranked
+     * side signs only newly authored inputs after its recovery epoch begins (INV-NET-007).
      */
-    createSession: (clientId) => {
+    createSession: (clientId: number, replacement = false) => {
       const setupText = JSON.stringify(
         ranked === undefined ? setup : { ...setup, seed: ranked.seed() }
       );
@@ -1005,7 +1026,8 @@ export const composeMatch = async (
         clientId
       );
 
-      if (!(created instanceof Error)) ranked?.attach(created, setupText);
+      if (!(created instanceof Error))
+        ranked?.attach(created, setupText, replacement);
 
       return created;
     },
@@ -1015,7 +1037,7 @@ export const composeMatch = async (
     halted: () => manualClock || cells.paused,
     log,
     loop: simLoop,
-    // Only people depart: when every other person left, the opponent left, whatever CPU seats remain.
+    // Seat reservations apply to people; the simulation decides when the round ends, including CPU seats.
     people: people.length,
     /** Tells the network panel. */
     publish: (net) => {
@@ -1588,6 +1610,10 @@ export const composeMatch = async (
     disposer.add(
       bus.onEvent((event) => {
         if (event.type === 'match/leave-round') matchNet.leave();
+        if (event.type === 'match/rank-epoch-key')
+          ranked?.epochKey(event.seat, event.epoch, event.key);
+        if (event.type === 'match/seat-presence')
+          matchNet.presence(event.host, event.seats);
         if (event.type === 'match/player-departed') matchNet.depart(event);
       })
     );

@@ -25,7 +25,6 @@
 //! a small CPU budget per call resumes it on a fresh instance (T-530).
 
 use botzin_game_schema::input::ClientInput;
-use botzin_sim::net::delay::{D_MAX, WINDOW};
 use botzin_sim::net::integrity::{
     SeedError, check_seed, chunk_message, key_is_valid, start_digest, verify,
 };
@@ -34,6 +33,8 @@ use serde::Deserialize;
 
 use crate::docs::{Documents, HeldDocuments, Manifest, hex};
 use crate::engine::Engine;
+use crate::evidence::Evidence;
+use crate::recovery;
 use crate::releases::Release;
 use crate::replay::{Chunk, Replay, Run, Signatures, decode_replay};
 use crate::sha::ResumableSha256;
@@ -69,7 +70,7 @@ struct SetupClient {
 /// stamps by at most the input delay and the rollback window, and one more chunk covers the signature that was still
 /// on its way when it left. Every earlier checkpoint must carry its signature like any other seat's.
 // INV-NET-007
-pub const DEPARTURE_GRACE: u32 = WINDOW + D_MAX as u32 + CHUNK_TICKS;
+pub const DEPARTURE_GRACE: u32 = botzin_sim::net::recovery::DEPARTURE_GRACE;
 
 /// A verdict that fails at `tick`.
 const fn invalid(tick: u32, reason: Reason) -> Verdict {
@@ -84,7 +85,8 @@ fn head_checks<E: Engine>(engine: &E, replay: &Replay) -> Result<(), Reason> {
     }
     if replay.seats.is_empty()
         && (replay.signatures != Signatures::Absent
-            || replay.chunks.iter().any(|chunk| chunk.signed))
+            || replay.chunks.iter().any(|chunk| chunk.signed)
+            || replay.recovery.iter().any(|list| !list.is_empty()))
     {
         return Err(Reason::SignaturesUnverifiable);
     }
@@ -198,16 +200,19 @@ fn shape_checks(replay: &Replay) -> Result<(), Reason> {
         }
         previous = Some(*client);
     }
-    Ok(())
+    // Recovery (T-555): each absent seat's signing epochs are well formed.
+    recovery::shape(replay)
 }
 
 /// Whether `client`'s signature of the checkpoint at `tick` may be missing: it left at `last` and the checkpoint is
-/// within [`DEPARTURE_GRACE`] of it or after it (T-528).
+/// within [`DEPARTURE_GRACE`] of it or after it (T-528), or it was absent and the checkpoint is within that grace of
+/// its first absence or after it (T-555; its inputs are then attested by its receipts, [`recovery`]).
 fn departed_by(replay: &Replay, client: u8, tick: u32) -> bool {
     replay
         .departures
         .iter()
         .any(|(id, last)| *id == client && tick > last.saturating_sub(DEPARTURE_GRACE))
+        || recovery::excused_from(replay, client).is_some_and(|from| tick > from)
 }
 
 /// A signed replay's commit-reveal, keys and match id (INV-NET-007, INV-NET-009): the match id the chunk signatures
@@ -316,6 +321,8 @@ struct Cursor {
     current: ClientInput,
     /// The running digest over every input so far; persisted between steps ([`ResumableSha256`]).
     digest: ResumableSha256,
+    /// The digest of the current signing epoch from its first tick (epochs after an absence, T-555); persisted too.
+    segment: ResumableSha256,
 }
 
 impl Cursor {
@@ -325,6 +332,43 @@ impl Cursor {
             next: 0,
             current: neutral(client_id),
             digest: ResumableSha256::new(),
+            segment: ResumableSha256::new(),
+        }
+    }
+
+    /// Rule 5 of [`recovery`] at `tick` for client index `index`: mixes the tick's input into the epoch digest (an
+    /// epoch after an absence restarts it at its first tick) and, at an epoch's last tick, verifies its receipt.
+    fn receipts(
+        &mut self,
+        replay: &Replay,
+        index: usize,
+        tick: u32,
+        match_id: &[u8; 32],
+    ) -> Result<(), Verdict> {
+        let Some(segment) = recovery::segment_at(replay, index, tick) else {
+            return Ok(());
+        };
+        let client = replay.clients.get(index).copied().unwrap_or(0);
+
+        if segment.epoch != 0 {
+            if tick == segment.start {
+                self.segment = ResumableSha256::new();
+            }
+            digest_input(&mut self.segment, tick, &self.current);
+        }
+        if tick != segment.end {
+            return Ok(());
+        }
+        let digest = if segment.epoch == 0 {
+            self.digest.digest()
+        } else {
+            self.segment.digest()
+        };
+
+        if recovery::receipt_verifies(match_id, client, segment, &digest) {
+            Ok(())
+        } else {
+            Err(invalid(tick, Reason::BadReceipt { client }))
         }
     }
 
@@ -337,16 +381,18 @@ impl Cursor {
         digest_input(&mut self.digest, tick, &self.current);
     }
 
-    /// Appends the run index and the digest; the input in force is the last run applied, so it is not written.
+    /// Appends the run index and the digests; the input in force is the last run applied, so it is not written.
     fn write(&self, out: &mut Vec<u8>) {
         put_u32(out, u32::try_from(self.next).unwrap_or(u32::MAX));
         self.digest.write(out);
+        self.segment.write(out);
     }
 
     /// Reads what [`Self::write`] wrote for client `client_id`, whose runs are `runs`.
     fn read(reader: &mut Reader<'_>, client_id: u8, runs: &[Run]) -> Option<Self> {
         let next = usize::try_from(reader.u32()?).ok()?;
         let (digest, rest) = ResumableSha256::read(reader.rest)?;
+        let (segment, rest) = ResumableSha256::read(rest)?;
 
         reader.rest = rest;
         let current = match next.checked_sub(1) {
@@ -358,6 +404,7 @@ impl Cursor {
             next,
             current,
             digest,
+            segment,
         })
     }
 }
@@ -385,13 +432,15 @@ impl Progress {
         }
     }
 
-    /// Steps `engine` through at most `budget` ticks of `replay`, comparing every checkpoint on the way: `Ok(true)`
-    /// once the last tick reproduced, `Ok(false)` when ticks remain, else the failing verdict. Allocates nothing.
+    /// Steps `engine` through at most `budget` ticks of `replay`, comparing every checkpoint on the way and, under
+    /// `match_id` (a signed replay), verifying every receipt of an absent seat's epochs (T-555): `Ok(true)` once the
+    /// last tick reproduced, `Ok(false)` when ticks remain, else the failing verdict. Allocates nothing.
     fn advance<E: Engine>(
         &mut self,
         engine: &mut E,
         replay: &Replay,
         budget: u32,
+        match_id: Option<&[u8; 32]>,
     ) -> Result<bool, Verdict> {
         let last = self.tick.saturating_add(budget).min(replay.end_tick);
 
@@ -402,6 +451,10 @@ impl Progress {
             first.advance(&replay.runs[0], tick);
             second.advance(&replay.runs[1], tick);
             self.tick = tick;
+            if let Some(match_id) = match_id {
+                first.receipts(replay, 0, tick, match_id)?;
+                second.receipts(replay, 1, tick, match_id)?;
+            }
             if let Err(code) = engine.step(tick, &[first.current, second.current]) {
                 return Err(invalid(tick, Reason::TickRefused(code)));
             }
@@ -481,8 +534,10 @@ impl Progress {
 ///
 /// The invalid [`Verdict`] of the first tick that fails.
 pub fn resimulate<E: Engine>(engine: &mut E, replay: &Replay) -> Result<(), Verdict> {
+    let match_id = integrity_head(replay).ok().flatten();
+
     Progress::new(replay)
-        .advance(engine, replay, u32::MAX)
+        .advance(engine, replay, u32::MAX, match_id.as_ref())
         .map(|_| ())
 }
 
@@ -498,6 +553,10 @@ pub const DOCUMENT_BYTES_PER_UNIT: usize = 512;
 
 /// Units one checkpoint's signatures cost (T-530): its two Ed25519 verifications take 190 to 270 µs.
 pub const SIGNATURE_UNITS: u32 = 90;
+
+/// Units one receipt verification costs during the re-simulation (T-555): one Ed25519 verification, half a
+/// checkpoint's two.
+pub const RECEIPT_UNITS: u32 = SIGNATURE_UNITS / 2;
 
 /// Units reading a content image costs ([`crate::content_image`], T-530 attempt 2): decoding the released pack's image
 /// (555 KB), which `sim-derive stage` derives from its JSON once, takes about 1.5 ms in the validator's WebAssembly under
@@ -528,8 +587,14 @@ fn create_units(content: &[u8]) -> u32 {
 /// Bytes that open a persisted [`Validation`] state ([`Validation::export`]).
 const STATE_MAGIC: &[u8; 4] = b"BZVS";
 
-/// The persisted state's format version.
-const STATE_VERSION: u8 = 1;
+/// The persisted state's format version. Version 2 (T-555) binds the directory evidence and persists each cursor's
+/// epoch digest; a version 1 state is not resumed (the host starts the replay again).
+const STATE_VERSION: u8 = 2;
+
+/// The digest a persisted state binds for `evidence`: its document's `SHA-256`, or zeros without evidence.
+fn evidence_digest(evidence: Option<&Evidence>) -> [u8; 32] {
+    evidence.map_or([0; 32], |evidence| evidence.digest)
+}
 
 /// The state hash the replay records at its last checkpoint (0 without one): with the end tick and the checkpoint
 /// count, what ties a persisted state to its replay.
@@ -649,6 +714,8 @@ pub struct Validation {
     progress: Progress,
     /// A ranked validation refuses a valid but unsigned replay ([`Reason::Unsigned`]).
     ranked: bool,
+    /// The directory's absence evidence (T-555), when the host passed it.
+    evidence: Option<Evidence>,
     /// The verdict, once reached.
     verdict: Option<Verdict>,
     /// Units the last step spent.
@@ -709,6 +776,38 @@ impl Validation {
         selected: Option<&Release>,
         ranked: bool,
     ) -> Result<Self, Verdict> {
+        Self::open_with_evidence(
+            engine,
+            manifest,
+            docs,
+            replay_bytes,
+            releases,
+            selected,
+            ranked,
+            None,
+        )
+    }
+
+    /// [`Self::open`] with the directory's absence evidence for the match (T-555; `None`: no seat may have been
+    /// absent).
+    ///
+    /// # Errors
+    ///
+    /// The invalid [`Verdict`] of the first check that fails.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the stepped open of `Self::open` plus the out-of-band evidence"
+    )]
+    pub fn open_with_evidence<E: Engine>(
+        engine: &E,
+        manifest: Manifest,
+        docs: HeldDocuments,
+        replay_bytes: &[u8],
+        releases: &[Release],
+        selected: Option<&Release>,
+        ranked: bool,
+        evidence: Option<Evidence>,
+    ) -> Result<Self, Verdict> {
         let replay =
             decode_replay(replay_bytes).map_err(|part| invalid(0, Reason::Malformed(part)))?;
 
@@ -731,6 +830,7 @@ impl Validation {
             },
             match_id: None,
             ranked,
+            evidence,
             verdict: None,
             spent: 0,
         })
@@ -787,6 +887,23 @@ impl Validation {
         replay_bytes: &[u8],
         state: &[u8],
     ) -> Result<Self, ResumeError> {
+        Self::resume_with_evidence(engine, manifest, docs, replay_bytes, state, None)
+    }
+
+    /// [`Self::resume`] with the directory's absence evidence the validation was opened with (T-555): the state binds
+    /// its digest, so other evidence (or none instead of some) is not resumed.
+    ///
+    /// # Errors
+    ///
+    /// Why the state cannot be resumed; start again with [`Self::open_with_evidence`].
+    pub fn resume_with_evidence<E: Engine>(
+        engine: &mut E,
+        manifest: Manifest,
+        docs: &Documents<'_>,
+        replay_bytes: &[u8],
+        state: &[u8],
+        evidence: Option<Evidence>,
+    ) -> Result<Self, ResumeError> {
         let replay = decode_replay(replay_bytes).map_err(ResumeError::Replay)?;
         let bad = || ResumeError::State("not a state of this replay");
         let mut reader = Reader { rest: state };
@@ -797,6 +914,11 @@ impl Validation {
             return Err(ResumeError::State("not a validation state"));
         }
         let ranked = reader.u8().ok_or_else(bad)? != 0;
+        let bound = reader.bytes(32).ok_or_else(bad)?;
+
+        if bound != evidence_digest(evidence.as_ref()).as_slice() {
+            return Err(ResumeError::State("the state was made with other evidence"));
+        }
         let end_tick = reader.u32().ok_or_else(bad)?;
         let chunks = reader.u32().ok_or_else(bad)?;
         let last_hash = reader
@@ -868,6 +990,7 @@ impl Validation {
             match_id,
             progress,
             ranked,
+            evidence,
             verdict: None,
             spent: 0,
         })
@@ -888,6 +1011,7 @@ impl Validation {
         out.extend_from_slice(STATE_MAGIC);
         out.push(STATE_VERSION);
         out.push(u8::from(self.ranked));
+        out.extend_from_slice(&evidence_digest(self.evidence.as_ref()));
         put_u32(out, self.replay.end_tick);
         put_u32(
             out,
@@ -1043,6 +1167,12 @@ impl Validation {
         let Some(match_id) = self.match_id else {
             return Ok(Some(Phase::Create));
         };
+
+        if chunk == 0 {
+            // Recovery (T-555): the absences, their evidence, the epoch keys and the receipts' presence; cheap, before
+            // any signature is verified.
+            recovery::check(&self.replay, &match_id, self.evidence.as_ref())?;
+        }
         let mut next = chunk;
 
         while let Some(checkpoint) = self.replay.chunks.get(next) {
@@ -1079,18 +1209,39 @@ impl Validation {
 
     /// Re-simulates the ticks the budget affords: `None` while ticks remain, else the verdict.
     fn simulate<E: Engine>(&mut self, engine: &mut E, budget: &mut Budget) -> Option<Verdict> {
+        let before = self.progress.tick;
+        let cost = |ticks: u32| {
+            ticks.saturating_mul(TICK_UNITS).saturating_add(
+                recovery::receipts_within(&self.replay, before, ticks)
+                    .saturating_mul(RECEIPT_UNITS),
+            )
+        };
         let ticks = if budget.left == 0 && budget.spent == 0 {
             1
         } else {
-            budget.left / TICK_UNITS
+            // A tick that ends an epoch also verifies its receipt: fewer ticks fit then.
+            let mut ticks = budget.left / TICK_UNITS;
+
+            while ticks > 0 && cost(ticks) > budget.left {
+                let over = cost(ticks) - budget.left;
+
+                ticks = ticks.saturating_sub(over.div_ceil(TICK_UNITS).max(1));
+            }
+            // A step always does its first piece of work, even one tick that costs more than the budget.
+            if ticks == 0 && budget.spent == 0 {
+                1
+            } else {
+                ticks
+            }
         };
 
         if ticks == 0 {
             return None;
         }
-        let before = self.progress.tick;
-        let done = self.progress.advance(engine, &self.replay, ticks);
-        let stepped = (self.progress.tick - before).saturating_mul(TICK_UNITS);
+        let done = self
+            .progress
+            .advance(engine, &self.replay, ticks, self.match_id.as_ref());
+        let stepped = cost(self.progress.tick - before);
 
         budget.left = budget.left.saturating_sub(stepped);
         budget.spent = budget.spent.saturating_add(stepped.max(1));
@@ -1162,10 +1313,15 @@ pub fn validate_with_releases<E: Engine>(
         releases,
         selected,
         false,
+        None,
     )
 }
 
-/// [`Validation::open`] and steps without a budget to the verdict.
+/// [`Validation::open_with_evidence`] and steps without a budget to the verdict.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the arguments of `Validation::open_with_evidence`, which it forwards"
+)]
 fn run_to_end<E: Engine>(
     engine: &mut E,
     manifest: &Manifest,
@@ -1174,8 +1330,9 @@ fn run_to_end<E: Engine>(
     releases: &[Release],
     selected: Option<&Release>,
     ranked: bool,
+    evidence: Option<&Evidence>,
 ) -> Verdict {
-    let mut validation = match Validation::open(
+    let mut validation = match Validation::open_with_evidence(
         engine,
         manifest.clone(),
         HeldDocuments::copy(docs),
@@ -1183,6 +1340,7 @@ fn run_to_end<E: Engine>(
         releases,
         selected,
         ranked,
+        evidence.cloned(),
     ) {
         Ok(validation) => validation,
         Err(verdict) => return verdict,
@@ -1228,6 +1386,32 @@ pub fn validate_ranked<E: Engine>(
     releases: &[Release],
     selected: Option<&Release>,
 ) -> Verdict {
+    validate_ranked_with_evidence(
+        engine,
+        manifest,
+        docs,
+        replay_bytes,
+        releases,
+        selected,
+        None,
+    )
+}
+
+/// [`validate_ranked`] with the directory's absence evidence for the match (T-555; contract
+/// `docs/research/replay-format.md#ranked-recovery-t-555`): a seat may have been absent, filled with neutral inputs, when the directory
+/// attests every absence and the seat signed every input outside them (chunk signatures, or the receipts of its
+/// signing epochs). Without evidence it is [`validate_ranked`].
+// spec: docs/specs/networking/match-validator.md#absence-and-recovery
+// INV-NET-007, INV-NET-009, ADR 0062
+pub fn validate_ranked_with_evidence<E: Engine>(
+    engine: &mut E,
+    manifest: &Manifest,
+    docs: &Documents<'_>,
+    replay_bytes: &[u8],
+    releases: &[Release],
+    selected: Option<&Release>,
+    evidence: Option<&Evidence>,
+) -> Verdict {
     run_to_end(
         engine,
         manifest,
@@ -1236,6 +1420,7 @@ pub fn validate_ranked<E: Engine>(
         releases,
         selected,
         true,
+        evidence,
     )
 }
 

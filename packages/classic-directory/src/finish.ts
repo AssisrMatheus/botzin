@@ -1,6 +1,11 @@
 import { decode } from '@botzin/codec/msgpack';
+import { SEAT_ABSENT_AFTER_MS } from '@botzin/transport/classic-room';
 
 import type { Room, Rooms } from './directory.ts';
+
+import { graceEndsAt, tracksPresence } from './presence.ts';
+import { absenceWindows, type RankedAbsence } from './ranked-presence.ts';
+export type { RankedAbsence } from './ranked-presence.ts';
 
 /**
  * The match report at the confirmed verdict (`op: 'finish'`, T-528; ADR 0062 section 4, steps 1 and 2): the first
@@ -57,6 +62,8 @@ export type FinishedMatch = {
 /** What the transaction decided for a report. */
 export type FinishPlan =
   | {
+      /** Directory-witnessed missing input windows for this launch. */
+      absences?: RankedAbsence[];
       bots: number;
       channel: number;
       claim: ClaimSeat[];
@@ -81,7 +88,8 @@ export type FinishPlan =
       seat: number;
     }
   | { kind: 'none' }
-  | { kind: 'repeat'; pending: PendingAward[] };
+  | { kind: 'repeat'; pending: PendingAward[] }
+  | { kind: 'retry'; retryAfterMs: number };
 
 /** A validated report. */
 export type FinishReport = {
@@ -98,6 +106,8 @@ export type FinishReport = {
  * `null` when a seat did not register or the seats registered different match ids (the round is then unranked).
  */
 export type FinishRound = {
+  /** Frozen records read only from the directory on first report. */
+  absences?: RankedAbsence[];
   bots: number;
   channel: number;
   keys: null | RegisteredKey[];
@@ -154,6 +164,8 @@ export type RegisteredKey = { commit: string; key: string };
 
 /** What a ranked first report starts in the validator. */
 export type ValidatorStart = {
+  /** Trusted witness windows for this match ID and these registered keys. */
+  absences?: RankedAbsence[];
   /** Bots per client at launch. */
   bots: number;
   /** The room's channel: ADR 0062 `room`. */
@@ -259,16 +271,57 @@ const hexOf = (bytes: ArrayBuffer) =>
 
 /** What the directory and the validator read from a replay's header: its match id and the seats it was signed for. */
 export type ReplayFacts = {
+  /** Untrusted replay claims, used only to decide whether to await an elapsed heartbeat. */
+  absences: [number, number, number][];
   clients: number[];
   /** Each seat's seed commitment, lower-case hex (`''` when absent). */
   commits: string[];
   /** The departures the replay records, `[client, last]` (`header.end.departures`; T-528). */
   departures: [number, number][];
+  /** Replay end tick, untrusted until validation. */
+  endTick: number;
   /** Each seat's per-match public key, lower-case hex (`''` when absent). */
   keys: string[];
   /** Lower-case hex of `signatures.matchId`; `null` for an unsigned replay. */
   matchId: null | string;
   seats: { account: null | string; level: number }[];
+};
+
+/** Reads the neutral gaps between the v5 replay's reported receipt epochs. The WASM validator checks the full shape. */
+const gapsOf = (
+  recovery: unknown,
+  end: number | undefined,
+  departures: unknown
+): [number, number, number][] => {
+  if (!Array.isArray(recovery) || !Number.isSafeInteger(end)) return [];
+  const gaps: [number, number, number][] = [];
+  for (const [client, segments] of recovery.entries()) {
+    if (!Array.isArray(segments)) continue;
+    const drop = Array.isArray(departures)
+      ? (departures.find(
+          (pair: unknown) => Array.isArray(pair) && pair[0] === client
+        ) as number[] | undefined)
+      : undefined;
+    for (const [i, segment] of segments.entries()) {
+      if (!Array.isArray(segment)) continue;
+      if (typeof segment[2] !== 'number') continue;
+      const from = segment[2] + 1;
+      const next: unknown = segments[i + 1];
+      const to = Array.isArray(next)
+        ? typeof next[1] === 'number'
+          ? next[1] - 1
+          : undefined
+        : (drop?.[1] ?? end);
+      if (
+        typeof to === 'number' &&
+        Number.isSafeInteger(from) &&
+        Number.isSafeInteger(to) &&
+        from <= to
+      )
+        gaps.push([client, from, to]);
+    }
+  }
+  return gaps;
 };
 
 /**
@@ -281,13 +334,15 @@ export const replayFacts = (replay: Uint8Array): null | ReplayFacts => {
   if (decoded instanceof Error) return null;
   const root = decoded.value as null | {
     header?: {
-      end?: { departures?: unknown };
+      end?: { departures?: unknown; tick?: number };
       start?: { clients?: unknown; seats?: unknown };
     };
+    recovery?: unknown;
     signatures?: unknown;
   };
   const start = root?.header?.start;
   const departures = root?.header?.end?.departures;
+  const end = root?.header?.end?.tick;
   const signatures = root?.signatures as
     null | undefined | { matchId?: unknown };
   if (
@@ -308,6 +363,7 @@ export const replayFacts = (replay: Uint8Array): null | ReplayFacts => {
     level: typeof level === 'number' ? level : 0
   }));
   return {
+    absences: gapsOf(root.recovery, end, departures),
     clients: start.clients as number[],
     commits: fields.map(({ commit }) => bytes(commit)),
     departures: Array.isArray(departures)
@@ -319,6 +375,7 @@ export const replayFacts = (replay: Uint8Array): null | ReplayFacts => {
             : []
         )
       : [],
+    endTick: typeof end === 'number' ? end : 0,
     keys: fields.map(({ key }) => bytes(key)),
     matchId:
       signatures && signatures.matchId instanceof ArrayBuffer
@@ -349,13 +406,15 @@ const VALIDATED_PLAYERS = 2;
  * "Offline": no awards, play goes on).
  */
 // spec: docs/specs/networking/classic-directory.md#ranked-key-registration
-export const roundOf = (room: Room): FinishRound => {
+export const roundOf = (room: Room, now = Date.now()): FinishRound => {
   const registered = room.players.map(({ rankKey }) => rankKey);
   const [first] = registered;
   const agreed =
     first !== undefined &&
     registered.every((entry) => entry?.matchId === first.matchId);
+  const absences = agreed ? absenceWindows(room, now) : [];
   return {
+    ...(absences.length ? { absences } : {}),
     bots: room.settings.bots,
     channel: room.settings.channel,
     keys: agreed
@@ -402,7 +461,8 @@ const ofRound = (round: FinishRound, facts: null | ReplayFacts) =>
 // spec: docs/specs/networking/classic-directory.md#match-report-and-awards
 export const rankedSeats = (
   round: FinishRound,
-  report: FinishReport
+  report: FinishReport,
+  facts = replayFacts(report.replay)
 ): null | RankedSeat[] => {
   const { seats } = round;
   if (
@@ -411,7 +471,6 @@ export const rankedSeats = (
     report.claim.botsPerClient !== round.bots
   )
     return null;
-  const facts = replayFacts(report.replay);
   if (facts === null || !ofRound(round, facts)) return null;
   if (
     facts.matchId !== report.matchId ||
@@ -450,6 +509,7 @@ const firstPlan = (
   seat: number,
   seats: RankedSeat[]
 ): FinishPlan => ({
+  ...(match.round.absences ? { absences: match.round.absences } : {}),
   bots: match.round.bots,
   channel: match.round.channel,
   claim: report.claim.seats,
@@ -518,12 +578,46 @@ export const claimFinish = (
   const room = rooms.find((entry) => entry.id === report.room);
   if (!room) throw new Error('Room expired');
   const seat = room.players.findIndex(
-    (member) => !member.detached && member.token === report.token
+    (member, index) =>
+      member.token === report.token &&
+      (room.reportingSeat === index ||
+        (!member.detached &&
+          !member.left &&
+          (!tracksPresence(room) ||
+            member.returned ||
+            now < graceEndsAt(member))))
   );
   if (seat < 0) throw new Error('Membership expired');
   if (room.launch === null || !counts(room)) return { kind: 'none' };
-  const round = roundOf(room);
-  const seats = rankedSeats(round, report);
+  const round = roundOf(room, now);
+  const facts = replayFacts(report.replay);
+  const seats = rankedSeats(round, report, facts);
+  if (
+    seats &&
+    facts?.absences.some(([client, first, last]) => {
+      const member = room.players[client];
+      return (
+        client !== seat &&
+        member?.rankedPresence &&
+        !round.absences?.some(
+          (span) =>
+            span.client === client &&
+            span.from === first &&
+            last <= (span.to ?? span.maxTo) &&
+            (!facts.departures.some(
+              ([slot, tick]) => slot === client && tick === last
+            ) ||
+              span.drop === last)
+        )
+      );
+    })
+  ) {
+    // Keep the room/lease in storage so the next request can witness an abrupt loss near the verdict.
+    room.reportDeadline ??= now + SEAT_ABSENT_AFTER_MS;
+    room.reportingSeat ??= seat;
+    if (room.reportDeadline > now)
+      return { kind: 'retry', retryAfterMs: room.reportDeadline - now };
+  }
   rooms.splice(rooms.indexOf(room), 1);
   const match: FinishedMatch = {
     at: now,
@@ -554,7 +648,7 @@ export const settleFinish = async (
   plan: FinishPlan,
   services: FinishServices | undefined
 ): Promise<PendingAward[]> => {
-  if (plan.kind === 'none') return [];
+  if (plan.kind === 'none' || plan.kind === 'retry') return [];
   if (plan.kind === 'repeat') return plan.pending;
   if (!services) return [];
   if (plan.kind === 'later') {
@@ -594,6 +688,7 @@ export const settleFinish = async (
   if (awards.length === 0) return [];
   try {
     await services.startValidator({
+      ...(plan.absences ? { absences: plan.absences } : {}),
       bots: plan.bots,
       channel: plan.channel,
       endedAt: plan.endedAt,

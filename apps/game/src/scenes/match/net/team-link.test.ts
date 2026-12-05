@@ -129,7 +129,11 @@ test('a seat that left is not waited for, never held again, and announced to eve
 
   team.announce('b');
 
-  expect(sent.at(-1)?.frame).toEqual({ gone: [3], k: 'seat', slot: 0 });
+  expect(sent.at(-1)?.frame).toEqual({
+    gone: [3],
+    k: 'seat',
+    slot: 0
+  });
 
   // A peer naming a departure this link did not know: the seat is dropped and the session is told.
   const holder = team.players.get(2);
@@ -140,4 +144,18 @@ test('a seat that left is not waited for, never held again, and announced to eve
   expect(gone).toEqual([[2]]);
   expect(team.players.has(2)).toBe(false);
   expect(team.departed()).toEqual([3, 2]);
+});
+
+// spec: docs/specs/game/scenes/match.md#reconnecting
+test('a replacement page joins a running team even when another seat is still missing', () => {
+  const { transport } = recorder();
+  const ready: string[] = [];
+  const team = createTeamLink(transport, { count: 4, slot: 2 }, (peer) => {
+    ready.push(peer);
+  });
+  team.consume(
+    'survivor',
+    encode({ gone: [], k: 'seat', running: true, slot: 1 })
+  );
+  expect(ready).toEqual(['survivor']);
 });

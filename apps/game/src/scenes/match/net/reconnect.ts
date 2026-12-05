@@ -34,9 +34,8 @@ export const timeoutTimer: SetTimer = (work, afterMs) => {
 };
 
 /**
- * Creates the reconnect schedule. `rebuild` replaces the link with a fresh one. There is no deadline: a lost match
- * keeps trying until the peer is back, this device leaves on purpose or the match ends (owner rule, 2026-11-24: a
- * managed match is never forfeited by a time limit). Nothing runs until `lost`.
+ * Creates the reconnect schedule. `rebuild` replaces the link with a fresh one. The session owns membership
+ * deadlines and stops retries when this device leaves or the round ends.
  */
 export const createReconnect = ({
   random = Math.random,

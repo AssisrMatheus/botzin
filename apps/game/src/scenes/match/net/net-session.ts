@@ -5,7 +5,11 @@ import type { Logger } from '@botzin/log/logger';
 // rollback, the prediction and the desync check are inside the module the session wraps.
 import type { RenderSnapshot } from '@botzin/snapshot/types';
 
-import { decode } from '@botzin/codec/msgpack';
+import { decode, encode } from '@botzin/codec/msgpack';
+import {
+  SEAT_GRACE_MS,
+  type SeatPresence
+} from '@botzin/transport/classic-room';
 
 import type { RecordStorage } from '../../../engine/versions/active-match.ts';
 import type { Versions } from '../../../engine/versions/versions.ts';
@@ -26,7 +30,6 @@ import type { RankedMatch } from './ranked/ranked-match.ts';
 import { createStore } from '../../../engine/store.ts';
 import {
   clearActiveMatch,
-  readActiveMatch,
   writeActiveMatch
 } from '../../../engine/versions/active-match.ts';
 import { MAX_FRAME_MS } from '../sim/sim-loop.ts';
@@ -62,6 +65,9 @@ export const CHECKPOINT_MS = 2000;
  * link that went away, or sent before the other page could read it, is not waited for forever.
  */
 export const SYNC_RETRY_MS = 3000;
+/** Cached probes restore a silent channel whose rollback session stopped sending inputs for the absent seat. */
+const LINK_PROBE = encode({ k: 'resume', probe: 'ping' });
+const LINK_ANSWER = encode({ k: 'resume', probe: 'pong' });
 
 /**
  * How recently the link must have heard the opponent to count as working, in milliseconds: a working link is never
@@ -92,7 +98,10 @@ export type MatchNetOptions = {
     readonly session: NetSession;
   }) => MatchNetDriver;
   /** Creates the rollback session as `clientId`, or the error that refused it. */
-  readonly createSession: (clientId: number) => Error | NetSession;
+  readonly createSession: (
+    clientId: number,
+    replacement?: boolean
+  ) => Error | NetSession;
   /** Whether the debug build measures the pump (`performance` marks). */
   readonly debugPerformance: boolean;
   /** Stops the match with the failure (the sim loop's `fail`). */
@@ -108,17 +117,14 @@ export type MatchNetOptions = {
   readonly network?: NetworkEvents;
   /** The clock, in milliseconds (a test seam; the page's `performance.now`). */
   readonly now?: () => number;
-  /**
-   * Called once for every seat that left the match on purpose, whatever told this side (the seat itself, a third seat
-   * forwarding it, the directory, a hand-over or the checkpoint).
-   */
+  /** Reports the seat and final tick once the simulation has accepted its permanent departure. */
   readonly onDeparture?: (departure: SeatDeparture) => void;
-  /**
-   * Called once this device's explicit exit is safe to publish (its farewell can no longer name a tick behind inputs
-   * its peers hold): at once from `leave` on the fast path, later for a pending exit, and again at `connect` for a
-   * departure stored by an earlier page and not acknowledged yet (spec: match.md, "Reconnecting").
-   */
+  /** The managed round's host offers an expired seat's removal tick to the directory. */
+  readonly onDropExpired?: (seat: number, tick: number) => void;
+  /** Tells the menu that this device closed its match link and saved its checkpoint. */
   readonly onExitReady?: (departure: OfferedDeparture) => void;
+  /** Authenticates this seat's return to the directory with its last pre-loss confirmed tick. */
+  readonly onRecoverSeat?: (frontier: number) => void;
   /**
    * Calls `hidden` when the page is hidden or torn down, so the checkpoint is written then; returns the unsubscribe (a
    * test seam; the window's `pagehide` and the document's `visibilitychange`).
@@ -138,10 +144,21 @@ export type MatchNetOptions = {
    * session is created, the chunk signatures exchanged after each pump, and the report at the confirmed verdict. Absent
    * for a match that awards nothing (CPU seats, a sandbox, one person; ADR 0062).
    */
-  readonly ranked?: Pick<
-    RankedMatch,
-    'join' | 'receive' | 'rejoin' | 'settled' | 'step' | 'verdict'
-  >;
+  readonly ranked?: Partial<
+    Pick<
+      RankedMatch,
+      | 'adopted'
+      | 'cut'
+      | 'exportProof'
+      | 'importProof'
+      | 'receiveInput'
+      | 'sendInput'
+    >
+  > &
+    Pick<
+      RankedMatch,
+      'absent' | 'join' | 'receive' | 'rejoin' | 'settled' | 'step' | 'verdict'
+    >;
   /** The room's public id, or null for a local match: a local match has no link, no pump and no record. */
   readonly roomId: null | string;
   /** Starts the pump's timer and returns its stop (a test seam; `setInterval`). */
@@ -178,6 +195,8 @@ export type NetLinkHandlers = {
   readonly onRanked: (value: unknown, slot?: number) => void;
   /** A part of the opponent's resume hand-over (`resume-transfer.ts`). */
   readonly onResume: (part: unknown, slot?: number) => void;
+  /** True only after the simulation has confirmed play in this round. */
+  readonly running?: () => boolean;
 };
 
 /** The sim loop's part the session uses. */
@@ -334,7 +353,9 @@ export const createMatchNet = ({
   network = windowNetwork,
   now = () => performance.now(),
   onDeparture,
+  onDropExpired,
   onExitReady,
+  onRecoverSeat,
   pageHidden = windowHidden,
   people,
   publish,
@@ -365,13 +386,41 @@ export const createMatchNet = ({
   let relink: (() => MatchNetLink) | undefined;
   /** The seats lost and not back yet: team slots, or {@link OPPONENT}. */
   const lost = new Set<number>();
-  /**
-   * The seats whose resume hand-over the match waits for before it advances (team slots, or {@link OPPONENT}): every
-   * seat after this page's first join or a fresh link, one seat when only that one came back.
-   */
+  /** Open hand-over exchanges. Only a page starting its first session waits for them before pumping. */
   const syncWith = new Set<number>();
+  /** Membership of the continuing group, captured before each returning connection joins. */
+  const continuity = new Map<number, { count: number; seat: number }>();
+  let offlinePage = false;
+  /** The authenticated seat's frontier before its connection split. */
+  let recoveryFrontier: number | undefined;
+  let recoveryOffered = false;
+  let hasStarted = false;
+  let teamSlots = false;
+  /** Directory ownership survives rejoins and changing transport ids. */
+  let host: number | undefined;
+  /** Ranked evidence becomes unavailable once a missing seat's first neutral tick confirms. */
+  const filler = new Map<number, number>();
+  /** Stable proposals across polls while the directory acknowledges the removal. */
+  const expiryTicks = new Map<number, number>();
+  /** Seats the directory perceived as away while the transport still held their link. */
+  const directoryAway = new Set<number>();
+  /** A directory timeout is final even before the removal tick is published. */
+  const directoryExpired = new Set<number>();
+  /** Last authenticated rollback frame per room slot (index zero is the implicit opponent). */
+  /** Each seat's actual input frontier at loss; its contiguous counter subsequently includes neutral ticks. */
+  const cutThrough = new Map<number, number>();
+  const silent = new Set<number>();
+  const lastInputAt = new Float64Array(11).fill(Number.NEGATIVE_INFINITY);
+  /** Direct rooms have no directory clock. */
+  const deadlines = new Map<number, number>();
+  /** The strongest hand-over already adopted during this exchange. */
+  let source: undefined | { count: number; seat: number };
   /** Frames of our hand-over not sent yet to each seat (the reliable channel refused them for now). */
   const outboxes = new Map<number, Uint8Array[]>();
+  /** A reliable channel can temporarily refuse frames during catch-up. Keep proof traffic ordered per seat. */
+  let observedFrontier = 0;
+  let frontierMovedAt = 0;
+  const rankedOutboxes = new Map<number, Uint8Array[]>();
   /** The hand-over parts arriving from each seat, put back together per sender. */
   const assemblers = new Map<
     number,
@@ -385,6 +434,7 @@ export const createMatchNet = ({
   const inbound = new Map<number, ReceivedHandOver>();
   /** When this side last sent its hand-overs while waiting for some. */
   let lastSyncSend = 0;
+  let lastProbe = 0;
   /** Counts the links built, so a link replaced while it was still closing is not built twice. */
   let generation = 0;
   /** A first join that arrived while the checkpoint was still loading. */
@@ -404,23 +454,12 @@ export const createMatchNet = ({
   const announced = new Set<number>();
   /** The first tick of the latest run of `over` snapshots, or undefined while the match is not over. */
   let overFrom: number | undefined;
-  /** Whether the device's active-match record named this room when the page started: it may have stamped before. */
-  const playedBefore =
-    roomId !== null && readActiveMatch(storage)?.room === roomId;
   /**
-   * This device's explicit exit: none, pending (asked for, waiting until the farewell is safe), or ready (offered).
+   * This device's explicit exit, acknowledged by the menu.
    */
-  let exit: 'none' | 'pending' | 'ready' = 'none';
+  let exit: 'none' | 'ready' = 'none';
   /** The departure offered once the exit is ready. */
   let readyExit: OfferedDeparture | undefined;
-  /**
-   * Whether every stamp of ours any seat holds is in this session: it merged every seat's hand-over in a full sync (the
-   * first join of the session or of a fresh link), or the page can never have stamped. Its farewell then names a tick
-   * no seat is past.
-   */
-  let caughtUp = false;
-  /** A full sync with every seat is under way: its end catches the session up. */
-  let fullSync = false;
   // The pump's clock as cells, not captured `let`s: a double in a closure variable is a new heap number per write
   // (T-340). `lastPump` is valid only while `pumped` holds.
   const cells = new Float64Array(3);
@@ -448,10 +487,18 @@ export const createMatchNet = ({
     }
 
     const stats = session?.stats();
-
+    const confirmed = stats?.confirmedTick ?? 0;
+    const isolated =
+      ranked !== undefined &&
+      lost.size > 0 &&
+      (offlinePage ||
+        (client !== host && !seatedKeys().some((key) => !lost.has(key))));
     publish({
+      ...(ranked === undefined
+        ? {}
+        : { certifiedTick: isolated ? (recoveryFrontier ?? 0) : confirmed }),
       client,
-      confirmedTick: stats?.confirmedTick ?? 0,
+      confirmedTick: confirmed,
       delay: stats?.delay ?? 0,
       desync: (stats?.desyncTick ?? 0) > 0,
       predicted: stats?.predicted ?? 0,
@@ -554,7 +601,16 @@ export const createMatchNet = ({
 
   /** Sends ranked frames to every seat on the reliable channel. */
   const sendRanked = (frames: readonly Uint8Array[]) => {
-    for (const frame of frames) link?.sendReliable(frame);
+    if (frames.length === 0) return;
+    for (const key of seatedKeys()) {
+      let queue = rankedOutboxes.get(key);
+      if (queue === undefined) {
+        queue = [];
+        rankedOutboxes.set(key, queue);
+      }
+      for (const frame of frames) queue.push(frame);
+    }
+    drain(rankedOutboxes);
   };
 
   /**
@@ -632,8 +688,8 @@ export const createMatchNet = ({
   };
 
   /** Sends what the reliable channel takes of our hand-overs now; the rest waits for the next pump run. */
-  const flushOutboxes = () => {
-    for (const [key, outbox] of outboxes) {
+  function drain(queues: Map<number, Uint8Array[]>) {
+    for (const [key, outbox] of queues) {
       while (outbox.length > 0 && link !== undefined) {
         const frame = outbox[0];
 
@@ -644,9 +700,9 @@ export const createMatchNet = ({
         outbox.shift();
       }
 
-      if (outbox.length === 0) outboxes.delete(key);
+      if (outbox.length === 0) queues.delete(key);
     }
-  };
+  }
 
   /** Queues our hand-over for one seat on the reliable channel (`want`: we still wait for theirs); false on failure. */
   const sendHandOver = (key: number, want: boolean) => {
@@ -657,40 +713,48 @@ export const createMatchNet = ({
       return false;
     }
 
+    log.debug('offering resume', {
+      confirmed: session?.stats().confirmedTick,
+      continuity: continuity.get(key),
+      key,
+      lost: [...lost]
+    });
     transfers += 1;
-    outboxes.set(key, resumeParts(handOver, transfers, want));
-    flushOutboxes();
+    outboxes.set(
+      key,
+      resumeParts(
+        handOver,
+        transfers,
+        want,
+        continuity.get(key)?.count ?? 0,
+        [...lost].filter((seat) => seat >= 0 && seat !== key),
+        continuity.get(key)?.seat,
+        undefined,
+        ranked?.exportProof?.()
+      )
+    );
+    drain(outboxes);
 
     return true;
   };
 
   /** The match may go on: no seat is lost and every awaited hand-over is merged. */
   const settle = () => {
-    if (lost.size > 0 || syncWith.size > 0) {
-      return;
+    if (syncWith.size > 0) return;
+    if (session !== undefined) hasStarted = true;
+
+    if (lost.size === 0) {
+      recovery.stop();
+      offlinePage = false;
     }
 
-    if (fullSync && session !== undefined) {
-      fullSync = false;
-      caughtUp = true;
-    }
-
-    recovery.stop();
-
-    if (store.getState().net === 'reconnecting') {
+    if (!offlinePage && store.getState().net === 'reconnecting') {
       log.debug('reconnected');
       dispatch(RECONNECTED);
     }
-
-    if (exit === 'pending') release();
   };
 
-  /**
-   * After a join, each side sends what it knows of the match to the seats that joined and waits for theirs before it
-   * advances: a page that reloaded learns the inputs it had lost, the others the ones the reloaded page restored, and
-   * all go on from the same state (spec: match.md, "Reconnecting"). A page that starts its session or builds a fresh
-   * link waits for every seat; a page that sees one seat come back waits for that seat only.
-   */
+  /** Exchanges histories for the newly connected seats. An established driver keeps its live clock. */
   // spec: docs/specs/game/scenes/match.md#reconnecting
   function beginSync(keys: readonly number[]) {
     if (session === undefined) {
@@ -725,13 +789,124 @@ export const createMatchNet = ({
     settle();
   }
 
+  /** Atomically replaces a divergent history. Only a continuing seat may carry its own later stamps forward. */
+  function adopt(
+    bytes: Uint8Array,
+    local: number,
+    preserve: boolean,
+    missing: readonly number[] = [],
+    proof?: Uint8Array
+  ): Error | undefined {
+    const previous = session;
+    log.debug('adopting resume', {
+      confirmed: session?.stats().confirmedTick,
+      local,
+      missing,
+      preserve
+    });
+    if (!preserve && ranked !== undefined && !recoveryOffered) {
+      const saved =
+        restored instanceof Uint8Array
+          ? countField(recordOf(restored), 'tick')
+          : undefined;
+      onRecoverSeat?.(recoveryFrontier ?? saved ?? 0);
+      recoveryOffered = true;
+    }
+    const tail = preserve ? previous?.checkpoint() : undefined;
+    if (tail instanceof Error) return tail;
+    const replacement = createSession(local, true);
+    if (replacement instanceof Error) return replacement;
+    ranked?.importProof?.(proof);
+    let refused = replacement.mergeResume(bytes);
+    if (refused === undefined) ranked?.adopted?.();
+    if (refused === undefined && tail !== undefined)
+      refused = replacement.mergeResume(tail, true);
+    // A recovering device may still be making connections to healthy members of the continuing group.
+    // Only the source's absent seats get neutral inputs in its authoritative history.
+    for (const key of missing) {
+      if (refused !== undefined) break;
+      refused = replacement.peerLeft(slotOf(key));
+    }
+    if (refused !== undefined) {
+      replacement.free();
+      return refused;
+    }
+    const installed = attach(replacement, local);
+    previous?.free();
+    return installed
+      ? undefined
+      : new Error('replacement snapshot unavailable');
+  }
+
   /** Merges a seat's hand-over while this side waits for it, and lets the match go on once none is awaited. */
   function takeHandOver(key: number, received: ReceivedHandOver) {
     if (session === undefined) {
       return;
     }
 
-    const refused = session.mergeResume(received.bytes);
+    const localSeat = client;
+    if (localSeat === null) return;
+    const remoteSeat = key === OPPONENT ? 1 - localSeat : key;
+    const theirs = received.continuing ?? 0;
+    const remoteLeader = received.leader ?? remoteSeat;
+    const ours = source ?? continuity.get(key) ?? { count: 0, seat: localSeat };
+    const remoteWins =
+      theirs > ours.count ||
+      (theirs === ours.count &&
+        (host === undefined || (host !== remoteLeader && host !== ours.seat)
+          ? remoteLeader < ours.seat
+          : remoteLeader === host));
+    log.debug('received resume', {
+      confirmed: session.stats().confirmedTick,
+      key,
+      ours,
+      remoteLeader,
+      remoteWins,
+      source,
+      theirs
+    });
+    let refused: Error | undefined;
+
+    if (source?.seat === remoteLeader && theirs > 0) {
+      // Every continuing peer has its own pending inputs and acknowledgements. Their common confirmed history
+      // is already installed; merge each one's tail so all links resume beyond the offline interval.
+      refused = session.mergeResume(received.bytes);
+    } else if (
+      theirs > 0 &&
+      remoteWins &&
+      (ours.count === 0 || ours.seat !== remoteLeader)
+    ) {
+      // A disconnected island may already have confirmed conflicting controls. Replaying the elected group's
+      // checkpoint into a fresh instance replaces that fork, including this seat's neutral time away.
+      refused = adopt(
+        received.bytes,
+        localSeat,
+        false,
+        received.absent,
+        received.proof
+      );
+      if (refused === undefined) source = { count: theirs, seat: remoteLeader };
+    } else if (ours.count === 0 || received.continuing === undefined) {
+      // A prior-version hand-over or simultaneous reload can already contain locally attributed inputs. Never
+      // feed those bytes into the live ranked signer; only a genuinely empty launch exchange may use it.
+      const history =
+        ranked === undefined ? undefined : recordOf(received.bytes);
+      const hasInputs =
+        (countField(history, 'tick') ?? 0) > 0 ||
+        (history !== undefined &&
+          'pending' in history &&
+          Array.isArray(history.pending) &&
+          history.pending.length > 0);
+      refused = hasInputs
+        ? adopt(
+            received.bytes,
+            localSeat,
+            false,
+            received.absent,
+            received.proof
+          )
+        : session.mergeResume(received.bytes);
+    }
 
     if (refused !== undefined) {
       fail(refused);
@@ -745,7 +920,7 @@ export const createMatchNet = ({
     }
 
     syncWith.delete(key);
-    pumped = false;
+    if (!hasStarted) pumped = false;
     log.debug('resume hand-over merged', {
       bytes: received.bytes.length,
       seat: key
@@ -797,8 +972,10 @@ export const createMatchNet = ({
     // The seat no longer counts: as a team slot, or as the opponent of a two-peer link (its only other seat).
     for (const key of [departure.seat, OPPONENT]) {
       lost.delete(key);
+      deadlines.delete(key);
       syncWith.delete(key);
       outboxes.delete(key);
+      rankedOutboxes.delete(key);
     }
 
     link?.depart(departure.seat);
@@ -859,25 +1036,6 @@ export const createMatchNet = ({
       }
     }
 
-    afterDepartures();
-  }
-
-  /** Once every other seat left, the opponent left; otherwise a match that waited may go on. */
-  function afterDepartures() {
-    const state = store.getState();
-    const seats = people ?? loop.latest()?.hud.clients.length ?? 0;
-
-    if (
-      session !== undefined &&
-      seats > 1 &&
-      departed.size >= seats - 1 &&
-      (state.net === 'playing' || state.net === 'reconnecting')
-    ) {
-      dispatch(OPPONENT_LEFT);
-
-      return;
-    }
-
     settle();
   }
 
@@ -913,7 +1071,7 @@ export const createMatchNet = ({
     }
 
     settleDeparture(departure, from);
-    afterDepartures();
+    settle();
   };
 
   /** A seat's `bye` frame on the link: its departure bytes, sent by the seat itself or forwarded by another. */
@@ -939,6 +1097,51 @@ export const createMatchNet = ({
     settle();
   };
 
+  /** Installs the driver and its snapshot together when starting or adopting the surviving group's match. */
+  function attach(created: NetSession, seat: number) {
+    session = created;
+    loop.useNet(created);
+    client = seat;
+
+    const net = createDriver({
+      clientId: seat,
+      /** Moves one message to a seat. */
+      send: (bytes, to) => {
+        link?.send(ranked?.sendInput?.(bytes) ?? bytes, to);
+      },
+      session: created
+    });
+
+    driver = net;
+
+    // The fed time as a cell, as the local driver keeps it (`net.stats()` builds an object).
+    const netFed: [number] = [0];
+
+    loop.useDriver({
+      /** Feeds the frame's milliseconds to the rollback driver, which takes them as a number. */
+      advanceBlock: (block) => {
+        netFed[0] += Math.max(0, block.deltaMs);
+
+        return net.advance(block.deltaMs);
+      },
+      fedMs: netFed,
+      latest: net.latest,
+      stats: net.stats
+    });
+
+    const first = net.latest();
+
+    if (first instanceof Error) {
+      fail(first);
+      observe();
+
+      return false;
+    }
+
+    loop.setLatest(first);
+    return true;
+  }
+
   /** The opponent is reachable: start the rollback session as the client the two transport ids decide. */
   const joined = ({
     clientId,
@@ -953,18 +1156,8 @@ export const createMatchNet = ({
       return;
     }
 
-    // A peer that leaves and comes back does not restart the match: the same session goes on (the client this device
-    // plays stays the one it started with, whatever the new link's ids would decide).
-    if (exit === 'ready') {
-      // An exit offered by an earlier page and not acknowledged yet: tell the seats again, play nothing.
-      if (readyExit?.bytes !== undefined) {
-        link?.sendReliable(byeFrame(readyExit.bytes));
-      }
-
-      return;
-    }
-
     if (session !== undefined) {
+      if (!teamSlots && client !== null && departed.has(1 - client)) return;
       peer = joinedPeer;
       back(slot);
       // A seat that comes back may have lost signatures on the old link: ours again, from the start.
@@ -1021,49 +1214,21 @@ export const createMatchNet = ({
       return;
     }
 
-    session = created;
-    loop.useNet(created);
+    if (!attach(created, seat)) return;
     peer = joinedPeer;
-    client = seat;
-    // The first join brings every seat: links replaced while the page waited for it left none lost.
     lost.clear();
-
-    const net = createDriver({
-      clientId: seat,
-      /** Moves one message to a seat. */
-      send: (bytes, to) => {
-        link?.send(bytes, to);
-      },
-      session: created
-    });
-
-    driver = net;
-
-    // The fed time as a cell, as the local driver keeps it (`net.stats()` builds an object).
-    const netFed: [number] = [0];
-
-    loop.useDriver({
-      /** Feeds the frame's milliseconds to the rollback driver, which takes them as a number. */
-      advanceBlock: (block) => {
-        netFed[0] += Math.max(0, block.deltaMs);
-
-        return net.advance(block.deltaMs);
-      },
-      fedMs: netFed,
-      latest: net.latest,
-      stats: net.stats
-    });
-
-    const first = net.latest();
-
-    if (first instanceof Error) {
-      fail(first);
-      observe();
-
-      return;
+    for (const key of seatedKeys()) lastInputAt[key + 1] = now();
+    teamSlots = seatedKeys().some((key) => key !== OPPONENT);
+    // A reloading team seat can join a running group while other participants are away.
+    if (teamSlots && people !== undefined) {
+      const online = seatedKeys();
+      for (let id = 0; id < people; id += 1) {
+        if (id !== seat && !online.includes(id) && !departed.has(id)) {
+          created.peerLeft(id);
+          lost.add(id);
+        }
+      }
     }
-
-    loop.setLatest(first);
     pumped = false;
     dispatch(OPPONENT_JOINED);
     log.debug('opponent joined', {
@@ -1078,13 +1243,8 @@ export const createMatchNet = ({
       depart(departure);
     }
 
-    noteDepartures();
-
-    // A page that can never have stamped holds every stamp of its own already.
-    caughtUp = !mayHavePlayed();
-    // The first join brings every seat: the hand-overs are exchanged with all of them before the match advances.
-    fullSync = true;
     beginSync(seatedKeys());
+    noteDepartures();
   };
 
   /**
@@ -1095,6 +1255,13 @@ export const createMatchNet = ({
   // spec: docs/specs/game/scenes/match.md#reconnecting
   const resumed = (part: unknown, slot?: number) => {
     const key = keyOf(slot);
+    if (typeof part === 'object' && part !== null && 'probe' in part) {
+      if (disposed || departed.has(key) || directoryExpired.has(key)) return;
+      if (part.probe === 'ping') link?.sendReliable(LINK_ANSWER, slot);
+      if ((part.probe === 'ping' || part.probe === 'pong') && silent.has(key))
+        back(slot);
+      return;
+    }
     let assembler = assemblers.get(key);
 
     if (assembler === undefined) {
@@ -1104,7 +1271,12 @@ export const createMatchNet = ({
 
     const received = assembler.add(part);
 
-    if (received === undefined || disposed || departed.has(key)) {
+    if (
+      received === undefined ||
+      disposed ||
+      directoryExpired.has(key) ||
+      departed.has(key)
+    ) {
       return;
     }
 
@@ -1114,10 +1286,69 @@ export const createMatchNet = ({
       return;
     }
 
+    if (
+      received.continuing === undefined &&
+      received.absent !== undefined &&
+      client !== null
+    ) {
+      const missing = received.absent;
+      if (
+        missing.includes(client) ||
+        missing.includes(key) ||
+        key !== leader(missing)
+      )
+        return;
+      const prefix = received.prefix;
+      const matched =
+        prefix &&
+        missing.every(
+          (seat, index) =>
+            (cutThrough.get(seat) ?? session?.peerContiguous(seat)) ===
+            prefix.boundaries[index]
+        ) &&
+        session.hashes(prefix.tick)[0]?.hash === prefix.hash;
+      let refused: Error | undefined;
+      for (const [index, seat] of missing.entries()) {
+        if (!lost.has(seat)) {
+          if (seatedKeys().includes(seat)) silent.add(seat);
+          if (matched) refused ??= session.peerLeft(seat);
+        }
+        lost.add(seat);
+        const cut = prefix?.boundaries[index];
+        if (cut !== undefined) cutThrough.set(seat, cut);
+      }
+      // The same confirmed hash and the same last authored input for every missing seat preserve the entire
+      // live driver, including its speculative window, timers, local stamps and per-peer ACKs.
+      if (!matched) refused = adopt(received.bytes, client, true, missing);
+      if (refused !== undefined) {
+        fail(refused);
+        observe();
+      } else {
+        noteDepartures();
+        saveCheckpoint();
+      }
+      return;
+    }
+
+    if (silent.has(key) && received.want && !directoryExpired.has(key))
+      back(slot);
     if (syncWith.has(key)) {
       takeHandOver(key, received);
 
       return;
+    }
+
+    // A direct room's elected survivor uses the ordinary hand-over to distribute the one agreed expiry tick.
+    if (onDropExpired === undefined && client !== null) {
+      const sender = key === OPPONENT ? 1 - client : key;
+      const live = seatedKeys().filter(
+        (other) => other >= 0 && !lost.has(other)
+      );
+      if (sender === Math.min(client, sender, ...live)) {
+        for (const gone of checkpointDepartures(received.bytes)) {
+          if (lost.has(gone.seat)) depart(gone, key);
+        }
+      }
     }
 
     if (received.want && sendHandOver(key, false)) {
@@ -1127,11 +1358,31 @@ export const createMatchNet = ({
 
   /** A seat's frames go straight to the module; a rollback they cause shows in the next draw. */
   const received = (bytes: Uint8Array, slot?: number) => {
-    if (driver === undefined || loop.failure() !== undefined) {
+    const key = keyOf(slot);
+    lastInputAt[key + 1] = now();
+    if (
+      lost.has(key) &&
+      (directoryAway.has(key) || silent.has(key)) &&
+      !directoryExpired.has(key)
+    ) {
+      directoryAway.delete(key);
+      back(slot);
+    }
+    if (
+      driver === undefined ||
+      lost.has(key) ||
+      directoryExpired.has(key) ||
+      loop.failure() !== undefined
+    ) {
       return;
     }
 
-    const dropped = driver.receive(bytes, slot);
+    const input =
+      ranked?.receiveInput && client !== null
+        ? ranked.receiveInput(slot ?? 1 - client, bytes)
+        : bytes;
+    if (input === undefined) return;
+    const dropped = driver.receive(input, slot);
 
     if (dropped !== undefined) {
       log.warn('peer message dropped', { message: dropped.message });
@@ -1149,6 +1400,63 @@ export const createMatchNet = ({
     loop.setLatest(current);
   };
 
+  /** The current host among reachable seats, or the lowest reachable survivor while its replacement is announced. */
+  function leader(missing: readonly number[]): number | undefined {
+    if (client === null) return undefined;
+    const live = [client, ...seatedKeys()].filter(
+      (id) => id >= 0 && !missing.includes(id)
+    );
+    return host !== undefined && live.includes(host) ? host : Math.min(...live);
+  }
+
+  /** Sends one canonical input history to the rest of a continuing mesh on membership changes. */
+  function syncSurvivors() {
+    if (!teamSlots || session === undefined || lost.size === 0 || offlinePage)
+      return;
+    const missing = [...lost];
+    if (leader(missing) !== client) return;
+    const peers = seatedKeys().filter(
+      (key) => !lost.has(key) && !syncWith.has(key)
+    );
+    if (peers.length === 0) return;
+    const bytes = session.checkpoint();
+    if (bytes instanceof Error) return;
+    const tick = session.stats().confirmedTick;
+    const row = tick === 0 ? undefined : session.hashes(tick)[0];
+    const bounds = missing.map((seat) => cutThrough.get(seat));
+    const prefix =
+      row && bounds.every((bound): bound is number => bound !== undefined)
+        ? { boundaries: bounds, hash: row.hash, tick }
+        : undefined;
+    transfers += 1;
+    for (const key of peers) {
+      outboxes.set(
+        key,
+        resumeParts(
+          bytes,
+          transfers,
+          false,
+          undefined,
+          missing,
+          undefined,
+          prefix
+        )
+      );
+    }
+    drain(outboxes);
+  }
+
+  /** Marks absent evidence only after a live neutral tick actually became final. */
+  function checkFiller() {
+    if (filler.size === 0 || session === undefined || client === null) return;
+    const confirmed = session.stats().confirmedTick;
+    for (const [key, tick] of filler) {
+      if (confirmed < tick) continue;
+      ranked?.absent(key === OPPONENT ? 1 - client : key, tick);
+      filler.delete(key);
+    }
+  }
+
   /** Tells the rollback session the seats are gone for good: their missing inputs are neutral from now on. */
   const departSeats = (seats: Iterable<number>) => {
     if (session === undefined) {
@@ -1158,7 +1466,22 @@ export const createMatchNet = ({
     for (const key of seats) {
       if (departed.has(key)) continue;
 
-      const failed = session.peerLeft(slotOf(key));
+      if (ranked !== undefined && client !== null && !filler.has(key)) {
+        const seat = key === OPPONENT ? 1 - client : key;
+        filler.set(key, session.peerContiguous(seat) + 1);
+      }
+      const seat = key === OPPONENT ? 1 - (client ?? 0) : key;
+      const authored = session.peerContiguous(seat);
+      const cut =
+        session.stats().tick > 0 || session.peerContiguous(seat) > 0
+          ? ranked?.cut?.(seat)
+          : undefined;
+      const failed =
+        cut && (cut.code === 0 || cut.code === 26)
+          ? undefined
+          : session.peerLeft(slotOf(key));
+      cutThrough.set(key, cut?.code === 0 ? cut.boundary : authored);
+      if (cut?.code === 0) filler.set(key, cut.boundary + 1);
 
       if (failed !== undefined) {
         fail(failed);
@@ -1187,8 +1510,10 @@ export const createMatchNet = ({
         return;
       }
 
-      for (const slot of old?.seated() ?? []) {
-        lost.add(keyOf(slot));
+      for (const slot of session === undefined ? [] : (old?.seated() ?? [])) {
+        const key = keyOf(slot);
+        if (!lost.has(key) && !departSeats([key])) return;
+        lost.add(key);
       }
 
       generation += 1;
@@ -1217,18 +1542,32 @@ export const createMatchNet = ({
     (candidate.sinceLastReceivedMs() ?? Number.POSITIVE_INFINITY) <
       LINK_ALIVE_MS;
 
-  /**
-   * A lost seat is back (`slot` undefined: every seat, a fresh link's first join). The hand-overs are exchanged with the
-   * seats that came back; the same match resumes once none is lost and none is awaited. The recovery keeps running
-   * until then: if this link dies before the exchange, a fresh one follows.
-   */
+  /** Exchanges histories with returned seats while retaining any other absent seats on this link. */
   const back = (slot?: number) => {
-    const keys = slot === undefined ? seatedKeys() : [slot];
+    const keys = (slot === undefined ? seatedKeys() : [slot]).filter(
+      (key) => !directoryExpired.has(key)
+    );
+    checkFiller();
+    for (const key of keys) {
+      lastInputAt[key + 1] = now();
+      silent.delete(key);
+      cutThrough.delete(key);
+      deadlines.delete(key);
+      filler.delete(key);
+    }
+
+    const others = seatedKeys().filter(
+      (key) => !keys.includes(key) && !lost.has(key) && !syncWith.has(key)
+    );
+    const cohort = offlinePage ? 0 : others.length + 1;
+    const seats = [client ?? 0, ...others.filter((id) => id >= 0)];
+    const liveHost =
+      host !== undefined && seats.includes(host) ? host : Math.min(...seats);
+    for (const key of keys)
+      continuity.set(key, { count: cohort, seat: liveHost });
 
     if (slot === undefined) {
-      lost.clear();
-      // A fresh link's first join: a sync with every seat again.
-      fullSync = true;
+      for (const key of keys) lost.delete(key);
     } else {
       lost.delete(slot);
     }
@@ -1237,9 +1576,7 @@ export const createMatchNet = ({
   };
 
   /**
-   * A seat's peer left. While the match runs, that is a lost link: the match pauses and reconnects, and the session
-   * keeps waiting for the seat's inputs, so the same match resumes when it is back. A seat that left the match on
-   * purpose is not lost. Once the match is over or stopped, nothing is resumed: the peer left.
+   * Releases a lost seat from rollback immediately. Its bots remain in play through the reconnect grace period.
    */
   // spec: docs/specs/game/scenes/match.md#reconnecting
   const left = (slot?: number, last = slot === undefined) => {
@@ -1262,15 +1599,69 @@ export const createMatchNet = ({
       return;
     }
 
+    if (!lost.has(key)) {
+      recoveryOffered = false;
+      recoveryFrontier = session.stats().confirmedTick;
+      if (!departSeats([key])) return;
+    }
     lost.add(key);
+    source = undefined;
+    if (onDropExpired === undefined && !deadlines.has(key))
+      deadlines.set(key, now() + SEAT_GRACE_MS);
     syncWith.delete(key);
+    rankedOutboxes.delete(key);
+    syncSurvivors();
     saveCheckpoint();
-    dispatch(CONNECTION_LOST);
     // With other peers still joined the link is healthy: the lost one comes back through it.
     recovery.lost(last ? 'relink' : 'wait');
   };
 
-  /** The device went offline: the links are dead whatever they report yet, so the match pauses at once. */
+  /** The directory owns the grace clock. A link failure can arrive earlier and already releases rollback. */
+  const presence = (owner: number, seats: readonly SeatPresence[]) => {
+    const changed = host !== owner;
+    host = owner;
+    if (session === undefined || client === null || disposed) return;
+    for (const { slot, state } of seats) {
+      if (slot === client || departed.has(slot)) continue;
+      const key = teamSlots ? slot : OPPONENT;
+      if (
+        state === 'present' &&
+        directoryAway.delete(key) &&
+        lost.has(key) &&
+        seatedKeys().includes(key)
+      ) {
+        back(slotOf(key));
+      }
+      if (state === 'absent' || state === 'expired') {
+        // The directory heartbeat and rollback are independent paths. A healthy mesh can keep playing while a
+        // background tab or directory outage delays polls; only an actual expiry overrides live game traffic.
+        if (state === 'expired') directoryExpired.add(key);
+        if (
+          !lost.has(key) &&
+          (state === 'expired' ||
+            ((!seatedKeys().includes(key) ||
+              session.stats().confirmedTick > 0) &&
+              now() - (lastInputAt[key + 1] ?? Number.NEGATIVE_INFINITY) >=
+                LINK_ALIVE_MS))
+        ) {
+          directoryAway.add(key);
+          left(slotOf(key), false);
+        }
+        if (
+          state === 'expired' &&
+          client === host &&
+          onDropExpired !== undefined
+        ) {
+          const tick = expiryTicks.get(slot) ?? session.stats().tick;
+          expiryTicks.set(slot, tick);
+          onDropExpired(slot, tick);
+        }
+      }
+    }
+    if (changed) syncSurvivors();
+  };
+
+  /** The device went offline: release the stale links and look for the continuing group. */
   const offline = () => {
     const state = store.getState();
 
@@ -1282,12 +1673,26 @@ export const createMatchNet = ({
       return;
     }
 
-    if (state.net !== 'playing' || state.phase !== 'playing') {
+    if (
+      (state.net !== 'playing' && state.net !== 'reconnecting') ||
+      state.phase !== 'playing'
+    ) {
       return;
     }
 
+    offlinePage = true;
+    // A former source belongs to the previous connection. A second loss must replace this device's fork even
+    // when the same host answers. Pending transfers from the old link must not finish the new exchange.
+    source = undefined;
+    continuity.clear();
+    syncWith.clear();
+    inbound.clear();
+    recoveryFrontier = session.stats().confirmedTick;
+    recoveryOffered = false;
     for (const slot of link?.seated() ?? []) {
-      lost.add(keyOf(slot));
+      const key = keyOf(slot);
+      if (!lost.has(key) && !departSeats([key])) return;
+      lost.add(key);
     }
 
     saveCheckpoint();
@@ -1305,7 +1710,32 @@ export const createMatchNet = ({
     cells[LAST_PUMP] = nowMs;
     pumped = true;
     advancedAtLastPump = false;
-    flushOutboxes();
+    drain(outboxes);
+    drain(rankedOutboxes);
+    if (silent.size > 0 && nowMs - lastProbe >= SYNC_RETRY_MS) {
+      lastProbe = nowMs;
+      for (const key of silent) link?.sendReliable(LINK_PROBE, slotOf(key));
+    }
+    if (
+      deadlines.size > 0 &&
+      !offlinePage &&
+      session !== undefined &&
+      client !== null
+    ) {
+      const local = client;
+      for (const [key, deadline] of deadlines) {
+        if (nowMs < deadline) continue;
+        const others = seatedKeys().filter(
+          (seat) => !lost.has(seat) && seat >= 0
+        );
+        if (others.some((seat) => seat < local)) continue;
+        const slot = key === OPPONENT ? 1 - client : key;
+        const tick = session.stats().tick;
+        depart({ seat: slot, tick });
+        // Other directly connected seats learn the agreed removal through the normal hand-over.
+        for (const peer of seatedKeys()) sendHandOver(peer, true);
+      }
+    }
 
     // A ranked launch still settling: our frames again now and then, in case the first ones reached a seat whose link
     // did not count us yet.
@@ -1333,26 +1763,71 @@ export const createMatchNet = ({
       refreshed();
     }
 
-    // A lost link pauses the match: the time passes, nothing is simulated or replayed later.
+    // Only the initial hand-over gates the clock. A running match advances throughout link recovery.
     if (
       driver === undefined ||
       halted() ||
       exit !== 'none' ||
-      syncWith.size > 0 ||
-      store.getState().net === 'reconnecting'
+      (!hasStarted && syncWith.size > 0)
     ) {
       return;
     }
 
+    // A half-open transport can miss the leave notification. Once prediction reaches its limit, reserve only
+    // the seat that is blocking confirmation and has been silent for the entire prediction window.
+    if (hasStarted && session?.ready() === false && client !== null) {
+      const { confirmedTick, tick } = session.stats();
+      if (confirmedTick > 0 && tick > confirmedTick) {
+        const toleratedSilence = (tick - confirmedTick) * session.tickMs;
+        for (const key of seatedKeys()) {
+          const remote = key === OPPONENT ? 1 - client : key;
+          if (
+            !lost.has(key) &&
+            !departed.has(key) &&
+            !syncWith.has(key) &&
+            nowMs - (lastInputAt[key + 1] ?? 0) >= toleratedSilence &&
+            session.peerContiguous(remote) <= confirmedTick
+          ) {
+            silent.add(key);
+            left(slotOf(key), false);
+          }
+        }
+      }
+    }
+    hasStarted = true;
     loop.time.deltaMs = delta;
     loop.advance();
     advancedAtLastPump = true;
     // spec: docs/specs/networking/match-report.md#signature-exchange
+    checkFiller();
     sendRanked(ranked?.step() ?? []);
 
     if (nowMs - (cells[LAST_PUBLISH] ?? 0) >= NET_HUD_MS) {
       cells[LAST_PUBLISH] = nowMs;
       publishStats(store.getState().net);
+      if (session && client !== null) {
+        const confirmed = session.stats().confirmedTick;
+        if (confirmed !== observedFrontier) {
+          observedFrontier = confirmed;
+          frontierMovedAt = nowMs;
+        } else if (nowMs - frontierMovedAt >= 5000) {
+          frontierMovedAt = nowMs;
+          log.debug('confirmed tick stalled', {
+            client,
+            confirmed,
+            contiguous: seatedKeys().map((key) => [
+              key,
+              session?.peerContiguous(
+                key === OPPONENT ? 1 - (client ?? 0) : key
+              )
+            ]),
+            lost: [...lost],
+            open: seatedKeys(),
+            source,
+            sync: [...syncWith]
+          });
+        }
+      }
     }
 
     if (nowMs - (cells[LAST_CHECKPOINT] ?? 0) >= CHECKPOINT_MS) {
@@ -1414,7 +1889,10 @@ export const createMatchNet = ({
       onLeave: left,
       onMessage: received,
       onRanked: rankedReceived,
-      onResume: resumed
+      onResume: resumed,
+      /** An assembled transport roster alone has no authority to launch an incomplete mesh. */
+      running: () =>
+        hasStarted && session !== undefined && session.stats().confirmedTick > 0
     };
 
     /** Builds a fresh link around the handlers; a fresh link starts fresh transfers. */
@@ -1422,22 +1900,10 @@ export const createMatchNet = ({
       assemblers.clear();
       inbound.clear();
       outboxes.clear();
+      rankedOutboxes.clear();
 
       return seedLink(makeLink(handlers));
     };
-    const stored = readPendingExit(storage, roomId);
-
-    if (stored?.tick !== undefined) {
-      exit = 'ready';
-      readyExit = {
-        seat: stored.seat ?? roomSeat ?? 0,
-        tick: stored.tick,
-        ...(stored.bytes === undefined ? {} : { bytes: stored.bytes })
-      };
-    } else if (stored !== undefined) {
-      exit = 'pending';
-    }
-
     link = relink();
     stopPump = schedule(pump, PUMP_MS);
     stopNetwork = network({ offline, online: recovery.online });
@@ -1483,16 +1949,7 @@ export const createMatchNet = ({
           }
         }
 
-        if (join !== undefined) {
-          joined(join);
-        } else if (exit === 'pending') {
-          release();
-        }
-
-        // The exit may have been offered just now (the page is disposed then).
-        if (exitNow() === 'ready') {
-          return;
-        }
+        if (join !== undefined) joined(join);
 
         if (join === undefined && restored !== null && session === undefined) {
           // A page that reloaded into a running match keeps relinking until the other side is found.
@@ -1502,12 +1959,8 @@ export const createMatchNet = ({
     }
     publishStats(store.getState().net);
 
-    if (exit === 'ready' && readyExit !== undefined) {
-      onExitReady?.(readyExit);
-    } else if (exit === 'pending') {
-      // Without a checkpoint store nothing loads: a seat that never played exits now.
-      release();
-    }
+    const stored = readPendingExit(storage, roomId);
+    if (stored !== undefined) leave(stored);
   };
 
   /** Stops the pump, closes the link and frees the rollback session; a second call does nothing. */
@@ -1533,132 +1986,31 @@ export const createMatchNet = ({
     store.dispose();
   };
 
-  /** Whether this page may have stamped inputs of this match before (an earlier page, or this one before a reload). */
-  function mayHavePlayed() {
-    // A pending exit keeps the checkpoint and the record, so a page that stamped before stays marked by them.
-    return playedBefore || restored instanceof Uint8Array;
-  }
-
-  /**
-   * Whether a farewell now names a tick no seat is past: the session caught up, or the page has no session and can never
-   * have stamped (tick 0).
-   */
-  const exitSafe = () =>
-    session === undefined
-      ? restored !== undefined && !mayHavePlayed()
-      : caughtUp;
-
-  /**
-   * The departure this device offers when it leaves on purpose: the running session's (its last stamped tick and the
-   * inputs the others may lack), or tick 0 for a seat that never played. Undefined without a seat to name.
-   */
+  /** Saves the seat's checkpoint and leaves the link. The remaining players reserve it for the grace period. */
   // spec: docs/specs/game/scenes/match.md#reconnecting
-  const farewell = (): OfferedDeparture | undefined => {
-    if (session === undefined) {
-      const seat = client ?? roomSeat;
-
-      return seat === undefined ? undefined : { seat, tick: 0 };
-    }
-
-    const bytes = session.farewell();
-
-    if (bytes instanceof Error) {
-      log.warn('farewell refused', { message: bytes.message });
-
-      return undefined;
-    }
-
-    const named = departureOf(bytes);
-
-    return named === undefined ? undefined : { ...named, bytes };
-  };
-
-  /**
-   * Offers the exit: stores the departure until the server acknowledges it, tells every seat, tells the shell, then
-   * forgets the match (neither a reload nor a new tab reopens it) and disposes.
-   */
-  const offerExit = (offered: OfferedDeparture) => {
-    exit = 'ready';
-    readyExit = offered;
-    if (roomId !== null)
-      writePendingExit(storage, { room: roomId, ...offered });
-    if (offered.bytes !== undefined) {
-      link?.sendReliable(byeFrame(offered.bytes));
-    }
-
-    if (selectHoldsRecord(store.getState())) {
-      dispatch(ABANDONED);
-    } else {
-      checkpoints?.clear();
-    }
-
-    log.debug('exit ready', { seat: offered.seat, tick: offered.tick });
-    onExitReady?.(offered);
-    dispose();
-  };
-
-  /** A pending exit whose farewell became safe is offered now. */
-  function release() {
-    if (exit !== 'pending' || disposed || !exitSafe()) {
-      return;
-    }
-
-    const offered = farewell();
-
-    if (offered !== undefined) {
-      offerExit(offered);
-    }
-  }
-
-  /**
-   * This device leaves the match on purpose (the leave command). When its farewell is safe (the session caught up with
-   * every seat, or the seat never played) the exit is offered at once: every seat is told its departure (they remove it
-   * at the same tick and play on), the shell gets it (`onExitReady`, and the return value) to publish to the directory,
-   * and the page forgets the match and disposes. Otherwise (a page that reloaded and has not merged every seat's
-   * hand-over yet) the exit is pending: the intent is stored, the match stops advancing, the page keeps reconnecting
-   * and trading hand-overs, and offers the exit the moment it caught up. Returns the departure when offered at once,
-   * undefined while pending. A local match just ends.
-   */
-  // spec: docs/specs/game/scenes/match.md#reconnecting
-  const leave = (): OfferedDeparture | undefined => {
-    if (disposed) {
-      return exit === 'ready' ? readyExit : undefined;
-    }
-
+  function leave(stored?: {
+    seat?: number;
+    tick?: number;
+  }): OfferedDeparture | undefined {
+    if (disposed || exit === 'ready') return readyExit;
     if (roomId === null) {
       if (selectHoldsRecord(store.getState())) dispatch(ABANDONED);
       dispose();
-
       return undefined;
     }
-
-    if (exit === 'ready') {
-      return readyExit;
-    }
-
-    exit = 'pending';
-
-    const seat = client ?? roomSeat;
-
-    writePendingExit(storage, {
-      room: roomId,
-      ...(seat === undefined ? {} : { seat })
-    });
-    release();
-
-    if (exitNow() === 'pending') {
-      log.debug('exit pending', { caughtUp, restored: restored !== null });
-      saveCheckpoint();
-
+    const seat = client ?? roomSeat ?? stored?.seat;
+    if (seat === undefined) {
+      dispose();
       return undefined;
     }
-
+    exit = 'ready';
+    readyExit = { seat, tick: stored?.tick ?? session?.stats().tick ?? 0 };
+    if (onDropExpired !== undefined)
+      writePendingExit(storage, { room: roomId, ...readyExit });
+    clearActiveMatch(storage);
+    dispose();
+    onExitReady?.(readyExit);
     return readyExit;
-  };
-
-  /** The exit state now (read through a call: `release` may have changed it). */
-  function exitNow() {
-    return exit;
   }
 
   return {
@@ -1674,7 +2026,7 @@ export const createMatchNet = ({
         .sort((a, b) => a.seat - b.seat),
     dispatch,
     dispose,
-    /** This device's explicit exit: none, pending (waiting to catch up) or ready (offered). */
+    /** Whether this device offered a quit. */
     exitState: () => exit,
     /** Whether an opponent has joined and not left. */
     hasOpponent: () => peer !== undefined,
@@ -1687,6 +2039,7 @@ export const createMatchNet = ({
     localClient: () => client,
     /** The seats lost and not back yet (team slots; -1 for the opponent of a two-peer room). */
     lostSeats: (): readonly number[] => [...lost],
+    presence,
     /** Draw at the current wall time without changing the snapshot sampled by the next input tick. */
     presentation: (snapshot: RenderSnapshot) => {
       if (!pumped || !advancedAtLastPump || !session || halted())

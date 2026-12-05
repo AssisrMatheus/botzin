@@ -53,13 +53,32 @@ export const cpuSeatOrder = (
 export const cpuSeatName = (index: number, difficulty: CpuDifficulty) =>
   `CPU ${String(index + 1)} (${difficulty.charAt(0).toUpperCase()}${difficulty.slice(1)})`;
 
+/**
+ * How long a seat of a launched round may be silent before the directory shows it `absent` and moves the host role
+ * off it (ms). Seats poll every 1.5 s, so this is four missed polls.
+ */
+// spec: docs/specs/networking/classic-directory.md#seat-absence-and-host-migration
+export const SEAT_ABSENT_AFTER_MS = 6_000;
+
+/**
+ * How long an absent seat of a launched round keeps its slot and may reclaim it (ms), counted from its last request
+ * on a heartbeat loss and from the quit on an explicit `away`. After it the seat is `expired`.
+ */
+// spec: docs/specs/networking/classic-directory.md#seat-absence-and-host-migration
+export const SEAT_GRACE_MS = 150_000;
+
 /** Member-only directory reply. No member's bearer credential is exposed. */
 export type DirectorySnapshot = {
+  /** Own seat quit the launched round (`away`) and has not reclaimed it. */
+  away?: true;
   /** CPU seats added by the host, at most one per team; absent from older directories. */
   cpus?: RoomCpu[];
   /** Explicit early round departures, indexed by the unchanged launch roster. */
   departures?: { sealed?: string; slot: number; tick: number }[];
+  /** Own seat holds the host role (`slot === hostSlot`). */
   host: boolean;
+  /** Slot of the room's host; absent from older directories, where it is 0. Moves off an absent seat mid-round. */
+  hostSlot?: number;
   id: string;
   /** Sealed group key for this recipient only. */
   keyEnvelope?: string;
@@ -80,12 +99,22 @@ export type DirectorySnapshot = {
     rank?: number;
     ready: boolean;
   })[];
+  /** Public keys that a returning seat registered for its subsequent ranked input epochs. */
+  rankEpochs?: { epoch: number; key: string; slot: number }[];
   /** Other seats are still finishing this round; waiting players cannot edit the next round yet. */
   roundActive?: true;
+  /** Presence of every roster slot while a multi-seat round is launched, in slot order. */
+  seats?: SeatPresence[];
   settings: RoomSettings;
   /** Own index in the ordered roster; fixed for the duration of a round. */
   slot: number;
 };
+
+/** One roster slot's presence in a launched round; `graceMs` is the time left of an `absent` seat's grace. */
+export type SeatPresence = { graceMs?: number; slot: number; state: SeatState };
+
+/** Presence of one roster slot of a launched round, as the directory sees it. */
+export type SeatState = 'absent' | 'expired' | 'present' | 'returned';
 
 /** Maximum seats per team and room, players and CPUs together. */
 export const ROOM_TEAM_CAPACITY = 5;

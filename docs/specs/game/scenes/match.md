@@ -324,7 +324,7 @@ active-match record, the room id (null for a local match) and the versions the r
   snapshot that is an error stops the match with that error and writes no record. A later join does nothing.
 - **Message.** The driver applies it and the loop keeps the latest snapshot; one that is an error stops the match. A
   message before the join or after the loop stopped is dropped.
-- **Leave.** A lost link during play enters reconnecting. An explicit departure or completed round releases the match record.
+- **Leave.** A lost link releases that seat from rollback input collection. The surviving seats continue their match.
 - **Stops.** The session reads the loop it holds itself (`observe`, private): right after each of its own failures (a
   refused session or a first snapshot that is an error in the join, a snapshot error in a message, a failure when the
   peer leaves) and at the end of each pump run that advanced the loop. A loop failure (a desync, a sim error) is
@@ -340,7 +340,7 @@ active-match record, the room id (null for a local match) and the versions the r
   option the first join waits until the ranked commit-reveal settled (its `{ k: 'rank' }` frames go to every seat on the
   reliable channel, again every `SYNC_RETRY_MS`, and a seat that broke it fails the match before any session); each
   pump that advanced the loop sends the ranked side's chunk signatures, and from the first confirmed `over` tick it is
-  told the verdict. A pump that does not advance (halted, exiting, reconnecting) does neither, so a quit never reports.
+  told the verdict. A pump that does not advance (halted or exiting) does neither, so a quit never reports.
   Once the session records the signed header, the scene emits `match/rank-key` with the seat's key, commitment and
   match id for the room directory ([`classic-directory.md`](../../networking/classic-directory.md#ranked-key-registration));
   nothing waits on it.
@@ -350,7 +350,7 @@ active-match record, the room id (null for a local match) and the versions the r
   reload resumes the match.
 
 **CPU seats** ([`cpu-players.md`](../cpu-players.md#in-the-match-shell)). The body passes `people`, the number of
-people in the setup: the departures that end the match ("every other seat left") count people only, never a CPU seat.
+people in the setup: only human seats take part in transport recovery. Removing the last remote human still runs the normal victory checks for every surviving team, including CPU players.
 The link's seat count and the driver's peers are the people's client ids too, and a lone person with CPU seats plays a
 local match.
 
@@ -359,16 +359,10 @@ shows `failed` only while waiting; the link and the pump keep running, as before
 
 ## Reconnecting
 
-A directory seat stays assigned to its player when a link drops. While reconnecting the match pauses and the HUD displays connection status in the broadcast area. Both participants continue the existing round when the connection returns. Ending the match or confirming the Escape menu's leave action returns them to the room.
+A disconnect or quit during a running match never pauses the simulation, including when the host leaves. A seat keeps its bots, team and turn eligibility for 150 seconds. Its missing inputs are neutral, so ordinary combat, turn timeouts, deaths and match-end rules still apply. The connected players keep their controls. The affected device shows the localized reconnect message.
 
-Refresh and tab takeover reuse the saved admission, roster slot and release versions. The returning player catches up using the same round setup and confirmed inputs. Its confirmed state must agree with the other peer before play continues.
+The directory transfers ownership to a present seat and preserves the original launch, encryption key and slot numbers. Exit Level returns a player to the lobby with their seat reserved. Start reclaims that seat while the grace period is open. After expiry the host publishes one removal tick. Every peer removes the seat's bots at the same simulation step and evaluates victory. See [seat absence and host migration](../../networking/classic-directory.md#seat-absence-and-host-migration).
 
-Nothing ends a lost match by time (owner, 2026-11-24): only the device leaving on purpose, or the match being over or
-stopped, ends it. The net session does it this way:
-
-- **Pause.** A peer leaving while the match runs, or the browser's `offline` event, dispatches `match/connectionLost`:
-  the status is `reconnecting`, the record stays, and the pump does not advance (the time passes; nothing is simulated
-  or replayed later). The rollback session keeps waiting for the lost client's inputs; it is never told the peer left.
 - **Reconnect** (`net/reconnect.ts`). With other team peers still joined, the link stays and the lost seat comes back
   through it (the team link seats a departed slot again). With no peer left, a fresh link (a new transport into the
   same room) is built after a grace of 6 s, then again after 2, 4, 8 and 15 s, the last window repeating without end;
@@ -384,46 +378,9 @@ stopped, ends it. The net session does it this way:
   that loses its opponent while the opponent's new connection is already in the room takes that one, and a peer that
   joins while the opponent has been silent for 4 s (`STALE_OPPONENT_MS`) replaces it (the same player's old
   connection).
-- **Hand-over** (`packages/sim/src/net/resume.rs`, `net/resume-transfer.ts`). After a join each live player sends what it knows of the match's inputs (the confirmed history as change runs, its own inputs
-  past the confirmed tick, every other client's gap-free inputs past it, and the agreed departures; format v3) on the
-  reliable channel, in parts of at most 128 KiB put back together per sender, and waits before it advances: a page
-  that starts its session or builds a fresh link waits for every seat's hand-over, a page that sees one seat come back
-  waits for that seat's only. Writing a hand-over for a seat first forgets that seat's inputs held past its last
-  gap-free tick (it may stamp those ticks anew). A part says whether its sender still waits (`w`). A side
-  that waits sends its hand-over again every 3 s (`SYNC_RETRY_MS`); a side that already finished answers a waiting
-  hand-over with its own; a whole hand-over that arrives before this side has a session (its checkpoint still loading)
-  is kept and merged as soon as the exchange starts. A checkpoint that takes more than 3 s to load is not waited for. Merging one simulates the confirmed ticks the session lacks
-  straight from their inputs, adds the inputs known past them, re-simulates a speculative tick they change and checks
-  the state hash of the author's last confirmed tick. An input is immutable once stamped, so a hand-over that changes
-  a held input, or whose hash differs, stops the match like a desync. The match goes on (`match/reconnected`, status
-  `playing`) once the other's hand-over is merged and no seat is lost. A sandbox match's hand-over also carries every
-  operator command it knows, confirmed or stamped past the confirmed tick, each with its client's input of that tick,
-  so a resumed sandbox applies each command once, on the same tick on both sides; a command queued on a page that
-  reloads before it was stamped is lost, like an unsent key press. A hand-over of the other kind (sandbox or normal) is
-  refused. Classic matches use stable seat numbers throughout the round, including across replacement tabs. Each live seat participates in recovery. A voluntary exit is recorded at its final stamped input tick. After that tick the simulation removes that player’s bots and checks the original turn and end-game rules. The directory preserves an encrypted copy of the final inputs for peers reconnecting after the exit.
-- **Departure** (`NetSession::farewell`, `receive_departure`, `depart_at`). The leaver's departure names its last
-  stamped tick T and carries its inputs still held (oldest left out past 4 KiB, `FAREWELL_MAX_BYTES`). Every peer
-  uses its real inputs through T and neutral ones after, and runs `respawn::leave_client` right after tick T + 1 inside
-  the rollback state; T + 1 cannot be confirmed before the departure is known, so every peer applies it on the same
-  tick. A peer forwards a departure's bytes once to every other seat; one learned without bytes (the directory) waits
-  for the inputs. A departure for another tick, or past a confirmed tick, is refused; the leaver's own seat merging a
-  hand-over that names it gone is refused. A leave before the first join names tick 0, and the team link stops waiting
-  for departed seats (its seat announcement carries them).
-- **Pending exit** (`net/pending-exit.ts`). A page offers a departure only once its farewell is safe: its session merged
-  every seat's hand-over in a full sync (the first join of the session or of a fresh link), or the page can never have
-  stamped (no checkpoint, and the active-match record did not name the room). Before that, Escape stores the intent
-  under the room (`botzin.pendingExit:<room>`), the match stops advancing, and the page keeps reconnecting and trading
-  hand-overs; it offers the exit (`onExitReady`) the moment it caught up. The stored exit, intent or offered departure,
-  survives refreshes and network loss and is cleared only when the directory acknowledged it; a page that loads with
-  an offered departure re-offers it and plays nothing. A page that caught up once stays on the fast path while it
-  lives.
-- **Checkpoint** (`net/checkpoint-store.ts`). The session writes its own hand-over (itself the author) to IndexedDB
-  under the room every 2 s, on every loss, when the page is hidden or torn down, and after a merge; it is cleared with
-  the active-match record. A page that loads with a checkpoint plays the client the checkpoint names and merges it into
-  its fresh session before the driver starts, then exchanges hand-overs as above; a checkpoint the module refuses is
-  cleared and the session starts fresh. Stamped inputs never change, so what each side kept is a truthful part of the
-  match, and the two merged give every input either side still knows: an input neither side kept was never confirmed
-  by both and is stamped anew. Both peers reloading, offline first or not, resume this way.
+- **Hand-over.** A returning browser reuses its admission, slot and release versions. Peers exchange confirmed input history, pending inputs, agreed departures and sandbox commands over the reliable link in parts of at most 128 KiB. A fresh session re-simulates the surviving group's history and verifies its confirmed hash before accepting local controls. A live session keeps stepping while it serves recovery. When a restored receiver acknowledges an earlier tick, a sender can retransmit its own confirmed inputs and sandbox commands from retained match history. A survivor that already agrees on the checkpoint and each absence boundary keeps its pending inputs. A replacement session cannot sign a reconstructed ranked input stream. [Ranked recovery](../../networking/match-report.md)
+- **Expiry.** The agreed removal lands immediately after the named tick. A delayed directory response can arrive after peers have confirmed the absent seat's neutral interval. The simulation then replays the retained inputs with the same removal tick. A peer cannot use this path to discard a player's recorded controls.
+- **Checkpoint.** The device saves confirmed input history in IndexedDB under the launch ID, including on loss and page teardown. A reloaded page catches up from a surviving peer. The directory refuses an expired admission.
 
 ## The driver
 

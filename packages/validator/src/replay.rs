@@ -8,7 +8,7 @@ use botzin_codec_rs::{Value, decode};
 use botzin_game_schema::input::ClientInput;
 use botzin_sim::net::integrity::{KEY_BYTES, NONCE_BYTES, SIGNATURE_BYTES};
 use botzin_sim::net::replay::{
-    FORMAT, ReplayHeader, ReplaySeat, ReplayVersions, SIGNATURE_SCHEME, VERSION,
+    FORMAT, RECOVERY_VERSION, ReplayHeader, ReplaySeat, ReplayVersions, SIGNATURE_SCHEME, VERSION,
 };
 use rmpv::Value as Wire;
 
@@ -34,6 +34,22 @@ pub struct Chunk {
     pub signed: bool,
     /// Each seat's signature of the chunk, in client order (`None` when missing or not 64 bytes).
     pub signatures: [Option<[u8; SIGNATURE_BYTES]>; 2],
+}
+
+/// One signing epoch of a seat that was absent (format 5, T-555): its inputs from `start` through `end` are its own,
+/// attested by `receipt` under `key`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Segment {
+    /// The epoch (0, 1, 2, ...).
+    pub epoch: u32,
+    /// Its first tick.
+    pub start: u32,
+    /// Its last tick in the replay.
+    pub end: u32,
+    /// The key its receipt verifies under.
+    pub key: [u8; KEY_BYTES],
+    /// The seat's receipt at `end`; `None` when the recorder held none.
+    pub receipt: Option<[u8; SIGNATURE_BYTES]>,
 }
 
 /// The root `signatures` section.
@@ -88,6 +104,9 @@ pub struct Replay {
     pub runs: [Vec<Run>; 2],
     /// Checkpoints, ascending by tick.
     pub chunks: Vec<Chunk>,
+    /// Per client, the signing epochs of a seat that was absent (format 5, T-555); empty for a seat that never was,
+    /// and for every seat of a format 4 replay.
+    pub recovery: [Vec<Segment>; 2],
 }
 
 impl Replay {
@@ -298,6 +317,31 @@ fn seat(value: &Value) -> Result<ReplaySeat, &'static str> {
     })
 }
 
+/// One client's signing epochs: `[epoch, start, end, key, receipt | nil]` each.
+fn segments(value: &Value) -> Result<Vec<Segment>, &'static str> {
+    const WHAT: &str = "recovery segment";
+
+    items(value, "recovery")?
+        .iter()
+        .map(|entry| {
+            let [epoch, start, end, key, receipt] = items(entry, WHAT)? else {
+                return Err(WHAT);
+            };
+
+            Ok(Segment {
+                epoch: small(epoch, WHAT)?,
+                start: small(start, WHAT)?,
+                end: small(end, WHAT)?,
+                key: bytes::<KEY_BYTES>(key, WHAT)?,
+                receipt: match receipt {
+                    Value::Plain(Wire::Nil) => None,
+                    other => Some(bytes::<SIGNATURE_BYTES>(other, WHAT)?),
+                },
+            })
+        })
+        .collect()
+}
+
 /// The root `signatures` section.
 fn signatures(value: &Value) -> Signatures {
     if matches!(value, Value::Plain(Wire::Nil)) {
@@ -316,15 +360,30 @@ fn signatures(value: &Value) -> Signatures {
     }
 }
 
-/// Decodes a replay.
-///
-/// # Errors
-///
-/// The part of the file that is not a replay of this format and version.
-pub fn decode_replay(bytes: &[u8]) -> Result<Replay, &'static str> {
-    let root = decode(bytes).map_err(|_| "MessagePack")?;
-    let [format, version, header, signatures_value, inputs, chunks] = fields(
-        &root,
+/// The six root values of format 4, and `recovery` when the root also has it (format 5, T-555).
+fn root_fields(root: &Value) -> Result<([&Value; 6], Option<&Value>), &'static str> {
+    const NAMES: [&str; 6] = [
+        "format",
+        "version",
+        "header",
+        "signatures",
+        "inputs",
+        "chunks",
+    ];
+
+    if let Ok(found) = fields(root, NAMES, "root") {
+        return Ok((found, None));
+    }
+    let [
+        format,
+        version,
+        header,
+        signatures,
+        inputs,
+        chunks,
+        recovery,
+    ] = fields(
+        root,
         [
             "format",
             "version",
@@ -332,20 +391,61 @@ pub fn decode_replay(bytes: &[u8]) -> Result<Replay, &'static str> {
             "signatures",
             "inputs",
             "chunks",
+            "recovery",
         ],
         "root",
     )?;
 
-    if text(format, "format")? != FORMAT {
-        return Err("format");
-    }
-    // A replay of another version is refused by name, never read with defaults for the fields it lacks.
-    // spec: docs/specs/release/versions.md#carrying-the-versions
-    if uint(version, "version")? != u64::from(VERSION) {
+    Ok((
+        [format, version, header, signatures, inputs, chunks],
+        Some(recovery),
+    ))
+}
+
+/// The per-client recovery lists of a replay of format `version`: empty for format 4; format 5 must carry them and
+/// name at least one absence. A replay of another version is refused by name, never read with defaults for the fields
+/// it lacks.
+// spec: docs/specs/release/versions.md#carrying-the-versions
+fn recovery_lists(
+    version: u64,
+    recovery: Option<&Value>,
+) -> Result<[Vec<Segment>; 2], &'static str> {
+    if version != u64::from(VERSION) && version != u64::from(RECOVERY_VERSION) {
         return Err(
             "replay version is not the current one: old replays carry no versions and are refused",
         );
     }
+    if (version == u64::from(RECOVERY_VERSION)) != recovery.is_some() {
+        return Err("recovery: only a format 5 replay carries it, and it must");
+    }
+    let Some(value) = recovery else {
+        return Ok([Vec::new(), Vec::new()]);
+    };
+    let [first, second] = items(value, "recovery")? else {
+        return Err("recovery: one list per client");
+    };
+    let lists = [segments(first)?, segments(second)?];
+
+    if lists.iter().all(Vec::is_empty) {
+        return Err("recovery: a format 5 replay names an absence");
+    }
+    Ok(lists)
+}
+
+/// Decodes a replay.
+///
+/// # Errors
+///
+/// The part of the file that is not a replay of this format and version.
+pub fn decode_replay(bytes: &[u8]) -> Result<Replay, &'static str> {
+    let root = decode(bytes).map_err(|_| "MessagePack")?;
+    let ([format, version, header, signatures_value, inputs, chunks], recovery) =
+        root_fields(&root)?;
+
+    if text(format, "format")? != FORMAT {
+        return Err("format");
+    }
+    let recovery = recovery_lists(uint(version, "version")?, recovery)?;
     let [build, versions, start, end] =
         fields(header, ["build", "versions", "start", "end"], "header")?;
     let [version_sim, version_client, version_assets] =
@@ -424,5 +524,6 @@ pub fn decode_replay(bytes: &[u8]) -> Result<Replay, &'static str> {
             .iter()
             .map(chunk)
             .collect::<Result<Vec<_>, _>>()?,
+        recovery,
     })
 }

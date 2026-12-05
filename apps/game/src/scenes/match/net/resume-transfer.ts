@@ -10,9 +10,24 @@ export const RESUME_PART_BYTES = 128 * 1024;
 
 /** A whole hand-over as received: its bytes, its transfer id and whether its sender still waits for ours. */
 export type ReceivedHandOver = {
+  /** Missing members in the live host's checkpoint distributed to surviving seats. */
+  readonly absent?: readonly number[];
   readonly bytes: Uint8Array;
+  /** Connected members of the sender's continuing group before this join; zero on a new or offline page. */
+  readonly continuing?: number;
   readonly id: number;
+  /** Host of the continuing group before the reconnect. */
+  readonly leader?: number;
+  readonly prefix?: LossPrefix;
+  readonly proof?: Uint8Array;
   readonly want: boolean;
+};
+
+/** A confirmed state hash and the matching immutable cut for every missing seat, in announcement order. */
+type LossPrefix = {
+  readonly boundaries: readonly number[];
+  readonly hash: string;
+  readonly tick: number;
 };
 
 /**
@@ -23,20 +38,33 @@ export type ReceivedHandOver = {
 export const resumeParts = (
   bytes: Uint8Array,
   id: number,
-  want = false
+  want = false,
+  continuing?: number,
+  absent?: readonly number[],
+  leader?: number,
+  prefix?: LossPrefix,
+  proof?: Uint8Array
 ): Uint8Array[] => {
-  const count = Math.max(1, Math.ceil(bytes.length / RESUME_PART_BYTES));
+  const width = proof ? RESUME_PART_BYTES / 2 : RESUME_PART_BYTES;
+  const count = Math.max(
+    1,
+    Math.ceil(Math.max(bytes.length, proof?.length ?? 0) / width)
+  );
 
   return Array.from({ length: count }, (_, index) =>
     encode({
-      b: bytes.subarray(
-        index * RESUME_PART_BYTES,
-        (index + 1) * RESUME_PART_BYTES
-      ),
+      b: bytes.subarray(index * width, (index + 1) * width),
+      ...(absent === undefined ? {} : { a: absent }),
+      ...(continuing === undefined ? {} : { c: continuing }),
+      ...(leader === undefined ? {} : { h: leader }),
       i: index,
       id,
       k: 'resume',
       n: count,
+      ...(prefix ? { p: prefix } : {}),
+      ...(proof
+        ? { q: proof.subarray(index * width, (index + 1) * width) }
+        : {}),
       w: want
     })
   );
@@ -54,13 +82,19 @@ const isCount = (value: unknown): value is number =>
 export const createResumeAssembler = () => {
   let id: number | undefined;
   let parts: Uint8Array[] = [];
+  let proofParts: Uint8Array[] = [];
   let count = 0;
   let want = false;
+  let continuing: number | undefined;
+  let leader: number | undefined;
+  let prefix: LossPrefix | undefined;
+  let absent: readonly number[] | undefined;
 
   /** Forgets the unfinished transfer. */
   const reset = () => {
     id = undefined;
     parts = [];
+    proofParts = [];
     count = 0;
   };
 
@@ -70,7 +104,18 @@ export const createResumeAssembler = () => {
       return undefined;
     }
 
-    const { b, i, id: partId, n, w } = part as Record<string, unknown>;
+    const {
+      a,
+      b,
+      c,
+      h,
+      i,
+      id: partId,
+      n,
+      p,
+      q,
+      w
+    } = part as Record<string, unknown>;
 
     if (
       !(b instanceof Uint8Array) ||
@@ -89,6 +134,28 @@ export const createResumeAssembler = () => {
       id = partId;
       count = n;
       want = w === true;
+      absent =
+        Array.isArray(a) &&
+        a.length > 0 &&
+        a.length <= 9 &&
+        a.every((seat: unknown) => isCount(seat) && seat < 10)
+          ? (a as number[])
+          : undefined;
+      prefix = undefined;
+      if (absent && typeof p === 'object' && p !== null) {
+        const { boundaries, hash, tick } = p as Record<string, unknown>;
+        if (
+          Array.isArray(boundaries) &&
+          boundaries.length === absent.length &&
+          boundaries.every(isCount) &&
+          typeof hash === 'string' &&
+          /^[a-f0-9]{16}$/u.test(hash) &&
+          isCount(tick)
+        )
+          prefix = { boundaries: boundaries, hash, tick };
+      }
+      leader = isCount(h) && h < 10 ? h : undefined;
+      continuing = isCount(c) && c <= 10 ? c : undefined;
     }
 
     if (i !== parts.length || n !== count) {
@@ -98,22 +165,34 @@ export const createResumeAssembler = () => {
     }
 
     parts.push(b);
+    if (q instanceof Uint8Array) proofParts.push(q);
 
     if (parts.length < count) {
       return undefined;
     }
 
-    const whole = new Uint8Array(
-      parts.reduce((total, piece) => total + piece.length, 0)
-    );
-    let offset = 0;
-
-    for (const piece of parts) {
-      whole.set(piece, offset);
-      offset += piece.length;
-    }
-
-    const received = { bytes: whole, id: partId, want };
+    /** Joins one ordered byte stream, including empty pieces from a shorter companion stream. */
+    const assemble = (list: readonly Uint8Array[]) => {
+      const whole = new Uint8Array(
+        list.reduce((total, piece) => total + piece.length, 0)
+      );
+      let offset = 0;
+      for (const piece of list) {
+        whole.set(piece, offset);
+        offset += piece.length;
+      }
+      return whole;
+    };
+    const received = {
+      ...(leader === undefined ? {} : { leader }),
+      ...(absent === undefined ? {} : { absent }),
+      ...(prefix ? { prefix } : {}),
+      ...(proofParts.length === count ? { proof: assemble(proofParts) } : {}),
+      bytes: assemble(parts),
+      id: partId,
+      want,
+      ...(continuing === undefined ? {} : { continuing })
+    };
 
     reset();
 

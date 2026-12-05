@@ -164,10 +164,12 @@ const registerKey = (token: string, seat: number, matchId = MATCH) =>
  */
 const launch = async ({
   channel = 2,
+  multi = false,
   register = [RED, WHITE],
   whiteAccount = 'acc-white'
 }: {
   channel?: number;
+  multi?: boolean;
   register?: readonly string[];
   whiteAccount?: null | string;
 } = {}) => {
@@ -184,6 +186,7 @@ const launch = async ({
     (
       await call({
         id: ROOM,
+        multi,
         name: 'Ranked',
         nickname: 'Red',
         op: 'create',
@@ -199,6 +202,7 @@ const launch = async ({
     (
       await call({
         id: ROOM,
+        multi,
         nickname: 'White',
         op: 'join',
         publicKey: publicKey('2'),
@@ -213,7 +217,20 @@ const launch = async ({
   for (const token of [RED, WHITE])
     await call({ id: ROOM, op: 'ready', ready: true, settings, token });
   // The room puts each player on a random team; the test reads them back.
-  const started = await call({ id: ROOM, op: 'start', token: RED });
+  const started = await call({
+    id: ROOM,
+    op: 'start',
+    token: RED,
+    ...(multi
+      ? {
+          keyEnvelopes: rooms[0]?.players.map((member) => ({
+            envelope: 'b'.repeat(120),
+            publicKey: member.publicKey
+          })),
+          launch: rooms[0]?.nextLaunch
+        }
+      : {})
+  });
   expect(started.status).toBe(200);
   for (const token of register)
     expect((await registerKey(token, token === RED ? 0 : 1)).status).toBe(200);
@@ -256,6 +273,107 @@ afterEach(() => {
 });
 
 describe('finish', () => {
+  // spec: docs/specs/networking/classic-directory.md#ranked-absence-evidence
+  test('a public finish freezes only the registered seat’s independently witnessed absences', async () => {
+    const now = Date.now();
+    setSystemTime(now);
+    await launch({ multi: true });
+    const launchId = rooms[0]?.launch;
+    const member = { id: ROOM, launch: launchId, token: RED };
+    setSystemTime(now + 1_000);
+    expect((await call({ ...member, frontier: 31, op: 'away' })).status).toBe(
+      200
+    );
+    expect(
+      (
+        await call({
+          ...member,
+          epoch: 1,
+          from: 32,
+          op: 'rankLoss',
+          slot: 0,
+          token: WHITE
+        })
+      ).status
+    ).toBe(200);
+    setSystemTime(now + 3_000);
+    expect(
+      (await call({ ...member, frontier: 31, op: 'reclaim' })).status
+    ).toBe(200);
+    expect(
+      (await call({ ...member, epoch: 1, op: 'rankResume', to: 90 })).status
+    ).toBe(200);
+    const forged = [
+      { client: 1, from: 1, key: null, maxTo: 100_000, to: null }
+    ];
+    expect((await call({ ...report(WHITE), absences: forged })).status).toBe(
+      200
+    );
+    const trusted = [{ client: 0, from: 32, key: null, maxTo: 158, to: 90 }];
+    expect(world.starts[0]).toMatchObject({
+      absences: trusted,
+      keys: KEYS,
+      matchId: MATCH
+    });
+    finished = structuredClone(finished);
+    await call({ ...report(RED), absences: forged });
+    expect(finished[0]?.round.absences).toEqual(trusted);
+    expect(world.starts).toHaveLength(1);
+  });
+
+  // spec: docs/specs/networking/classic-directory.md#ranked-absence-evidence
+  test('a disconnect just before the verdict gets one bounded retry for its lease', async () => {
+    const now = Date.now();
+    setSystemTime(now);
+    await launch({ multi: true });
+    const launchId = rooms[0]?.launch;
+    const payload = report(WHITE);
+    const parsed = decode(payload.replay);
+    if (parsed instanceof Error) throw parsed;
+    const body = parsed.value as { header: Record<string, unknown> };
+    const recovery = [[[0, 1, 31, null, null]], []];
+    const final = {
+      ...payload,
+      replay: encode({
+        ...body,
+        header: { ...body.header, end: { tick: 65 } },
+        recovery,
+        version: 5
+      })
+    };
+    setSystemTime(now + 1500);
+    expect(
+      (
+        await call({
+          epoch: 1,
+          from: 32,
+          id: ROOM,
+          launch: launchId,
+          op: 'rankLoss',
+          slot: 0,
+          token: WHITE
+        })
+      ).status
+    ).toBe(200);
+    expect(await call(final)).toEqual({
+      status: 425,
+      value: { retryAfterMs: 6000 }
+    });
+    setSystemTime(now + 4500);
+    expect(await call(final)).toEqual({
+      status: 425,
+      value: { retryAfterMs: 3000 }
+    });
+    expect(world.starts).toHaveLength(0);
+    await call({ id: ROOM, launch: launchId, op: 'rematch', token: WHITE });
+    await call({ id: ROOM, op: 'leave', token: WHITE });
+    setSystemTime(now + 7500);
+    expect((await call(final)).status).toBe(200);
+    expect(world.starts[0]?.absences).toEqual([
+      { client: 0, from: 32, key: null, maxTo: 299, to: null }
+    ]);
+  });
+
   test('the test tickets verify', async () => {
     expect(
       await verifySeatTicket(
@@ -268,7 +386,11 @@ describe('finish', () => {
 
   test('an eligible report writes pending awards from the claim, deletes the room and starts one validator', async () => {
     const teams = await launch();
-    const answer = await call(report(WHITE));
+    const answer = await call({
+      ...report(WHITE),
+      absences: [{ first: 1, last: 100_000, latestFirst: 5, seat: 0 }]
+    });
+    expect(world.starts[0]?.absences).toBeUndefined();
 
     const expected = [
       { bonus: 0, credits: 0, seat: 0 },

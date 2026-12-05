@@ -11,13 +11,17 @@
 //! [`botzin_validator_open`] (fresh, or from a persisted state), [`botzin_validator_step`] with a budget of work units,
 //! and [`botzin_validator_export`] to persist the whole state between steps, so an instance that lost its memory
 //! resumes where the last step ended.
+//!
+//! The `_recovered` calls (T-555, `docs/research/replay-format.md#ranked-recovery-t-555`) take one more buffer, the directory's absence
+//! evidence for the match ([`crate::evidence`]), so a ranked match a seat was absent from and came back to validates.
 
 use core::cell::RefCell;
 
 use crate::docs::{Documents, HeldDocuments, Manifest};
 use crate::engine::{BUILD_ID, NativeEngine};
-use crate::validate::{Validation, validate, validate_ranked};
-use crate::verdict::Verdict;
+use crate::evidence::Evidence;
+use crate::validate::{Validation, validate, validate_ranked, validate_ranked_with_evidence};
+use crate::verdict::{Reason, Verdict};
 
 /// The code returned when the manifest does not parse.
 const MANIFEST: u32 = 12;
@@ -187,6 +191,81 @@ pub unsafe extern "C" fn botzin_validator_validate_ranked(
             ],
         )
     }
+}
+
+/// [`botzin_validator_validate_ranked`] with the directory's absence evidence (JSON, `crate::evidence`) as a sixth
+/// pointer and length pair; an empty buffer means none. Returns 0, the reason code (30 when the evidence does not parse
+/// or names another match), or 12 for a manifest that does not parse.
+///
+/// # Safety
+/// As [`botzin_validator_validate`], with `evidence_ptr` addressing `evidence_len` readable bytes too.
+// INV-NET-007, ADR 0062
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the host (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_validator_validate_recovered(
+    manifest_ptr: *const u8,
+    manifest_len: usize,
+    content_ptr: *const u8,
+    content_len: usize,
+    terrain_ptr: *const u8,
+    terrain_len: usize,
+    shapes_ptr: *const u8,
+    shapes_len: usize,
+    replay_ptr: *const u8,
+    replay_len: usize,
+    evidence_ptr: *const u8,
+    evidence_len: usize,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let [manifest, content, terrain, shapes, replay, evidence] = [
+        (manifest_ptr, manifest_len),
+        (content_ptr, content_len),
+        (terrain_ptr, terrain_len),
+        (shapes_ptr, shapes_len),
+        (replay_ptr, replay_len),
+        (evidence_ptr, evidence_len),
+    ]
+    .map(|(ptr, len)| unsafe { input(ptr, len) });
+    let manifest = match Manifest::parse(manifest) {
+        Ok(manifest) => manifest,
+        Err(error) => return manifest_error(&error),
+    };
+    let evidence = match parse_evidence(evidence) {
+        Ok(evidence) => evidence,
+        Err(verdict) => return keep(&verdict),
+    };
+    let docs = Documents {
+        content,
+        terrain,
+        shapes,
+    };
+    let mut engine = NativeEngine::embedded();
+
+    keep(&validate_ranked_with_evidence(
+        &mut engine,
+        &manifest,
+        &docs,
+        replay,
+        &[],
+        None,
+        evidence.as_ref(),
+    ))
+}
+
+/// The evidence of a buffer: `None` when empty, else the parsed document, or the invalid verdict.
+fn parse_evidence(bytes: &[u8]) -> Result<Option<Evidence>, Verdict> {
+    if bytes.is_empty() {
+        return Ok(None);
+    }
+    Evidence::parse(bytes)
+        .map(Some)
+        .map_err(|_| Verdict::Invalid {
+            tick: 0,
+            reason: Reason::EvidenceMismatch,
+        })
 }
 
 /// Validates the manifest, documents and replay the host passed (in that order), keeps the tick and the report
@@ -388,10 +467,8 @@ pub unsafe extern "C" fn botzin_validator_open(
     state_ptr: *const u8,
     state_len: usize,
 ) -> u32 {
-    STEPPED.with(|cell| *cell.borrow_mut() = None);
-    SPENT.with(|cell| *cell.borrow_mut() = 0);
     // SAFETY: forwarded from this function's contract.
-    let [manifest, content, terrain, shapes, replay, state] = [
+    let buffers = [
         (manifest_ptr, manifest_len),
         (content_ptr, content_len),
         (terrain_ptr, terrain_len),
@@ -400,6 +477,69 @@ pub unsafe extern "C" fn botzin_validator_open(
         (state_ptr, state_len),
     ]
     .map(|(ptr, len)| unsafe { input(ptr, len) });
+
+    open(ranked != 0, buffers, None)
+}
+
+/// [`botzin_validator_open`] with the directory's absence evidence (JSON, `crate::evidence`) as a last pointer and
+/// length pair (T-555); an empty buffer means none. Pass the same evidence bytes on every resume: the persisted state
+/// binds them, and other evidence returns [`NOT_RESUMED`]. A fresh open returns 30 when the evidence does not parse.
+///
+/// # Safety
+/// As [`botzin_validator_open`], with `evidence_ptr` addressing `evidence_len` readable bytes too.
+// INV-NET-007, ADR 0062
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the host (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_validator_open_recovered(
+    ranked: u32,
+    manifest_ptr: *const u8,
+    manifest_len: usize,
+    content_ptr: *const u8,
+    content_len: usize,
+    terrain_ptr: *const u8,
+    terrain_len: usize,
+    shapes_ptr: *const u8,
+    shapes_len: usize,
+    replay_ptr: *const u8,
+    replay_len: usize,
+    state_ptr: *const u8,
+    state_len: usize,
+    evidence_ptr: *const u8,
+    evidence_len: usize,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let [manifest, content, terrain, shapes, replay, state, evidence] = [
+        (manifest_ptr, manifest_len),
+        (content_ptr, content_len),
+        (terrain_ptr, terrain_len),
+        (shapes_ptr, shapes_len),
+        (replay_ptr, replay_len),
+        (state_ptr, state_len),
+        (evidence_ptr, evidence_len),
+    ]
+    .map(|(ptr, len)| unsafe { input(ptr, len) });
+
+    STEPPED.with(|cell| *cell.borrow_mut() = None);
+    SPENT.with(|cell| *cell.borrow_mut() = 0);
+    match parse_evidence(evidence) {
+        Ok(evidence) => open(
+            ranked != 0,
+            [manifest, content, terrain, shapes, replay, state],
+            evidence,
+        ),
+        Err(verdict) => keep(&verdict),
+    }
+}
+
+/// Opens a stepped validation over the buffers `[manifest, content, terrain, shapes, replay, state]` with `evidence`
+/// ([`botzin_validator_open`]).
+fn open(ranked: bool, buffers: [&[u8]; 6], evidence: Option<Evidence>) -> u32 {
+    STEPPED.with(|cell| *cell.borrow_mut() = None);
+    SPENT.with(|cell| *cell.borrow_mut() = 0);
+    let [manifest, content, terrain, shapes, replay, state] = buffers;
     let manifest = match Manifest::parse(manifest) {
         Ok(manifest) => manifest,
         Err(error) => return manifest_error(&error),
@@ -411,23 +551,25 @@ pub unsafe extern "C" fn botzin_validator_open(
     };
     let mut engine = NativeEngine::embedded();
     let opened = if state.is_empty() {
-        Validation::open(
+        Validation::open_with_evidence(
             &engine,
             manifest,
             HeldDocuments::copy(&docs),
             replay,
             &[],
             None,
-            ranked != 0,
+            ranked,
+            evidence,
         )
         .map_err(|verdict| keep(&verdict))
     } else {
-        Validation::resume(&mut engine, manifest, &docs, replay, state).map_err(|error| {
-            TICK.with(|cell| *cell.borrow_mut() = 0);
-            REPORT.with(|cell| *cell.borrow_mut() = format!("NOT RESUMED {error}"));
-            OUTCOME.with(|cell| cell.borrow_mut().clear());
-            NOT_RESUMED
-        })
+        Validation::resume_with_evidence(&mut engine, manifest, &docs, replay, state, evidence)
+            .map_err(|error| {
+                TICK.with(|cell| *cell.borrow_mut() = 0);
+                REPORT.with(|cell| *cell.borrow_mut() = format!("NOT RESUMED {error}"));
+                OUTCOME.with(|cell| cell.borrow_mut().clear());
+                NOT_RESUMED
+            })
     };
 
     match opened {

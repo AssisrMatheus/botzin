@@ -1295,20 +1295,40 @@ describe('T-554: the blimp loop and the Positional audio setting', () => {
   });
 
   test('a stored change applies to the running loop and stops following with the scene', async () => {
-    const running = await startBlimp(false);
+    const previous = Object.getOwnPropertyDescriptor(
+      globalThis,
+      'localStorage'
+    );
+    // This test writes preferences. Give it a private store so it never sets the page-wide fallback for later tests.
+    const entries = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        /** Reads this test profile. */
+        getItem: (key: string) => entries.get(key) ?? null,
+        /** Saves changes within this test profile. */
+        setItem: (key: string, value: string) => entries.set(key, value)
+      }
+    });
+    try {
+      const running = await startBlimp(false);
 
-    expect(running.panner?.distanceModel).toBe('inverse');
-    writePlayerSettings({ ...readPlayerSettings(), positionalAudio: true });
-    running.audio.handleTick(report([], 2, [bot(1, [0, 0, 0])]));
-    expect(running.panner?.distanceModel).toBe('linear');
-    writePlayerSettings({ ...readPlayerSettings(), positionalAudio: false });
-    running.audio.handleTick(report([], 3, [bot(1, [0, 0, 0])]));
-    expect(running.panner?.distanceModel).toBe('inverse');
-    running.audio.dispose();
-    writePlayerSettings({ ...readPlayerSettings(), positionalAudio: true });
-    running.audio.handleTick(report([], 4, [bot(1, [0, 0, 0])]));
-    expect(running.panner?.distanceModel).toBe('inverse');
-    resetPositionalAudio();
+      expect(running.panner?.distanceModel).toBe('inverse');
+      writePlayerSettings({ ...readPlayerSettings(), positionalAudio: true });
+      running.audio.handleTick(report([], 2, [bot(1, [0, 0, 0])]));
+      expect(running.panner?.distanceModel).toBe('linear');
+      writePlayerSettings({ ...readPlayerSettings(), positionalAudio: false });
+      running.audio.handleTick(report([], 3, [bot(1, [0, 0, 0])]));
+      expect(running.panner?.distanceModel).toBe('inverse');
+      running.audio.dispose();
+      writePlayerSettings({ ...readPlayerSettings(), positionalAudio: true });
+      running.audio.handleTick(report([], 4, [bot(1, [0, 0, 0])]));
+      expect(running.panner?.distanceModel).toBe('inverse');
+    } finally {
+      resetPositionalAudio();
+      if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+      else Reflect.deleteProperty(globalThis, 'localStorage');
+    }
   });
 
   test('a disposed scene leaves no follower of the setting or of the resolved value', async () => {
