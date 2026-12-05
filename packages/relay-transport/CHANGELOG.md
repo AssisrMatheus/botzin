@@ -1,5 +1,12 @@
 # @botzin/relay-transport
 
+## 2026.12.5-0.33.28
+
+### Patch Changes
+
+- Updated dependencies
+  - @botzin/transport@2026.12.5-0.33.28
+
 ## 2026.12.2-22.13.15
 
 ### Minor Changes

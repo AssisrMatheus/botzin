@@ -1,5 +1,13 @@
 # @botzin/lobby
 
+## 2026.12.5-0.33.28
+
+### Patch Changes
+
+- Updated dependencies
+  - @botzin/classic-directory@2026.12.5-0.33.28
+  - @botzin/transport@2026.12.5-0.33.28
+
 ## 2026.12.4-13.21.30
 
 ### Patch Changes

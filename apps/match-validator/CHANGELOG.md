@@ -1,5 +1,18 @@
 # @botzin/match-validator
 
+## 2026.12.5-0.33.28
+
+### Minor Changes
+
+- Multiplayer matches keep running when a player disconnects or quits, including the host. Players have two minutes and thirty seconds to rejoin their original seat. The room transfers ownership to a remaining player. Ranked scoring verifies signed active play and directory-confirmed absences.
+
+### Patch Changes
+
+- Publish main commit `67f6a2d981d4b9db176c0c5dd27cf84cc2dd81c8`.
+- Updated dependencies
+  - @botzin/classic-directory@2026.12.5-0.33.28
+  - @botzin/validator@2026.12.5-0.33.28
+
 ## 2026.12.4-23.15.5
 
 ### Patch Changes

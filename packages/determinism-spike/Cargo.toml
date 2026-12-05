@@ -1,6 +1,6 @@
 [package]
 name = "botzin-determinism-spike"
-version = "2026.11.25-0.16.1"
+version = "2026.12.5-0.33.28"
 description = "Cross-browser deterministic simulation experiment."
 edition.workspace = true
 publish.workspace = true
