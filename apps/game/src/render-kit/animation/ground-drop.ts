@@ -23,6 +23,10 @@ export type GroundDropParams = {
   contact: number;
   /** Time constant of the grounded weight's ease in and out, milliseconds. */
   easeMs: number;
+  /** While the idle root plays, a planted sole pitched this far in the clip keeps its pitch on the ground, degrees (`ik`). */
+  flatHigh: number;
+  /** While the idle root plays, a planted sole within this pitch in the clip is laid flat on the ground, degrees (`ik`). */
+  flatLow: number;
   /** The leg solve runs within this distance of the eye, metres (`ik` mode, T-535). */
   ikRange: number;
   /** Most the body is lowered, metres (a positive number). */

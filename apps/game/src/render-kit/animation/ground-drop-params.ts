@@ -20,6 +20,14 @@ export const groundDropLevers = defineLevers(
       cite: 'T-534: time constant of the ease in on landing and out on leaving the ground, by frame time (INV-PLATFORM-007). 0 snaps',
       number: [80, 0, 500, 5]
     },
+    flatHigh: {
+      cite: "Owner 2026-12-04 (Bot01's idle foot knock with foot IK on): while the idle root plays, a planted sole pitched this far from the body's up in the clip, degrees, keeps its animated pitch on the ground instead of being laid flat. Bot01's root lifts the left heel off the planted toe up to 20 deg every 0.67 s; every other bot's idle stands its soles at their bind pitch, 0 deg (`player.glb` root clips, `work/idle-tap/`)",
+      number: [8, 0, 90, 0.5]
+    },
+    flatLow: {
+      cite: 'Owner 2026-12-04: while the idle root plays, a planted sole within this of the body’s up in the clip, degrees, is laid flat on the ground (T-535’s rule); between `flatLow` and `flatHigh` the two blend',
+      number: [2, 0, 90, 0.5]
+    },
     ikRange: {
       cite: 'T-535: the leg solve runs only for a bot within this of the eye, metres; past it the soles are a few pixels and only the body drop applies. At 40 m a 0.03 m step is under 1 px at 800x600 and 90 degrees horizontal (400 px per unit tangent: 0.03 / 40 * 400 = 0.3 px)',
       number: [40, 0, 400, 5]

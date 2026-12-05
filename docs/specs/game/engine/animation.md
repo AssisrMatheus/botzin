@@ -118,7 +118,7 @@ The rule (`render-kit/animation/ground-drop.ts`, pure, no allocation per call):
   target (`stepGroundDrop`). In the air, in water, dead, parked or destroyed it eases to 0.
 - **Levers.** The `groundDrop` group (`ground-drop-params.ts`, INV-LEVERS-001/002): `mode` `off` | `drop` | `ik`
   (default `ik`, [Foot IK](#foot-ik)), `clearance` 0.01, `contact` 0.12, `easeMs` 80, `maxDrop` 0.5 (0.35 before T-535), `maxLift` 0.25,
-  `rate` 4, and for `ik` `ikRange` 40, `maxTilt` 35, `plantLow` 0.01, `plantHigh` 0.04 (the run clip's planted and swinging sole heights, `work/t-531/after-ik/run-trace-plant-0.03-0.1.log`). A production build holds the
+  `rate` 4, and for `ik` `ikRange` 40, `maxTilt` 35, `plantLow` 0.01, `plantHigh` 0.04 (the run clip's planted and swinging sole heights, `work/t-531/after-ik/run-trace-plant-0.03-0.1.log`), `flatLow` 2 and `flatHigh` 8 (degrees, the idle sole pitch rule under [Foot IK](#foot-ik) "Leg"). A production build holds the
   defaults and no lever; its mode comes from the [Foot IK setting](#foot-ik-setting).
 
 The match applies it in `scenes/match/ground-drop-driver.ts`, called by the driver's `place` right after the holder's
@@ -174,7 +174,13 @@ Notes); the code is the port's own, no library.
   (`min` of the per-foot offsets, each blended towards the nearer sole's offset by `1 - weight`), clamped to
   `[-maxDrop, maxLift]` and moved by `stepGroundDrop` as the drop is.
 - **Leg.** With the offset applied: the foot's tilt turns the sole's up direction onto the ground normal under its four
-  corners (cross product of the diagonals, at most `maxTilt` degrees, scaled by the leg's weight); the ankle's target
+  corners (cross product of the diagonals, at most `maxTilt` degrees, scaled by the leg's weight). While the idle root
+  plays, a sole the clip pitches keeps its pitch (owner, 2026-12-04: Bot01's root lifts the left heel off the planted toe
+  up to 20 degrees every 0.67 s, its foot knock, which laying the sole flat erased): with the sole's up within `flatLow`
+  degrees of the body's up it turns onto the normal as above, at or past `flatHigh` it is carried by the turn from the
+  body's up to the normal (the animated pitch kept relative to the ground), blended between (`soleTiltTarget`). Every
+  other bot's idle stands its soles at their bind pitch (0 degrees), so only animated pitches change. Outside the idle
+  every planted sole is laid flat; the ankle's target
   height puts the lowest tilted corner at `clearance` over its ground (`ankleHeight`); `solveTwoBone` keeps the thigh
   and calf lengths, bends the knee on the side the animated knee bends (the body's forward for a straight leg), so it
   never inverts, and clamps the target to 0.999 of the leg's reach. The thigh turns about the hip onto the solved knee,

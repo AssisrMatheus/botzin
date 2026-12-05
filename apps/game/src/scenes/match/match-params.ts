@@ -238,6 +238,8 @@ export const bindMatchLevers = (binder: EngineLevers) => [
     clearance: cell(groundDropParams, 'clearance'),
     contact: cell(groundDropParams, 'contact'),
     easeMs: cell(groundDropParams, 'easeMs'),
+    flatHigh: cell(groundDropParams, 'flatHigh'),
+    flatLow: cell(groundDropParams, 'flatLow'),
     ikRange: cell(groundDropParams, 'ikRange'),
     maxDrop: cell(groundDropParams, 'maxDrop'),
     maxLift: cell(groundDropParams, 'maxLift'),

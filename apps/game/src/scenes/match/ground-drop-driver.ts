@@ -47,7 +47,16 @@ import {
   plantWeight,
   rotationBetween,
   scaleRotation,
-  solveTwoBone
+  soleTiltTarget,
+  solveTwoBone,
+  TILT_BODY_UP,
+  TILT_CELLS,
+  TILT_FLAT_HIGH,
+  TILT_FLAT_LOW,
+  TILT_FLATTEN,
+  TILT_NORMAL,
+  TILT_OUT,
+  TILT_SOLE_UP
 } from '../../render-kit/animation/foot-ik.ts';
 import {
   createGroundDropState,
@@ -267,8 +276,12 @@ export const createGroundDropDriver = (
   const tilts = new Float64Array(8);
   const need = new Float64Array(2);
   const ankles = new Float64Array(2);
+  /** `soleTiltTarget`'s record: where a planted sole's up is turned (flat, or its idle pitch kept on the ground). */
+  const tiltCells = new Float64Array(TILT_CELLS);
   /** The ground's unlimited normal under the sole `prepareFeet` is on. */
   const slope = new Float64Array(3);
+  /** The body's up in scene axes (the holder's y column), then 1 while the idle root plays (`input.resting`), else 0. */
+  const holderUp = new Float64Array(4);
   /** `ikTarget`'s running bounds (`NEAR`, `LOW`, `LO`, `HI`). */
   const bounds = new Float64Array(5);
   /** `ikTarget`'s result: the body target, and 1 when the lower foot's drop fits the clamp. */
@@ -581,9 +594,24 @@ export const createGroundDropDriver = (
       pair[0] = fe[0] * nx + fe[4] * ny + fe[8] * nz;
       pair[1] = fe[1] * nx + fe[5] * ny + fe[9] * nz;
       pair[2] = fe[2] * nx + fe[6] * ny + fe[10] * nz;
-      pair[3] = normal[0] ?? 0;
-      pair[4] = normal[1] ?? 1;
-      pair[5] = normal[2] ?? 0;
+      // Where the sole's up goes: onto the normal (flat), except while the idle root plays, where a sole the clip pitches
+      // keeps that pitch on the ground (Bot01's foot knock: the heel lifts off the planted toe; owner, 2026-12-04).
+      tiltCells[TILT_SOLE_UP] = pair[0];
+      tiltCells[TILT_SOLE_UP + 1] = pair[1];
+      tiltCells[TILT_SOLE_UP + 2] = pair[2];
+      tiltCells[TILT_BODY_UP] = holderUp[0] ?? 0;
+      tiltCells[TILT_BODY_UP + 1] = holderUp[1] ?? 1;
+      tiltCells[TILT_BODY_UP + 2] = holderUp[2] ?? 0;
+      tiltCells[TILT_NORMAL] = normal[0] ?? 0;
+      tiltCells[TILT_NORMAL + 1] = normal[1] ?? 1;
+      tiltCells[TILT_NORMAL + 2] = normal[2] ?? 0;
+      tiltCells[TILT_FLAT_LOW] = (params.flatLow * Math.PI) / 180;
+      tiltCells[TILT_FLAT_HIGH] = (params.flatHigh * Math.PI) / 180;
+      tiltCells[TILT_FLATTEN] = holderUp[3] === 1 ? 0 : 1;
+      soleTiltTarget(tiltCells);
+      pair[3] = tiltCells[TILT_OUT] ?? 0;
+      pair[4] = tiltCells[TILT_OUT + 1] ?? 1;
+      pair[5] = tiltCells[TILT_OUT + 2] ?? 0;
       rotationBetween(pair, 0, 3, tilts, side * 4);
       scaleRotation(
         tilts,
@@ -1070,6 +1098,12 @@ export const createGroundDropDriver = (
       (hx * hx + hy * hy) ** 0.5 * Math.tan((params.maxTilt * Math.PI) / 180);
 
     bounds[DEEPEST] = boxDrop > params.maxDrop ? boxDrop : params.maxDrop;
+    const hl = (he[4] * he[4] + he[5] * he[5] + he[6] * he[6]) ** 0.5;
+
+    holderUp[0] = hl > 0 ? he[4] / hl : 0;
+    holderUp[1] = hl > 0 ? he[5] / hl : 1;
+    holderUp[2] = hl > 0 ? he[6] / hl : 0;
+    holderUp[3] = input.resting ? 1 : 0;
     prepareFeet(drop, rig, chains);
     ikTarget(drop, chains);
 

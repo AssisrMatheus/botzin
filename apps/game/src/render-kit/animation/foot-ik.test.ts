@@ -19,7 +19,17 @@ import {
   plantWeight,
   rotationBetween,
   scaleRotation,
-  solveTwoBone
+  soleTiltTarget,
+  solveTwoBone,
+  TILT_BODY_UP,
+  TILT_CELLS,
+  TILT_FLAT_HIGH,
+  TILT_FLAT_LOW,
+  TILT_FLATTEN,
+  TILT_NORMAL,
+  TILT_OUT,
+  TILT_OUT_FLAT,
+  TILT_SOLE_UP
 } from './foot-ik.ts';
 
 /** A leg record: hip at 1 m, thigh 0.45, calf 0.4, the knee bent forward (+z here) by `bend` metres. */
@@ -225,5 +235,66 @@ describe('foot IK helpers (T-535)', () => {
       0
     );
     expect(out[0]).toBeNaN();
+  });
+});
+
+/** Degrees to radians. */
+const rad = (deg: number) => (deg * Math.PI) / 180;
+
+/** A `soleTiltTarget` record: the sole pitched `pitch` degrees about x, the ground tilted `slope` degrees about z. */
+const tiltRecord = (pitch: number, slope: number, flatten = 0) => {
+  const io = new Float64Array(TILT_CELLS);
+
+  io.set([0, Math.cos(rad(pitch)), Math.sin(rad(pitch))], TILT_SOLE_UP);
+  io.set([0, 1, 0], TILT_BODY_UP);
+  io.set([-Math.sin(rad(slope)), Math.cos(rad(slope)), 0], TILT_NORMAL);
+  io[TILT_FLAT_LOW] = rad(2);
+  io[TILT_FLAT_HIGH] = rad(8);
+  io[TILT_FLATTEN] = flatten;
+  soleTiltTarget(io);
+
+  return io;
+};
+
+// spec: docs/specs/game/engine/animation.md#foot-ik
+describe('foot IK sole tilt in the idle (Bot01 foot knock)', () => {
+  test('a sole flat in the clip is laid on the ground normal', () => {
+    const io = tiltRecord(1, 20);
+
+    expect(io[TILT_OUT_FLAT]).toBe(1);
+    expect(at3(io, TILT_OUT)[0]).toBeCloseTo(-Math.sin(rad(20)), 12);
+    expect(at3(io, TILT_OUT)[1]).toBeCloseTo(Math.cos(rad(20)), 12);
+    expect(at3(io, TILT_OUT)[2]).toBeCloseTo(0, 12);
+  });
+
+  test('a pitched sole keeps its pitch on flat ground (the knock plays as animated)', () => {
+    const io = tiltRecord(20, 0);
+
+    expect(io[TILT_OUT_FLAT]).toBe(0);
+    expect(at3(io, TILT_OUT)[1]).toBeCloseTo(Math.cos(rad(20)), 12);
+    expect(at3(io, TILT_OUT)[2]).toBeCloseTo(Math.sin(rad(20)), 12);
+  });
+
+  test('a pitched sole on a slope keeps its pitch relative to the ground', () => {
+    const io = tiltRecord(20, 15);
+    const out = at3(io, TILT_OUT);
+    const normal = at3(io, TILT_NORMAL);
+    const dot =
+      (out[0] ?? 0) * (normal[0] ?? 0) +
+      (out[1] ?? 0) * (normal[1] ?? 0) +
+      (out[2] ?? 0) * (normal[2] ?? 0);
+
+    expect(Math.hypot(...out)).toBeCloseTo(1, 12);
+    expect(Math.acos(dot)).toBeCloseTo(rad(20), 10);
+  });
+
+  test('between flatLow and flatHigh the sole blends; flatten lays any sole flat', () => {
+    expect(tiltRecord(5, 0)[TILT_OUT_FLAT]).toBeCloseTo(0.5, 12);
+
+    const flat = tiltRecord(20, 10, 1);
+
+    expect(flat[TILT_OUT_FLAT]).toBe(1);
+    expect(at3(flat, TILT_OUT)[0]).toBeCloseTo(-Math.sin(rad(10)), 12);
+    expect(at3(flat, TILT_OUT)[1]).toBeCloseTo(Math.cos(rad(10)), 12);
   });
 });

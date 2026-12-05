@@ -309,6 +309,104 @@ export const groundNormal = (
   out[at + 2] = nz * s;
 };
 
+/** Slots of a {@link soleTiltTarget} record: inputs (x y z each), then the outputs. */
+export const TILT_SOLE_UP = 0;
+/** The body's up (the clip's vertical). */
+export const TILT_BODY_UP = 3;
+/** The limited ground normal the sole is tilted to (`groundNormal`). */
+export const TILT_NORMAL = 6;
+/** Below this many radians between the sole's up and the body's up the sole is flat in the clip. */
+export const TILT_FLAT_LOW = 9;
+/** At or past this many radians the sole is pitched in the clip and keeps its pitch on the ground. */
+export const TILT_FLAT_HIGH = 10;
+/** 1 to turn a pitched sole flat like a level one (the weight is then 1 whatever the pitch), else 0. */
+export const TILT_FLATTEN = 11;
+/** The direction the sole's up is turned onto (unit). */
+export const TILT_OUT = 12;
+/** 0 to 1: how flat the sole is in the clip (1 flat, 0 pitched). */
+export const TILT_OUT_FLAT = 15;
+/** Cells of one record. */
+export const TILT_CELLS = 16;
+
+/**
+ * Where a planted sole's up direction is turned to (`TILT_OUT`). A sole flat in the clip (its up within `TILT_FLAT_LOW`
+ * of the body's up) is turned onto the ground normal, as T-535 lays every planted sole. A sole the clip pitches (at or
+ * past `TILT_FLAT_HIGH`: a heel lifted off a planted toe in an idle, Bot01's foot knock) keeps that pitch on the ground:
+ * its up is carried by the turn from the body's up to the ground normal, so the animation plays on the slope as on flat
+ * ground. Linear between, blended on the unit sphere. `TILT_FLATTEN` 1 turns every sole flat (T-535's rule, kept
+ * outside the idle). Owner, 2026-12-04: Bot01's idle foot knock plays with foot IK on.
+ */
+// spec: docs/specs/game/engine/animation.md#foot-ik
+export const soleTiltTarget = (io: Float64Array) => {
+  const sx = io[TILT_SOLE_UP] ?? 0;
+  const sy = io[TILT_SOLE_UP + 1] ?? 1;
+  const sz = io[TILT_SOLE_UP + 2] ?? 0;
+  const bx = io[TILT_BODY_UP] ?? 0;
+  const by = io[TILT_BODY_UP + 1] ?? 1;
+  const bz = io[TILT_BODY_UP + 2] ?? 0;
+  const nx = io[TILT_NORMAL] ?? 0;
+  const ny = io[TILT_NORMAL + 1] ?? 1;
+  const nz = io[TILT_NORMAL + 2] ?? 0;
+  const ls = length3(sx, sy, sz);
+  const lb = length3(bx, by, bz);
+  const low = io[TILT_FLAT_LOW] ?? 0;
+  const high = io[TILT_FLAT_HIGH] ?? 0;
+  let flat = 1;
+
+  if (io[TILT_FLATTEN] !== 1 && ls > 0 && lb > 0) {
+    // The sole's pitch in the clip: the angle between its up and the body's up.
+    const dot = (sx * bx + sy * by + sz * bz) / (ls * lb);
+    const cross =
+      length3(sy * bz - sz * by, sz * bx - sx * bz, sx * by - sy * bx) /
+      (ls * lb);
+    const pitch = dot > 0 ? angleOf(cross, dot) : Math.PI / 2;
+
+    flat =
+      high <= low
+        ? pitch <= low
+          ? 1
+          : 0
+        : pitch <= low
+          ? 1
+          : pitch >= high
+            ? 0
+            : 1 - (pitch - low) / (high - low);
+  }
+
+  let tx = nx * flat;
+  let ty = ny * flat;
+  let tz = nz * flat;
+
+  if (flat < 1 && ls > 0) {
+    // The sole's up carried by the turn from the body's up to the normal: v + 2w (q x v) + 2 q x (q x v).
+    rotationBetween(io, TILT_BODY_UP, TILT_NORMAL, io, TILT_OUT);
+
+    const qx = io[TILT_OUT] ?? 0;
+    const qy = io[TILT_OUT + 1] ?? 0;
+    const qz = io[TILT_OUT + 2] ?? 0;
+    const qw = io[TILT_OUT + 3] ?? 1;
+    const ux = sx / ls;
+    const uy = sy / ls;
+    const uz = sz / ls;
+    const cx = 2 * (qy * uz - qz * uy);
+    const cy = 2 * (qz * ux - qx * uz);
+    const cz = 2 * (qx * uy - qy * ux);
+    const keep = 1 - flat;
+
+    tx += (ux + qw * cx + (qy * cz - qz * cy)) * keep;
+    ty += (uy + qw * cy + (qz * cx - qx * cz)) * keep;
+    tz += (uz + qw * cz + (qx * cy - qy * cx)) * keep;
+  }
+
+  const lt = length3(tx, ty, tz);
+
+  io[TILT_OUT] = lt > 0 ? tx / lt : nx;
+  io[TILT_OUT + 1] = lt > 0 ? ty / lt : ny;
+  io[TILT_OUT + 2] = lt > 0 ? tz / lt : nz;
+  // Written last: `rotationBetween` used this cell as scratch.
+  io[TILT_OUT_FLAT] = flat;
+};
+
 /** What {@link plantWeight} and {@link ankleHeight} read of the drop's levers. */
 export type FootLimits = Readonly<{
   /** Clearance the sole's lowest corner keeps over the ground, metres. */
