@@ -406,6 +406,9 @@ export function MenuControls(props: {
             avatarStatValue.test(c.name) ? (
             // The 21 px points column cut three-digit values to an ellipsis; scale them to fit instead.
             <FitLabel align="right" text={props.bindings.text(c)} />
+          ) : c.name === 'GameLobbyCargoValue' ? (
+            // The lobby cargo readout cut "14/12" to "14…"; scale it to fit so the whole ratio shows.
+            <FitLabel align="left" text={props.bindings.text(c)} />
           ) : (
             props.bindings.text(c)
           )}
