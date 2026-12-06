@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.12.6-21.44.10
+
+### Patch Changes
+
+- The game now starts in Firefox, which refused the high-precision canvas format.
+- Publish main commit `dcaad3624a7782dccd987565b9e1c9768e7dfb64`.
+
 ## 2026.12.6-15.40.31
 
 ### Patch Changes
