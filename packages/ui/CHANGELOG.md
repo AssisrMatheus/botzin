@@ -1,5 +1,11 @@
 # @botzin/ui
 
+## 2026.12.6-15.40.31
+
+### Patch Changes
+
+- Publish main commit `3841b960388590b4072b27e70d80cf5a7e8f0de8`.
+
 ## 2026.12.6-15.36.37
 
 ### Patch Changes
