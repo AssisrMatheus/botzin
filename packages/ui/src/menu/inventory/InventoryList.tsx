@@ -1,4 +1,3 @@
-import { Button as SdkButton } from '@ui-sdk/solid/button';
 import { For, Show } from 'solid-js';
 
 import type { ClassValue } from '../../lib/cva.ts';
@@ -118,7 +117,8 @@ export function InventoryList(props: InventoryListProps) {
           <Show
             when={props.mode === 'shop'}
             fallback={
-              <SdkButton
+              <PointerHint
+                hint={item().tooltip}
                 aria-pressed={item().selected ? 'true' : 'false'}
                 class={inventoryRowRecipe({
                   mode: rowMode(),
@@ -185,7 +185,7 @@ export function InventoryList(props: InventoryListProps) {
                     preset: props.preset,
                     theme: props.theme
                   })}
-                  title={item().label}
+                  title={item().tooltip ? undefined : item().label}
                 >
                   <FitLabel text={item().label} />
                 </span>
@@ -235,7 +235,7 @@ export function InventoryList(props: InventoryListProps) {
                   theme={props.theme}
                   value={item().dx}
                 />
-              </SdkButton>
+              </PointerHint>
             }
           >
             <PointerHint

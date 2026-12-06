@@ -24,6 +24,7 @@ export function InventoryPane(props: {
   const shop = () => props.field.startsWith('BuyItens_FrameC');
   /** Lobby equipment locks once the player is ready. */
   const lobby = () => props.field === 'LobbyInventory';
+  // The shop lists only what the player does not own yet; the inventory lists what they own.
   /** Reads the equipped flag from the current WASM snapshot. */
   const equipped = (id: number) => props.state.equippedItemIds.includes(id);
   return (
@@ -40,13 +41,9 @@ export function InventoryPane(props: {
         freeShop={props.state.avatar.freeShop}
         mode={shop() ? 'shop' : lobby() ? 'lobby' : 'avatar'}
         shop={shop()}
-        items={
-          shop()
-            ? catalog()
-            : catalog().filter((item) =>
-                props.state.ownedItemIds.includes(item.id)
-              )
-        }
+        items={catalog().filter(
+          (item) => props.state.ownedItemIds.includes(item.id) !== shop()
+        )}
         label={(item) => itemName(props.data, item.className)}
         selected={(id) =>
           shop()

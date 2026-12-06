@@ -76,6 +76,23 @@ describe('InventoryList', () => {
     await checkAccessibility(view.container);
   });
 
+  test('avatar rows show the item description on hover', async () => {
+    const view = renderGame(() => (
+      <InventoryList items={inventoryFixtureItems} mode="avatar" />
+    ));
+    const user = setupUser();
+    const documented = screen.getByRole('button', { name: 'G1 ASSAULT RIFLE' });
+    const undocumented = screen.getByRole('button', {
+      name: 'G2 TELEPORT GUN'
+    });
+    expect(undocumented.hasAttribute('aria-describedby')).toBe(false);
+    await user.hover(documented);
+    const hint = await screen.findByRole('tooltip');
+    expect(hint.textContent).toContain('Range 25m');
+    expect(documented.getAttribute('aria-describedby')).toBe(hint.id);
+    await checkAccessibility(view.container);
+  });
+
   test('renders on the server and mounts to the same markup', async () => {
     expect(
       await checkServerRendering(

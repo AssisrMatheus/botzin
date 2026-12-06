@@ -138,7 +138,7 @@ export function InventoryList(props: {
         selected: props.selected(item.id),
         st: item.st,
         tooltip:
-          currentMode === 'shop' && item.category === 1
+          currentMode !== 'lobby' && item.category === 1
             ? weaponManual(
                 item.className,
                 props.artRoot.endsWith('/br') ? 'pt-BR' : 'en'
