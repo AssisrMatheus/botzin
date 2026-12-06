@@ -38,6 +38,11 @@ test('the canvas is half-float and stays on the standard canvas tone mapping', a
 
   expect(text).toContain('canvasType: HalfFloatType');
   expect(text).toContain('outputType: OUTPUT_SETTINGS.canvasType');
+  // A browser that refuses the format (Firefox) gets the preferred 8-bit canvas, never a failed start.
+  expect(text).toContain(
+    '...(halfFloat ? { outputType: OUTPUT_SETTINGS.canvasType } : {})'
+  );
+  expect(text).toContain("format: 'rgba16float'");
   expect(text).toContain("toneMapping: { mode: 'standard' }");
   // The wrap is in place before three.js configures the canvas.
   expect(text.indexOf('keepStandardCanvas(canvas)')).toBeLessThan(

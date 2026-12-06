@@ -31,7 +31,8 @@ export const hasWebGpuAdapter = async () => {
  * original is display-referred 8-bit, so tone mapping is the identity and the encode is sRGB. The scene is rendered
  * into a linear half-float target (`outputBufferType`), which later effects (bloom) read. The canvas itself is
  * half-float too (`canvasType`, `rgba16float`) and keeps the `standard` canvas tone mapping, so it still clamps at
- * display white: an 8-bit canvas showed linear 8-bit banding in dark gradients on macOS (ADR 0015 amendment).
+ * display white: an 8-bit canvas showed linear 8-bit banding in dark gradients on macOS (ADR 0015 amendment). A browser
+ * that refuses an `rgba16float` canvas (Firefox) gets the preferred 8-bit canvas instead (`supportsHalfFloatCanvas`).
  */
 export const OUTPUT_SETTINGS = {
   bufferType: HalfFloatType,
@@ -79,6 +80,64 @@ const keepStandardCanvas = (canvas: HTMLCanvasElement) => {
   };
 };
 
+/** Calls a method of a WebGPU object by name (no WebGPU types in the TypeScript lib here); throws when it is missing. */
+const callMethod = (target: unknown, name: string, ...args: unknown[]) => {
+  const method: unknown =
+    typeof target === 'object' && target !== null
+      ? Reflect.get(target, name)
+      : undefined;
+
+  if (typeof method !== 'function') {
+    throw new TypeError(`WebGPU object has no ${name} method`);
+  }
+
+  const result: unknown = Reflect.apply(method, target, args);
+
+  return result;
+};
+
+/**
+ * Configures a scratch canvas as `rgba16float` on a scratch device. `configure` throws a `TypeError` at once for a
+ * format outside the browser's supported context formats, which is how Firefox refuses it.
+ */
+const probeHalfFloatCanvas = async () => {
+  try {
+    const adapter = await callMethod(
+      Reflect.get(navigator, 'gpu'),
+      'requestAdapter'
+    );
+    const device = await callMethod(adapter, 'requestDevice');
+    const context: unknown = document
+      .createElement('canvas')
+      .getContext('webgpu');
+
+    try {
+      callMethod(context, 'configure', { device, format: 'rgba16float' });
+      callMethod(context, 'unconfigure');
+
+      return true;
+    } finally {
+      callMethod(device, 'destroy');
+    }
+  } catch {
+    return false;
+  }
+};
+
+/** The one probe result of this page: the answer cannot change while the page lives. */
+let halfFloatCanvas: Promise<boolean> | undefined;
+
+/**
+ * Whether this browser accepts an `rgba16float` canvas. Firefox does not yet (its `configure` throws, bug 1834395),
+ * so the renderer asks first and falls back to the preferred 8-bit canvas format instead of failing to start.
+ */
+// spec: docs/adr/0015-renderer-pipeline-seams.md#amendment-2026-12-06-8-bit-canvas-fallback
+export const supportsHalfFloatCanvas = () => {
+  halfFloatCanvas ??= probeHalfFloatCanvas();
+
+  return halfFloatCanvas;
+};
+
 /** Creates the renderer on the canvas and checks that its backend is WebGPU; otherwise returns the refusal. */
 export const createWebGpuRenderer = async (
   canvas: HTMLCanvasElement,
@@ -90,6 +149,9 @@ export const createWebGpuRenderer = async (
     );
   }
 
+  // Asked before the canvas gets its own context, so the probe never touches it.
+  const halfFloat = await supportsHalfFloatCanvas();
+
   keepStandardCanvas(canvas);
 
   const renderer = new WebGPURenderer({
@@ -97,7 +159,8 @@ export const createWebGpuRenderer = async (
     canvas,
     forceWebGL: false,
     outputBufferType: OUTPUT_SETTINGS.bufferType,
-    outputType: OUTPUT_SETTINGS.canvasType,
+    // Left unset, three.js uses `navigator.gpu.getPreferredCanvasFormat()` (`WebGPUUtils.js`).
+    ...(halfFloat ? { outputType: OUTPUT_SETTINGS.canvasType } : {}),
     trackTimestamp
   });
 

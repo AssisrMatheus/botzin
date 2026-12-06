@@ -211,3 +211,13 @@ configures the canvas again after every resize. The canvas context's `configure`
 uses it and always asks for `standard`: values still clamp at display white, as Decision 4 and "Values above 1 clamp
 at the 8-bit encode" require. The encoded values are unchanged; only the canvas storage gains precision. Cost: one
 half-float present instead of an 8-bit one.
+
+## Amendment, 2026-12-06: 8-bit canvas fallback
+
+Firefox refuses an `rgba16float` canvas: `GPUCanvasContext.configure` throws (Mozilla bug 1834395), so the game did
+not start there. The half-float canvas only adds precision, so it is used where the browser accepts it and never
+required. Before creating the renderer, `supportsHalfFloatCanvas` (`apps/game/src/engine/webgpu.ts`) configures a
+scratch canvas as `rgba16float` on a scratch device, once per page. When that throws, `outputType` is left unset and
+three.js uses the preferred 8-bit format, as before the 2026-12-04 amendment. The `standard` canvas tone mapping wrap
+stays in both cases. The probe asks the browser instead of reading the user agent, so Firefox gains the half-float
+canvas when it ships the format, and Safari gets whichever its version supports.
