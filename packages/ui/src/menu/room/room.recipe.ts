@@ -132,7 +132,7 @@ export const roomAddCpuRecipe = cva({
 
 /** The Add CPU card's backdrop, the team card art: dimmed as an unoccupied slot, full while the rows show. */
 export const roomAddCpuBgRecipe = cva({
-  base: 'classic-room-add-cpu-bg pointer-events-none absolute inset-0 block h-42 w-163 transition-opacity duration-150 motion-reduce:transition-none',
+  base: 'classic-room-add-cpu-bg pointer-events-none absolute inset-0 block h-42 w-163',
   defaultVariants: { open: false, preset: 'classic', theme: 'original' },
   variants: {
     ...baseVariants,
@@ -162,7 +162,7 @@ export const roomAddCpuLabelRecipe = cva({
  * card's frame, so the card keeps its border, colour and height.
  */
 export const roomCpuMenuRecipe = cva({
-  base: 'classic-room-cpu-menu absolute top-2 left-2 box-border flex h-36 w-159 flex-col bg-game-display-face-card opacity-100 transition-opacity duration-150 outline-none motion-reduce:transition-none starting:opacity-0',
+  base: 'classic-room-cpu-menu absolute top-2 left-2 box-border flex h-36 w-159 flex-col bg-game-display-face-card outline-none',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });
