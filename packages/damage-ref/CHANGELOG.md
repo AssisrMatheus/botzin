@@ -1,5 +1,9 @@
 # @botzin/damage-ref
 
+## 2026.12.6-15.36.37
+
+No changes in this release.
+
 ## 2026.12.5-1.48.11
 
 No changes in this release.

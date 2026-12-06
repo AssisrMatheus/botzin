@@ -1,5 +1,13 @@
 # @botzin/game
 
+## 2026.12.6-15.36.37
+
+### Patch Changes
+
+- Publish main commit `6ac7950b146c0a602cd82eaefb26ca94d7510cbc`.
+- Updated dependencies
+  - @botzin/ui@2026.12.6-15.36.37
+
 ## 2026.12.5-1.48.11
 
 ### Patch Changes
