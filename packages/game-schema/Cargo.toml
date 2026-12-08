@@ -1,6 +1,6 @@
 [package]
 name = "botzin-game-schema"
-version = "2026.12.3-18.47.55"
+version = "2026.12.8-16.13.22"
 description = "MVP content, state, input and render-snapshot types with their generated JSON Schemas (ADR 0011)."
 edition.workspace = true
 publish.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "botzin-mutate"
-version = "2026.11.25-0.16.1"
+version = "2026.12.8-16.13.22"
 description = "Runs a task's fixed mutation oracle: applies one mutant at a time, restores byte for byte, shards across scope-only worktrees (T-397)."
 edition.workspace = true
 publish.workspace = true

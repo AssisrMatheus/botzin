@@ -230,7 +230,7 @@ checksum = "dc0b364ead1874514c8c2855ab558056ebfeb775653e7ae45ff72f28f8f3166c"
 
 [[package]]
 name = "botzin-account"
-version = "2026.12.1-12.19.46"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "argon2",
  "base64",
@@ -243,7 +243,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-accounts"
-version = "2026.12.4-22.37.16"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "base64",
  "botzin-account",
@@ -264,7 +264,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-asset-pack"
-version = "2026.12.3-20.33.25"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "botzin-dif",
  "botzin-log-rs",
@@ -284,7 +284,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-ballistics-ref"
-version = "2026.12.8-15.50.52"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "botzin-game-schema",
  "botzin-sim",
@@ -304,7 +304,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-classic-menu"
-version = "2026.12.3-18.47.55"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "botzin-game-schema",
  "serde",
@@ -326,7 +326,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-content-import"
-version = "2026.12.3-20.33.25"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "botzin-dts-collision",
  "botzin-game-schema",
@@ -338,7 +338,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-damage-ref"
-version = "2026.12.8-15.50.52"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "botzin-game-schema",
  "botzin-sim",
@@ -364,7 +364,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-dif-to-gltf"
-version = "2026.12.3-20.33.25"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "botzin-dif",
  "serde_json",
@@ -374,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-doc-links"
-version = "2026.12.2-0.13.32"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "serde_json",
  "thiserror",
@@ -391,7 +391,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-frame-compare"
-version = "2026.11.25-0.16.1"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "botzin-log-rs",
  "image",
@@ -402,7 +402,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-game-schema"
-version = "2026.12.3-18.47.55"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "jsonschema",
  "schemars",
@@ -430,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-input-codec"
-version = "2026.12.3-18.47.55"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "botzin-codec-rs",
  "botzin-game-schema",
@@ -466,7 +466,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-mutate"
-version = "2026.11.25-0.16.1"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "ctrlc",
  "nix",
@@ -492,7 +492,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-portability-scan"
-version = "2026.11.25-0.16.1"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "botzin-log-rs",
  "serde_json",
@@ -513,7 +513,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-pwa-stage"
-version = "2026.12.3-17.38.1"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
@@ -534,7 +534,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-release"
-version = "2026.12.8-15.50.52"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "botzin-asset-pack",
  "botzin-sim",
@@ -551,7 +551,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-review-board"
-version = "2026.12.3-20.33.25"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "botzin-dif",
  "botzin-dif-to-gltf",
@@ -566,7 +566,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-rollback-gate"
-version = "2026.12.8-15.50.52"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "botzin-game-schema",
  "botzin-sim",
@@ -584,7 +584,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-run-record"
-version = "2026.11.28-13.22.20"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
@@ -593,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-sim"
-version = "2026.12.8-15.50.52"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "allocation-counter",
  "botzin-ballistics-ref",
@@ -617,7 +617,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-sim-derive"
-version = "2026.12.8-15.50.52"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "allocation-counter",
  "botzin-codec-rs",
@@ -640,7 +640,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-snapshot"
-version = "2026.12.3-18.47.55"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "botzin-codec-rs",
  "botzin-game-schema",
@@ -682,7 +682,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-validator"
-version = "2026.12.8-15.50.52"
+version = "2026.12.8-16.13.22"
 dependencies = [
  "botzin-codec-rs",
  "botzin-game-schema",

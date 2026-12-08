@@ -1,5 +1,19 @@
 # @botzin/game
 
+## 2026.12.8-16.13.22
+
+### Patch Changes
+
+- Publish main commit `f06f3e326678a2a5d96ec736a622c84f1fdc11ee`.
+- The game falls back to WebGL 2 when WebGPU fails to start, the fallback's welcome text and Video options show only what works there, and serde_json is patched.
+- Updated dependencies
+  - @botzin/account@2026.12.8-16.13.22
+  - @botzin/classic-menu@2026.12.8-16.13.22
+  - @botzin/i18n@2026.12.8-16.13.22
+  - @botzin/snapshot@2026.12.8-16.13.22
+  - @botzin/ui@2026.12.6-15.40.31
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+
 ## 2026.12.8-15.50.52
 
 ### Patch Changes

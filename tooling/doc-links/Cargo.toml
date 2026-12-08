@@ -1,6 +1,6 @@
 [package]
 name = "botzin-doc-links"
-version = "2026.12.2-0.13.32"
+version = "2026.12.8-16.13.22"
 description = "Checks the links between code, tests and docs (doc paths, tasks, invariants, ADRs, Covers sections) and adds them to the code graph."
 edition.workspace = true
 publish.workspace = true

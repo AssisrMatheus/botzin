@@ -10,5 +10,5 @@
     "test": "rust-gate test",
     "typecheck": "rust-gate typecheck"
   },
-  "version": "2026.12.8-15.50.52"
+  "version": "2026.12.8-16.13.22"
 }
