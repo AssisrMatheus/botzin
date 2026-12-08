@@ -110,3 +110,29 @@ export const selectBackend = () => {
 
   return selected;
 };
+
+/** Who is told when the page's backend changes after selection (the menu's Classic-only state). */
+const watchers = new Set<(backend: RendererBackendId) => void>();
+
+/** Calls `listener` when a failed WebGPU start moves the page to WebGL 2; returns the unsubscribe. */
+export const watchBackend = (
+  listener: (backend: RendererBackendId) => void
+) => {
+  watchers.add(listener);
+
+  return () => {
+    watchers.delete(listener);
+  };
+};
+
+/**
+ * Records that WebGPU failed to start although an adapter answered: every later renderer of this page, the Options
+ * screen and the effects use WebGL 2 from now on, with no question to the player.
+ */
+// spec: docs/specs/game/engine/renderer-backends.md#selection
+export const fallBackToWebGl2 = () => {
+  current = 'webgl2';
+  selected = Promise.resolve<RendererBackendId | undefined>('webgl2');
+
+  for (const watcher of watchers) watcher('webgl2');
+};

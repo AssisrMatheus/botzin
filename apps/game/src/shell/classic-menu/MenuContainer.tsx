@@ -60,7 +60,7 @@ import {
   normalizedGuestNickname,
   setGuestNickname
 } from '../../classic-network/player-profile.ts';
-import { selectBackend } from '../../engine/backends/backend.ts';
+import { selectBackend, watchBackend } from '../../engine/backends/backend.ts';
 import { DEFAULT_SIM } from '../../engine/versions/build-versions.ts';
 import { launchStandaloneMatch } from '../../pages/_match-navigation.ts';
 import { offlineClient } from '../../pwa/browser.ts';
@@ -336,6 +336,7 @@ export function MenuContainer(props: {
   /** Whether this page draws on the WebGL 2 fallback, which has no Classic or Modern choice to offer. */
   const [classicOnly, setClassicOnly] = createSignal(optionsClassicOnly());
   void selectBackend().then((backend) => setClassicOnly(backend === 'webgl2'));
+  onCleanup(watchBackend((backend) => setClassicOnly(backend === 'webgl2')));
   // spec: docs/specs/ui/classic-menu.md#onboarding
   /** A player whose profile has not chosen picks a starting experience once, before any menu screen. */
   const onboarding = () =>

@@ -203,18 +203,20 @@ export function ClassicOptions(props: {
             >
               <FitLabel text={m.menu_benchmark_launch()} />
             </Button>
-            <Button
-              class={menuPart({ part: 'button' })}
-              disabled={benchmark().phase !== 'idle'}
-              onClick={() => {
-                setRejectedTab(
-                  resetClassicVideoSettings() ? undefined : VIDEO_TAB
-                );
-                setRevision((previous) => previous + 1);
-              }}
-            >
-              <FitLabel text={m.menu_options_classic_settings()} />
-            </Button>
+            <Show when={props.classicOnly !== true}>
+              <Button
+                class={menuPart({ part: 'button' })}
+                disabled={benchmark().phase !== 'idle'}
+                onClick={() => {
+                  setRejectedTab(
+                    resetClassicVideoSettings() ? undefined : VIDEO_TAB
+                  );
+                  setRevision((previous) => previous + 1);
+                }}
+              >
+                <FitLabel text={m.menu_options_classic_settings()} />
+              </Button>
+            </Show>
           </div>
         </Show>
       </Show>

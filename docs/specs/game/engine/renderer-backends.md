@@ -35,6 +35,11 @@ Backend selection lives in `apps/game/src/engine/backends/backend.ts` and `creat
 - **Backend identification.** `backendIdOf(renderer)` checks `'isWebGLBackend' in renderer.backend` (never
   `constructor.name`, which production builds minify) and returns `'webgl2'` or `'webgpu'`.
 
+A WebGPU start that fails although an adapter answered (a refused device, a blocklisted driver) falls back without
+asking the player (owner, 2026-12-08): `createRenderer` builds the WebGL 2 renderer on the same canvas, and
+`fallBackToWebGl2()` makes WebGL 2 the page's backend for every later renderer, the Options screen (through
+`watchBackend`) and the effects. When WebGL 2 cannot start either, the first failure stands.
+
 ## The WebGPU shell
 
 `apps/game/src/engine/backends/webgpu-shell.ts` `createWebGpuRenderer(canvas, trackTimestamp)` is the primary shell
@@ -72,7 +77,7 @@ for browsers without WebGPU (such as Safari 26 on macOS Sequoia and older).
   editable.
 - **Options screen.** `optionsClassicOnly()` (`apps/game/src/shell/classic-menu/option-levers.ts`) reads
   `currentBackend()`: on WebGL 2 the Video tab lists only the comfort settings and shows the
-  `menu_video_classic_only` notice, and the Driver row reads "WebGL 2".
+  `menu_video_classic_only` notice, and the Driver row reads "WebGL 2"; the "Classic settings" button is not drawn, since every look setting is Classic already.
 - **Benchmark.** Run benchmark works on WebGL 2 (owner, 2026-12-08): it measures the Classic look on both maps and
   tries only the settings of `CLASSIC_ONLY_FREE_SETTINGS` (the frame cap), then saves only those, so the look settings
   saved on a WebGPU visit are kept (`run-graphics-benchmark.ts`, `calibrateGraphics`'s `free` argument).

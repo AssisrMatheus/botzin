@@ -375,6 +375,8 @@ test('on the WebGL 2 fallback the Video options say graphics run in Classic and 
     // The player's comfort settings stay.
     expect(view.getAllByText('Limit fps').length).toBeGreaterThan(0);
     expect(view.getByRole('button', { name: 'Run benchmark' })).toBeEnabled();
+    // Everything is Classic already: a button that changes nothing is not drawn.
+    expect(view.queryByRole('button', { name: 'Classic settings' })).toBeNull();
   } finally {
     view.unmount();
     setRendererPreference('auto');
