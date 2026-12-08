@@ -205,7 +205,7 @@ half-float, so the steps come from the 8-bit canvas (`bgra8unorm`, the preferred
 same settings on Linux/Vulkan show all 256 levels.
 
 Decision: the canvas is `rgba16float` (`WebGPURenderer` `outputType: HalfFloatType`, `OUTPUT_SETTINGS.canvasType`
-in `apps/game/src/engine/webgpu.ts`). three.js r187 configures a half-float canvas with the `extended` canvas tone
+in `apps/game/src/engine/backends/output-settings.ts`, applied by `apps/game/src/engine/backends/webgpu-shell.ts`). three.js r187 configures a half-float canvas with the `extended` canvas tone
 mapping (`WebGPUBackend.js` `get context`), which would show values above 1 brighter than white on HDR displays, and it
 configures the canvas again after every resize. The canvas context's `configure` is therefore wrapped before three
 uses it and always asks for `standard`: values still clamp at display white, as Decision 4 and "Values above 1 clamp
@@ -216,7 +216,7 @@ half-float present instead of an 8-bit one.
 
 Firefox refuses an `rgba16float` canvas: `GPUCanvasContext.configure` throws (Mozilla bug 1834395), so the game did
 not start there. The half-float canvas only adds precision, so it is used where the browser accepts it and never
-required. Before creating the renderer, `supportsHalfFloatCanvas` (`apps/game/src/engine/webgpu.ts`) configures a
+required. Before creating the renderer, `supportsHalfFloatCanvas` (`apps/game/src/engine/backends/webgpu-shell.ts`) configures a
 scratch canvas as `rgba16float` on a scratch device, once per page. When that throws, `outputType` is left unset and
 three.js uses the preferred 8-bit format, as before the 2026-12-04 amendment. The `standard` canvas tone mapping wrap
 stays in both cases. The probe asks the browser instead of reading the user agent, so Firefox gains the half-float

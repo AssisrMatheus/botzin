@@ -1,6 +1,6 @@
 # 0002. three.js WebGPURenderer only, with no WebGL fallback
 
-- **Status:** Accepted
+- **Status:** Superseded by 0066
 - **Date:** 2026-10-30
 
 ## Context

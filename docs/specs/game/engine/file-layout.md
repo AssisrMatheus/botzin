@@ -42,8 +42,8 @@ apps/game/src/
     disposer.ts
     store.ts              createStore, freezeInDev
     event-bus.ts          the typed per-scene bus
-    webgpu.ts             renderer creation, the WebGPU check (moved from renderer/ by T-377)
-    webgpu-error.ts       the refusal the shell tests for without loading three.js
+    renderer/             backend selection, the WebGPU and WebGL 2 shells, output settings, and the refusal error
+                          (renderer-backends.md)
     ktx-textures.ts       the one KTX2 loader and the pack's texture selections (moved from render-kit/shapes/ by T-379)
     viewport.ts           applies the shell's measured size to the renderer
     pointer.ts            the coalesced pointer source

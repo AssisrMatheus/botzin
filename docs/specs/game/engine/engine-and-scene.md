@@ -47,9 +47,10 @@ three.js stays out of the first chunk (as `engine.ts` is today).
   navigation of the page except the version reload
   ([versions](../../release/versions.md#when-versions-do-not-fit)), which it asks of the page, and no backend I/O of
   its own.
-- **WebGPU or an accessible refusal** (INV-PLATFORM-001, ADR 0002). When no adapter is found or the backend is not
-  WebGPU, the engine sets the bus status to `unsupported` and returns a handle with the same shape whose `loadScene`
-  resolves and does nothing. Call sites never branch on availability.
+- **WebGPU primary, WebGL 2 fallback, or an accessible refusal** (INV-PLATFORM-001, ADR 0066,
+  [renderer-backends.md](renderer-backends.md)). When neither backend is available, the engine sets the bus status to
+  `unsupported` and returns a handle with the same shape whose `loadScene` resolves and does nothing. Call sites never
+  branch on availability.
 - **Before the first scene**, the page runs the engine's boot check (`runBootCheck`): the device's active-match record
   may reload into the match's client when it differs from the page's (INV-RELEASE-002,
   [versions](../../release/versions.md#opening-the-game-during-a-match)).
@@ -216,7 +217,7 @@ restart --reload` flushes the cache (`window.botzin.gpu.flush()`, the engine's d
 - `apps/game/src/engine/loop.ts` the frame loop and frame metrics
 - `apps/game/src/engine/engine.ts` `createEngine`: the facade, the page capabilities, the debug record, the boot check
 - `apps/game/src/engine/ktx-textures.ts` the one KTX2 loader and the pack's texture selections
-- `apps/game/src/engine/webgpu.ts` renderer creation and the WebGPU check; `apps/game/src/engine/webgpu-error.ts` the
-  refusal the shell tests for without loading three.js
+- `apps/game/src/engine/backends/` renderer creation, backend selection and shells (specified in
+  [`renderer-backends.md`](renderer-backends.md))
 - `apps/game/src/engine/viewport.ts` the viewport: the renderer's size, the render-scale cap, the subscribers
 - `apps/game/src/engine/audio-context.ts` the page's one `AudioContext`; engine disposal closes it after the scene manager and before the loop (T-387; audio.md)

@@ -32,7 +32,8 @@ not contain it (checked: `dist` has no `__dev` string).
 (the leading underscore keeps them out of the routes), are the only code that touches `location` and `history`:
 
 - `_page-params.ts` `readPageParams(location)` reads the query and the fragment **once**, when the Astro page's game island
-  hydrates, and converts them to params: the page's own switches (`debug`, `inspector`, `manualClock`) and, for
+  hydrates, and converts them to params: the page's own switches (`debug`, `inspector`, `manualClock`, and `renderer`
+  for the `?renderer=webgl2` test knob, [renderer-backends.md](engine/renderer-backends.md#testing-a-backend)) and, for
   `?match`, the match's params, test knobs and debug switches included
   ([the match scene](scenes/match.md#params)). Every lobby choice keeps its own reading rule; the page holds no match
   rule beyond reading text into values.
@@ -63,7 +64,7 @@ During startup the status overlay covers the stage and HUD with an opaque backgr
 
 ```text
 <main class="stage">            fixed, fills the window; measured by the viewport tracker
-  <canvas>                      WebGPU surface; never scaled, never a child of the HUD
+  <canvas>                      three.js surface (WebGPU, or WebGL 2 fallback); never scaled, never a child of the HUD
   <div class="hud">             CSS zoom + container; pointer-events none at the root
     <section class="panel">     pointer-events auto
     <div class="overlay">       status: loading, unsupported, error
@@ -237,13 +238,15 @@ with hundreds of labels; the instanced SDF pipeline replaces it when real plates
 
 `engine.ts`, imported dynamically after mount so three.js stays out of the first chunk.
 
-- WebGPU or an accessible refusal (INV-PLATFORM-001, ADR 0002). `navigator.gpu.requestAdapter()` is checked before
-  the renderer exists, so three.js never reaches its WebGL2 fallback. After `init()` the backend must have
-  `isWebGPUBackend`, or the engine returns a `WebGpuUnavailableError`. The HUD then shows a full-viewport
-  `role="alert"` message; there is no blank canvas and no fallback. The browser test also launches Chrome without
-  WebGPU and expects the message.
-- The renderer reports its backend as the string `webgpu`. It does not read `constructor.name`, which production
-  builds minify.
+- WebGPU primary, WebGL 2 Classic fallback, or an accessible refusal (INV-PLATFORM-001, ADR 0066,
+  [renderer-backends.md](engine/renderer-backends.md)). `engine/backends/create-renderer.ts` probes for a WebGPU
+  adapter first and falls back to three.js's WebGL 2 backend (Classic look only) when WebGPU is unavailable or
+  `?renderer=webgl2` is set. When neither backend is available, or three.js chooses a different backend than asked,
+  it returns a `RendererUnavailableError`. The HUD then shows a full-viewport `role="alert"` message naming both
+  backends; there is no blank canvas. The browser test also launches Chrome without either backend and expects the
+  message.
+- The renderer reports its backend as the string `webgpu` or `webgl2`. It does not read `constructor.name`, which
+  production builds minify.
 - One animation loop (`setAnimationLoop`). Scene time advances by frame delta unless paused. With `?clock=manual`
   it advances only through `window.botzin.setTime`, which is how the test places the object exactly.
 - Unmount during boot disposes the engine the moment creation resolves. Unmount disposes the loop, the bus
@@ -633,11 +636,12 @@ before; it is unchanged by at most 1 LSB per channel (`work/t-091/`, below).
   `volumetrics`, `godrays`, `bloom`, `output`, `display`; inside a slot, in the order added. `scene` and `output` are
   required stages that always run; a disabled stage is left out of the graph. `addStage`, `setStage` and `describe` are
   on the pipeline object, and a change rebuilds `outputNode` and sets `needsUpdate`. No effect stage exists yet.
-- **Output.** `OUTPUT_SETTINGS` (`webgpu.ts`) sets `NoToneMapping`, exposure 1, `SRGBColorSpace` and
-  `HalfFloatType` on the renderer, a half-float canvas kept on the `standard` canvas tone mapping
+- **Output.** `OUTPUT_SETTINGS` (`engine/backends/output-settings.ts`) sets `NoToneMapping`, exposure 1, `SRGBColorSpace` and
+  `HalfFloatType` on the renderer. On WebGPU the canvas is half-float and kept on the `standard` canvas tone mapping
   ([ADR 0015 amendment](../../adr/0015-renderer-pipeline-seams.md#amendment-2026-12-04-half-float-canvas); the
   preferred 8-bit canvas where the browser refuses `rgba16float`, as Firefox does:
-  [fallback](../../adr/0015-renderer-pipeline-seams.md#amendment-2026-12-06-8-bit-canvas-fallback)), and the `output` stage calls `renderOutput` with the same values, with
+  [fallback](../../adr/0015-renderer-pipeline-seams.md#amendment-2026-12-06-8-bit-canvas-fallback)); on WebGL 2 the
+  canvas is always 8-bit. The `output` stage calls `renderOutput` with the same values, with
   `outputColorTransform = false`. Tone mapping is whole-frame in r186 (`Material.toneMapped` is ignored), so a filmic
   operator would also change the sky and the water: it needs its own ADR.
 - **Lighting.** `render-kit/stack/scene-lighting.ts` `createSceneLighting(renderer, MATCH_LIGHTING)` owns the mission Sun and ambient;

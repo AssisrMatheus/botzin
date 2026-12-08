@@ -4,9 +4,9 @@
 
 How the renderer and other three.js code in `apps/game` is written. Read it with [`typescript.md`](typescript.md)
 before touching `apps/game/src/renderer/`, and [`game-loop.md`](game-loop.md) for the loop, input, timing and
-profiling. It targets the installed three.js (`three/webgpu`, r187) with TSL shaders and the WebGPU backend only
-(ADR 0002). The renderer is shell code (INV-STRUCTURE-005): it draws the snapshots the Rust simulation produces and
-owns no game rules.
+profiling. It targets the installed three.js (`three/webgpu`, r187) with TSL shaders, WebGPU primary and a
+Classic-only WebGL 2 fallback shell (ADR 0066). The renderer is shell code (INV-STRUCTURE-005): it draws the snapshots
+the Rust simulation produces and owns no game rules.
 
 Every API name on this page was checked against `apps/game/node_modules/three` (r187). When three.js is upgraded,
 re-check the names in the release notes: the WebGPU renderer still renames things between releases.
@@ -18,9 +18,9 @@ re-check the names in the release notes: the WebGPU renderer still renames thing
 
 ## Renderer setup
 
-1. **One renderer, created once.** `createWebGpuRenderer` in `src/engine/webgpu.ts` checks for an adapter, builds
-   `WebGPURenderer` with `forceWebGL: false`, awaits `renderer.init()` and refuses any backend that is not WebGPU
-   (INV-PLATFORM-001). Never construct another one.
+1. **One renderer, created once.** `createRenderer` in `src/engine/backends/create-renderer.ts` selects WebGPU when an
+   adapter exists, else the WebGL 2 Classic fallback shell, else `RendererUnavailableError` (INV-PLATFORM-001,
+   ADR 0066). Never construct another one.
 2. **Await `init()` before any synchronous call.** `render`, `clear`, `hasFeature` and `initTexture` are
    synchronous since r181 and need an initialised renderer. Their `*Async` forms are deprecated.
 3. **Drive frames with `renderer.setAnimationLoop(frame)`**, not your own `requestAnimationFrame`, and stop it with
@@ -398,7 +398,7 @@ feeds the simulation (INV-STRUCTURE-005).
 **Timings (TypeGPU: `withPerformanceCallback`, `createQuerySet('timestamp', n)`, `resolve()` then `read()`, the
 `available` flag).**
 
-- **Per pass.** With `trackTimestamp: true` (`createWebGpuRenderer` in `webgpu.ts`), the backend writes begin and end
+- **Per pass.** With `trackTimestamp: true` (`createRenderer` in `engine/backends/create-renderer.ts`), the backend writes begin and end
   timestamps for every render pass and every compute group (`WebGPUBackend.js:944, 1889`, `initTimestampQuery`
   `:2622`), keyed by uid (`renderers/common/TimestampQueryPool.js:95-131`). Name compute nodes with `.setName()`
   (`ComputeNode.js:125`) so that the Inspector and the logs say which kernel cost what.

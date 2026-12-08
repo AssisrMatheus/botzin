@@ -2,12 +2,25 @@
 
 > **Status:** Built
 
-## INV-PLATFORM-001: Rendering is three.js on WebGPU, never WebGL
+## INV-PLATFORM-001: Rendering is three.js, WebGPU primary with a WebGL 2 Classic fallback
+
+> **Status:** Active · **Decided:** 2026-10-30, project goals · **Amended:** 2026-12-08, owner: WebGL 2 Classic fallback
+> where WebGPU is missing
+
+- The game renders through three.js.
+- WebGPU is the renderer wherever the browser has an adapter.
+- A browser without WebGPU renders on three.js's WebGL 2 backend as a fallback shell with the Classic look.
+- A browser with neither gets the "unsupported browser" message.
+- No code path prefers WebGL 2 over an available WebGPU, except the explicit test knob (`?renderer=webgl2`).
+
+<details><summary>Wording before the 2026-12-08 amendment</summary>
 
 > **Status:** Active · **Decided:** 2026-10-30, project goals
 
 The game renders through three.js on the WebGPU backend. There is no WebGL path, including three.js's automatic
 WebGL2 fallback. A browser without WebGPU gets an "unsupported browser" message.
+
+</details>
 
 ## INV-PLATFORM-002: The engine and game logic run as WebAssembly
 

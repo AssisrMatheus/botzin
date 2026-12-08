@@ -25,6 +25,7 @@ Each page depends on the ones before it. Read them in this order.
 | 2   | [`state.md`](state.md)                                   | Reducer-shaped state for anything discrete and action-rate: actions, effects, commands, the store, purity by file name           |
 | 3   | [`../../release/versions.md`](../../release/versions.md) | The sim, client and assets versions, how they require each other, and how they travel                                            |
 | 4   | [`engine-and-scene.md`](engine-and-scene.md)             | What the engine owns for the whole page, what each scene owns, the frame loop, disposal                                          |
+| —   | [`renderer-backends.md`](renderer-backends.md)           | Backend selection, the WebGPU shell, the WebGL 2 Classic fallback shell, and testing a backend                                   |
 | 5   | [`scene-management.md`](scene-management.md)             | The scene registry, params, transitions, supersession, the per-scene event bus, navigation                                       |
 | 6   | [`asset-bundles.md`](asset-bundles.md)                   | What an asset bundle is, how bundles sit in versioned CDN folders, manifests and addressing                                      |
 | 7   | [`asset-loading.md`](asset-loading.md)                   | The asset runtime and scene asset scope: blocking and deferred lanes, leases, readiness, GPU caches                              |

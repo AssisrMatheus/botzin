@@ -41,7 +41,7 @@ each with the rules and helper tools the original gives it, chosen with a URL qu
     ambient occlusion, still heavily batched and parallel. Every Modern feature is researched and profiled when it is
     implemented.
   - **Custom** lets the user pick individual settings across both.
-- No WebGL path. three.js falls back to WebGL2 by default; that fallback must be disabled, and unsupported browsers get a clear message instead.
+- WebGPU is the primary backend wherever an adapter exists; browsers without WebGPU fall back to three.js's WebGL 2 backend with the Classic look only (INV-PLATFORM-001, ADR 0066). Browsers with neither get a clear "unsupported browser" message instead.
 - Torque asset formats are loaded into three.js: DTS (shapes), DSQ (animations), DIF (interiors), TER (terrain), IFL, DML, and GFT/fonts for the UI.
 
 ### G2: Recover game-specific modules

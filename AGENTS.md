@@ -12,7 +12,7 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) for changesets, package versioning and
 
 ## The repo
 
-**Botzin!!!**, an online artillery/combat game: a three.js WebGPU renderer, a WASM build with a JS bridge, browser P2P networking, and CDN/serverless hosting. Full detail: [`docs/requirements.md`](docs/requirements.md).
+**Botzin!!!**, an online artillery/combat game: a three.js renderer (WebGPU primary, WebGL 2 Classic fallback), a WASM build with a JS bridge, browser P2P networking, and CDN/serverless hosting. Full detail: [`docs/requirements.md`](docs/requirements.md).
 
 | Path | Owns | Kind |
 | --- | --- | --- |
@@ -213,7 +213,9 @@ the end-of-work checks yourself. Each failure reaches you as exit 2 with what to
   `--ozone-platform=wayland`, `--enable-features=Vulkan`, `--disable-backgrounding-occluded-windows`,
   `--disable-renderer-backgrounding`, `--disable-background-timer-throttling`, `--force-color-profile=srgb` and
   `--disable-features=WaylandWpColorManagerV1,WaylandColorManagement,HDR` (one per line; the last two keep captures
-  plain sRGB, T-415, and the harnesses log `DYNAMIC-RANGE ... high=false` beside `ADAPTER`). Never `--native`.
+  plain sRGB, T-415, and the harnesses log `DYNAMIC-RANGE ... high=false` beside `ADAPTER`). A WebGL 2 session
+  (`--backend webgl2` or `?renderer=webgl2`) drops `--enable-features=Vulkan`, which blanks WebGL canvases on this host.
+  Never `--native`.
 - Pages need a secure origin (`http://127.0.0.1:<port>`) for WebGPU; a `data:` URL has no `navigator.gpu`. Check the
   adapter: `requestAdapter()` info must not say `swiftshader`.
 - Covered windows keep full speed; a minimized window draws no frames. Never minimize a test window (measured
@@ -249,7 +251,7 @@ and per-frame CPU loops. A CPU path needs a measured reason ([`docs/best-practic
   alternative. anime.js is for presentation only, never skeletal animation or simulation state
   ([three.js practices](docs/best-practices/threejs.md#draw-calls-instancing-and-animation)).
 - **Prefer [pmndrs](https://github.com/pmndrs) libraries (owner rule, 2026-11-07)** whenever one fits the job and
-  the rules above (WebGPU and TSL only, nothing the sim reads): list it as the first candidate in the ADR and pick
+  the rules above (three.js `WebGPURenderer` and TSL, nothing the sim reads): list it as the first candidate in the ADR and pick
   another only for a stated reason.
 - JoltPhysics gameplay physics belongs in the deterministic Rust/WASM simulation; JoltPhysics.js is renderer-side
   effects only ([game-loop practices](docs/best-practices/game-loop.md#libraries-and-physics)).

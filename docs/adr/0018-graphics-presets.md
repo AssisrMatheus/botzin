@@ -18,7 +18,7 @@
     It never holds live state.
   - INV-STRUCTURE-005: TypeScript is only the shell (renderer, DOM UI, I/O). Presets configure only the renderer and
     the DOM HUD, so the code that reads them is shell code.
-  - INV-PLATFORM-001/003: WebGPU only, and WASM never renders.
+  - INV-PLATFORM-001/003: three.js on WebGPU (with a Classic-only WebGL 2 fallback per ADR 0066), and WASM never renders.
   - INV-LEVERS-001/002: levers exist in dev and debug builds only, are driven by console commands, never change what
     the simulation reads, and "the Classic preset's values stay fixed by evidence".
   - INV-ORIGINALS-002: no original asset enters a build. INV-ASSETS-001: formats.
@@ -27,7 +27,7 @@
   are `scene`, `volumetrics`, `godrays`, `bloom`, `output` and `display`, plus `addStage`, `setStage` and
   `describe()`. `scene-lighting.ts` `createSceneLighting` owns the one sun, the ambient light, the decoded terrain
   lightmap (`applyTerrainLightmap`, `research/world-lighting.md`, T-093) and `setShadows`. `world-fog.ts` owns the
-  one `FogModel`. `webgpu.ts` `OUTPUT_SETTINGS` fixes `NoToneMapping`, `SRGBColorSpace` and `HalfFloatType`.
+  one `FogModel`. `engine/backends/output-settings.ts` `OUTPUT_SETTINGS` fixes `NoToneMapping`, `SRGBColorSpace` and `HalfFloatType`.
   `docs/specs/game/shell.md`, "Render pipeline", describes the built state.
 - **Resolution today.** `viewport.ts` measures the stage in CSS and device pixels (`round(css x devicePixelRatio)`),
   and `match-engine.ts` `applyViewport` sizes the backing store at `device x min(1, MAX_RENDER_DPR / dpr)` with

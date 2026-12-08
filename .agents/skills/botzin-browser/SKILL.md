@@ -28,6 +28,7 @@ From `apps/game`:
 | Some Classic rows                      | `bun run e2e/classic.ts --rows 1,4`                         |
 | Sessions at once (default 3)           | `--jobs N`                                                  |
 | Software GPU fallback                  | `--swiftshader` (or `BOTZIN_ADAPTER=swiftshader`)           |
+| WebGL 2 fallback backend               | `--backend webgl2` (or `BOTZIN_BACKEND=webgl2`)             |
 | Own hard limit, below the hook's       | `--timeout <seconds>` (a `TIMED OUT` line; exit 2 via the hook) |
 
 - Run it plainly with `run_in_background`, wrapped in a run record (`botzin-validation`). No `flock`, no
@@ -59,6 +60,8 @@ pnpm exec agent-browser --session bz-<task> eval "navigator.gpu.requestAdapter()
 ```
 
 - Keep `DISPLAY` and `WAYLAND_DISPLAY`. Never pass `--native`: it drops the real-display flags.
+- For a WebGL 2 session (`?renderer=webgl2`), drop `--enable-features=Vulkan` from `AGENT_BROWSER_ARGS`: with that flag
+  Chrome on this host composites no WebGL canvas at all.
 - Use a secure origin, `http://127.0.0.1:<port>`. A `data:` URL or a LAN IP over plain http has no `navigator.gpu`.
 - The adapter must read nvidia/ampere, not `swiftshader`. Write the adapter you got into your run record and notes.
 - Every session is muted. Any other args you pass keep `--mute-audio` in the list. Audio checks read the Web Audio
@@ -102,6 +105,7 @@ the adapter in the run record. Goldens are per adapter: compare a SwiftShader fr
 | Symptom                                           | Likely cause                                                                     |
 | ------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `no-webgpu` / `navigator.gpu` undefined           | Insecure origin (LAN IP over http, `data:` URL)                                  |
+| Blank WebGL canvas on `?renderer=webgl2`          | `--enable-features=Vulkan` still set in `AGENT_BROWSER_ARGS`; drop it for WebGL 2 |
 | Adapter `swiftshader` on a real-GPU run           | `DISPLAY`/`WAYLAND_DISPLAY` lost, or `AGENT_BROWSER_ARGS` without the Wayland and Vulkan flags |
 | 0 fps, or 15 fps                                  | Window minimized, or the session is locked                                       |
 | `open` never answers (os error 11)                | Stale agent-browser daemon or session: `close --all` for your session names, then retry |

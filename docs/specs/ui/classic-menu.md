@@ -158,7 +158,9 @@ a logged-in player ([accounts](../networking/accounts.md)).
 A player whose local profile has not chosen a starting experience sees `OnboardingScreen`
 (`packages/ui/src/menu/onboarding/`) over the menu before anything else: after LOGIN or GUEST on the login screen, and
 also on a page that skips the login screen, such as a room link (owner, 2026-12-02, T-549). The menu behind it is inert
-until a choice is made. It never opens during a match or over the login screen, and a spectator never sees it. The screen is drawn in the Credits screen's place: the top bar stays (inert), and the locale's
+until a choice is made. It never opens during a match or over the login screen, and a spectator never sees it. It also
+never opens on the WebGL 2 fallback, which draws Classic only
+([renderer backends](../game/engine/renderer-backends.md#the-webgl-2-shell)). The screen is drawn in the Credits screen's place: the top bar stays (inert), and the locale's
 `bg_credit` frame sits at 0,158 with its baked title covered by the frame's own metal and no Back button. One heading
 and two cards, Classic and Modern, are centred in the list's 740 × 358 slot at 21,199. Each card has a title, a
 thumbnail, a description, a list of starting settings and its own button; only the button chooses.
