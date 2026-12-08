@@ -1,6 +1,6 @@
 [package]
 name = "botzin-sim"
-version = "2026.12.8-14.24.26"
+version = "2026.12.8-15.50.52"
 description = "MVP match simulation: tick loop, turn phases, score, limits, verdict, respawn and rollback helpers over MatchState (T-045, ADR 0011)."
 edition.workspace = true
 publish.workspace = true

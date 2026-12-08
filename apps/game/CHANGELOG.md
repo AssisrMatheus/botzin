@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.12.8-15.50.52
+
+### Patch Changes
+
+- Publish main commit `b39d984077f1ffef7a1cf35c1124cf27588ae54b`.
+- The benchmark runs on the WebGL 2 fallback, and the Video options name WebGL 2 as the driver there.
+
 ## 2026.12.8-14.24.26
 
 ### Minor Changes
