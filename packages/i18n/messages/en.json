@@ -338,6 +338,7 @@
   "menu_mission_world_5_desc": "No biological life form can survive in this world.",
   "menu_mission_world_5_name": "Metal World",
   "menu_motd": "Welcome to [color=#ff0000]Botzin!!![/color] on the web, a recreation of the beloved original game. Create a lobby, invite your friends, and have fun. This build is in alpha. Open Options to try the remastered graphics settings.",
+  "menu_motd_classic": "Welcome to [color=#ff0000]Botzin!!![/color] on the web, a recreation of the beloved original game. Create a lobby, invite your friends, and have fun. This build is in alpha.",
   "menu_name": "Name",
   "menu_nickname": "Nickname",
   "menu_nickname_prompt": "Player name",
