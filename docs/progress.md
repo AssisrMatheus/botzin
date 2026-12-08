@@ -4,7 +4,9 @@
 
 Update this file whenever a task changes state. Figures come from `tasks/`, never from estimates.
 
-_Last updated: 2026-12-04_
+_Last updated: 2026-12-08_
+
+T-556 (done) adds the WebGL 2 fallback renderer shell (owner, 2026-12-08): a browser without WebGPU, such as Safari 26 on macOS Sequoia, plays on three.js's WebGL 2 backend with the Classic look only; INV-PLATFORM-001 is amended and ADR 0066 supersedes ADR 0002. Safari itself is not yet run. [Renderer backends](specs/game/engine/renderer-backends.md).
 
 T-555 (done) covers live seat recovery, host migration and ranked verification of an authenticated absence. [Match recovery](specs/game/scenes/match.md#reconnecting).
 
