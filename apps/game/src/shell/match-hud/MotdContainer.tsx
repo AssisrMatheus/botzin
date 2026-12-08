@@ -16,6 +16,7 @@ import type { GameBus } from '../game-bus.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { getLocale } from '../../../__generated__/paraglide/runtime.js';
+import { currentBackend } from '../../engine/backends/backend.ts';
 import { createBusSignal, onBusEvent } from '../bus-signals.ts';
 import { menuArtRoot } from '../classic-menu/menu-assets.ts';
 import { createMotd, MotdContext } from '../motd.ts';
@@ -117,11 +118,18 @@ export const MotdContainer = (props: {
     motd.append(text);
   });
 
+  // spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+  /** The welcome as drawn: the WebGL 2 fallback has no remastered settings to point at. */
+  const welcome = () =>
+    currentBackend() === 'webgl2' ? m.menu_motd_classic() : m.menu_motd();
+
   return (
     <>
       <MOTDArea
-        lines={motd.lines()}
-        welcome={m.menu_motd()}
+        lines={motd
+          .lines()
+          .map((line) => (line === m.menu_motd() ? welcome() : line))}
+        welcome={welcome()}
         onOpen={inMatch() ? (button) => setTrigger(button) : undefined}
       />
       <Show when={inMatch() && trigger()}>

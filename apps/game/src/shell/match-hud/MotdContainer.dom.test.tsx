@@ -4,6 +4,10 @@ import { flush, screen, setupUser } from '@botzin/ui-testing/render';
 import { describe, expect, test } from 'bun:test';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import {
+  selectBackend,
+  setRendererPreference
+} from '../../engine/backends/backend.ts';
 import { createMotd, MotdContext } from '../motd.ts';
 import { busInMatch, renderHud } from './hud-test-support.tsx';
 import { MotdContainer } from './MotdContainer.tsx';
@@ -19,6 +23,49 @@ describe('MotdContainer', () => {
     expect(motd.lines()).toEqual(['Reconnecting']);
     status = undefined;
     expect(motd.lines()).toEqual(['First bulletin', 'Second bulletin']);
+  });
+
+  // spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+  test('on the WebGL 2 fallback the welcome does not point at the remastered settings', async () => {
+    const getContext = Object.getOwnPropertyDescriptor(
+      HTMLCanvasElement.prototype,
+      'getContext'
+    );
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      /** A browser that has WebGL 2: the probe gets a context. */
+      value: (kind: string) =>
+        kind === 'webgl2'
+          ? {
+              /** No extension to lose the scratch context with. */
+              getExtension: () => null
+            }
+          : null
+    });
+    setRendererPreference('webgl2');
+    expect(await selectBackend()).toBe('webgl2');
+    const motd = createMotd(undefined, [m.menu_motd()]);
+    const view = renderHud(() => (
+      <MotdContext value={motd}>
+        <MotdContainer bus={busInMatch()} />
+      </MotdContext>
+    ));
+    try {
+      expect(screen.getByRole('log')).toHaveTextContent('alpha');
+      expect(screen.getByRole('log')).not.toHaveTextContent('remastered');
+    } finally {
+      view.unmount();
+      setRendererPreference('auto');
+      if (getContext === undefined) {
+        Reflect.deleteProperty(HTMLCanvasElement.prototype, 'getContext');
+      } else {
+        Object.defineProperty(
+          HTMLCanvasElement.prototype,
+          'getContext',
+          getContext
+        );
+      }
+    }
   });
 
   test('a menu-launched match reads and updates the page bulletin', () => {

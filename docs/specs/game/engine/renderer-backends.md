@@ -76,6 +76,8 @@ for browsers without WebGPU (such as Safari 26 on macOS Sequoia and older).
 - **Benchmark.** Run benchmark works on WebGL 2 (owner, 2026-12-08): it measures the Classic look on both maps and
   tries only the settings of `CLASSIC_ONLY_FREE_SETTINGS` (the frame cap), then saves only those, so the look settings
   saved on a WebGPU visit are kept (`run-graphics-benchmark.ts`, `calibrateGraphics`'s `free` argument).
+- **Welcome text.** The news panel shows `menu_motd_classic`, the welcome without the invitation to try the
+  remastered graphics settings (menu and match HUD).
 - **Onboarding.** The first-run Classic or Modern choice (`docs/specs/ui/classic-menu.md`, Onboarding) is not shown:
   the fallback has one look, and the profile stays unchosen so a later WebGPU visit still asks.
 - **What it does not run:**

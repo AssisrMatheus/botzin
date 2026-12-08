@@ -469,6 +469,9 @@ export function MenuContainer(props: {
   const shopTab = createMemo(() => state().avatar.shopTab);
   const [peerOffline, setPeerOffline] = createSignal(false);
   const welcome = m.menu_motd();
+  // spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+  /** The welcome as drawn: the WebGL 2 fallback has no remastered settings to point at. */
+  const shownWelcome = () => (classicOnly() ? m.menu_motd_classic() : welcome);
   const motd = createMotd(
     () =>
       session.disconnected() || peerOffline()
@@ -1289,7 +1292,11 @@ export function MenuContainer(props: {
             <For each={motd.lines()} keyed={false}>
               {(line) => (
                 <div>
-                  {line() === welcome ? <ChatMarkup text={welcome} /> : line()}
+                  {line() === welcome ? (
+                    <ChatMarkup text={shownWelcome()} />
+                  ) : (
+                    line()
+                  )}
                 </div>
               )}
             </For>
@@ -1562,7 +1569,7 @@ export function MenuContainer(props: {
                       {(line) => (
                         <p>
                           {line() === welcome ? (
-                            <ChatMarkup text={welcome} />
+                            <ChatMarkup text={shownWelcome()} />
                           ) : (
                             line()
                           )}
