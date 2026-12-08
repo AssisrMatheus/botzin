@@ -8,6 +8,8 @@ import type { GraphicsPreset } from './preset.ts';
 import { classic, modern, validate } from './preset.ts';
 import {
   type Adaptation,
+  CLASSIC_ONLY_FREE_SETTINGS,
+  CLASSIC_ONLY_RULE,
   derive,
   type DeviceFacts,
   FULL_DEVICE,
@@ -60,6 +62,14 @@ export const applyToAll = (
   Object.fromEntries(
     SETTINGS.map((setting) => [setting.id, valueAtLevel(setting, level)])
   );
+
+/** Whether two parameter values are equal (a list by its items). */
+const sameParam = (a: ParamValue, b: ParamValue) =>
+  a === b ||
+  (Array.isArray(a) &&
+    Array.isArray(b) &&
+    a.length === b.length &&
+    a.every((item, at) => item === b[at]));
 
 /** Reads a parameter that the level files hold as a number. */
 const numberParam = (params: ReadonlyMap<string, ParamValue>, key: string) => {
@@ -133,6 +143,8 @@ export const resolveSettings = (
   const settings: Record<string, SettingValue> = {};
   const params = new Map<string, ParamValue>();
   const notBuilt: ReportEntry[] = [];
+  // The Classic lock's changes, in display order, reported before the rules' own.
+  const locks: ReportEntry[] = [];
   let allClassic = true;
 
   for (const setting of SETTINGS) {
@@ -145,23 +157,42 @@ export const resolveSettings = (
     if (value instanceof SettingsError) return value;
 
     settings[setting.id] = value;
-    const effective = setting.disabled
-      ? valueAtLevel(setting, 'classic')
-      : value;
+    // spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+    const locked =
+      device.classicOnly && !CLASSIC_ONLY_FREE_SETTINGS.has(setting.id);
+    const effective =
+      setting.disabled || locked ? valueAtLevel(setting, 'classic') : value;
     allClassic &&= isClassicValue(setting, effective);
+
+    const chosen =
+      locked && !setting.disabled ? expandSetting(setting, value) : undefined;
 
     for (const [param, held] of Object.entries(
       expandSetting(setting, effective)
     )) {
       params.set(param, held);
+
+      const from = chosen?.[param] ?? held;
+
+      if (!sameParam(from, held)) {
+        locks.push({
+          from,
+          kind: 'adapted',
+          param,
+          reason: CLASSIC_ONLY_RULE.reason,
+          rule: CLASSIC_ONLY_RULE.id,
+          setting: setting.id,
+          to: held
+        });
+      }
     }
 
-    if (!isBuilt(setting, value)) {
+    if (!locked && !isBuilt(setting, value)) {
       notBuilt.push({ kind: 'not-built', setting: setting.id, value });
     }
   }
 
-  const adapted: ReportEntry[] = [];
+  const adapted: ReportEntry[] = [...locks];
 
   for (const rule of RULES) {
     rule.run(

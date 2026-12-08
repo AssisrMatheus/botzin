@@ -400,8 +400,14 @@ refused**.
 Rules that cannot fire because one setting owns both sides are not rules but level-file facts, checked by the schema
 tests: a temporal `aa.kind` has `render.msaaSamples` 0, and a shadowed local light needs cascades (both Shadow
 quality). The pre-pass and the depth pyramid are derived, not adapted (above). The device facts (`compute`,
-`compatibility`) are read once after `await renderer.init()` (`readDeviceFacts`, r187 `WebGPUBackend.js:258`) and
-passed in as data.
+`compatibility`, `classicOnly`) are read once after `await renderer.init()` (`readDeviceFacts`, r187
+`WebGPUBackend.js:258`) and passed in as data.
+
+A `classicOnly` device (the WebGL 2 fallback shell, ADR 0066,
+[renderer backends](../specs/game/engine/renderer-backends.md#the-webgl-2-shell)) is handled before the rules: every
+setting outside `CLASSIC_ONLY_FREE_SETTINGS` (`cameraFov`, `cameraShake`, `limitFps`, `targetFps`) resolves to its
+`classic` level, the report lists each one under `locks` with the rule id `webgl2-classic-only`, and no "not built"
+entry is reported for a locked setting.
 
 ## The schema
 

@@ -7,6 +7,10 @@ import type { ParamValue } from './settings.ts';
 
 /** What the resolver needs to know about the device, read once after `await renderer.init()` and passed in as data. */
 export type DeviceFacts = {
+  /**
+   * The WebGL 2 fallback shell (INV-PLATFORM-001, ADR 0066): every look setting resolves to its `classic` value.
+   */
+  readonly classicOnly: boolean;
   /** WebGPU in compatibility mode (three.js r187 `WebGPUBackend.js:258`, `compatibilityMode`). */
   readonly compatibility: boolean;
   /** Compute with write-only storage is usable (a WebGPU backend, not the WebGL 2 fallback). */
@@ -14,7 +18,30 @@ export type DeviceFacts = {
 };
 
 /** A device that can run every level: the host and the tests' default. */
-export const FULL_DEVICE: DeviceFacts = { compatibility: false, compute: true };
+export const FULL_DEVICE: DeviceFacts = {
+  classicOnly: false,
+  compatibility: false,
+  compute: true
+};
+
+/** The id and the reason of the Classic lock, as a settings screen reports it. */
+// spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+export const CLASSIC_ONLY_RULE = {
+  id: 'webgl2-classic-only',
+  reason:
+    'This browser has no WebGPU: the game runs on the WebGL 2 fallback, which draws the Classic look only'
+} as const;
+
+/**
+ * The settings a Classic-only device still lets the player change: they are the player's comfort (the camera and the
+ * frame cap) and select no renderer feature.
+ */
+export const CLASSIC_ONLY_FREE_SETTINGS: ReadonlySet<string> = new Set([
+  'cameraFov',
+  'cameraShake',
+  'limitFps',
+  'targetFps'
+]);
 
 /** One change a rule made to one parameter. */
 export type Adaptation = {

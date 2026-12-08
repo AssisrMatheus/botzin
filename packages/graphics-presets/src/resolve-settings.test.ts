@@ -7,8 +7,14 @@ import {
   type ResolvedSettings,
   resolveSettings
 } from './resolve-settings.ts';
-import { DERIVED, RULES } from './rules.ts';
-import { type Level, LEVELS, SETTINGS, SettingsError } from './settings.ts';
+import { CLASSIC_ONLY_FREE_SETTINGS, DERIVED, RULES } from './rules.ts';
+import {
+  type Level,
+  LEVELS,
+  PARAM_OWNER,
+  SETTINGS,
+  SettingsError
+} from './settings.ts';
 
 /** Resolves and fails the test on an error value. */
 const resolved = (
@@ -221,10 +227,49 @@ describe('the dependency rules (oracle addition 1: each conflicting combination,
     ).toHaveLength(0);
   });
 
+  // spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+  test('a Classic-only device (the WebGL 2 fallback) resolves every look setting to Classic and says why', () => {
+    const device = { classicOnly: true, compatibility: false, compute: false };
+    const result = resolved(
+      { ...applyToAll('ultra'), cameraFov: 100, limitFps: true, targetFps: 30 },
+      { device }
+    );
+    const classicResult = resolved(applyToAll('classic'));
+
+    // The look is Classic's, whatever the comfort settings hold.
+    expect({ ...result.preset, cite: {}, id: 'classic' }).toEqual({
+      ...classicResult.preset,
+      cite: {}
+    });
+    // The player's comfort settings are not part of the look and stay as chosen.
+    expect(result.settings.cameraFov).toBe(100);
+    expect(result.settings.limitFps).toBe(true);
+    expect(result.settings.targetFps).toBe(30);
+
+    for (const [param, value] of Object.entries(classicResult.params)) {
+      if (CLASSIC_ONLY_FREE_SETTINGS.has(PARAM_OWNER.get(param) ?? ''))
+        continue;
+      expect([param, result.params[param]]).toEqual([param, value]);
+    }
+
+    const locks = byRule(result.report, 'webgl2-classic-only');
+
+    expect(locks.length).toBeGreaterThan(0);
+    expect(
+      new Set(locks.map((entry) => entry.setting)).has('shadowQuality')
+    ).toBe(true);
+    // Nothing else is left to adapt or to report as not built.
+    expect(result.report).toHaveLength(locks.length);
+    // A full device is unchanged.
+    expect(
+      byRule(resolved(applyToAll('ultra')).report, 'webgl2-classic-only')
+    ).toHaveLength(0);
+  });
+
   test('no usable compute: probes off, the fog volume becomes the march, rain streaks become the composite', () => {
     for (const device of [
-      { compatibility: true, compute: true },
-      { compatibility: false, compute: false }
+      { classicOnly: false, compatibility: true, compute: true },
+      { classicOnly: false, compatibility: false, compute: false }
     ]) {
       const result = resolved(applyToAll('ultra'), { device });
 
