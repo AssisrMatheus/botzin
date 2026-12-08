@@ -1,5 +1,14 @@
 # @botzin/game
 
+## 2026.12.8-16.29.23
+
+### Patch Changes
+
+- Publish main commit `c4af13ead4a260d9b9a293022b74d91e78b89f01`.
+- Texture quality and Texture filtering stay selectable on the WebGL 2 fallback.
+- Updated dependencies
+  - @botzin/graphics-presets@2026.12.8-16.29.23
+
 ## 2026.12.8-16.13.22
 
 ### Patch Changes
