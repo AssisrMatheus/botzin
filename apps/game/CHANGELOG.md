@@ -1,5 +1,20 @@
 # @botzin/game
 
+## 2026.12.8-14.24.26
+
+### Minor Changes
+
+- Add a WebGL 2 fallback renderer shell (Classic look only) for browsers without WebGPU, such as Safari 26 on macOS Sequoia and older.
+
+### Patch Changes
+
+- Publish main commit `91dd32807899790afa559f55984b2cc7e79298d1`.
+- Updated dependencies
+  - @botzin/graphics-presets@2026.12.8-14.24.26
+  - @botzin/i18n@2026.12.8-14.24.26
+  - @botzin/ui@2026.12.6-15.40.31
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+
 ## 2026.12.6-21.44.10
 
 ### Patch Changes

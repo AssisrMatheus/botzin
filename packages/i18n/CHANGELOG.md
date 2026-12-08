@@ -1,5 +1,11 @@
 # @botzin/i18n
 
+## 2026.12.8-14.24.26
+
+### Patch Changes
+
+- Publish main commit `91dd32807899790afa559f55984b2cc7e79298d1`.
+
 ## 2026.12.5-1.44.3
 
 ### Minor Changes
