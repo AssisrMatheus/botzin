@@ -1,11 +1,16 @@
 import type { LeverValue } from '@botzin/levers/schema';
 
 // spec: docs/specs/ui/classic-menu.md#options-access
+import { CLASSIC_ONLY_FREE_SETTINGS } from '@botzin/graphics-presets/rules';
 import { isBuilt, LEVELS } from '@botzin/graphics-presets/settings';
 
 import type * as DebugBindings from '../../debug/option-bindings.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import {
+  currentBackend,
+  selectBackend
+} from '../../engine/backends/backend.ts';
 import {
   playerGraphicsSections,
   playerGraphicsSettings,
@@ -66,8 +71,17 @@ const FOOT_IK_ROW = 'player.footIk';
 /** T-554: the Positional audio row's id; it writes the player settings, like Foot IK. */
 const POSITIONAL_AUDIO_ROW = 'player.positionalAudio';
 
-/** The production build discards this import regardless of the current URL. */
+/**
+ * Whether the page renders on the WebGL 2 fallback, which draws the Classic look only (ADR 0066): the Options screen
+ * then shows a notice instead of the look settings.
+ * @returns true on the WebGL 2 fallback
+ */
+// spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+export const optionsClassicOnly = () => currentBackend() === 'webgl2';
+
+/** Asks for the page's backend; the production build discards the debug import regardless of the current URL. */
 export async function loadOptionLevers() {
+  await selectBackend();
   if (
     (import.meta.env.DEV || import.meta.env.MODE === 'debug') &&
     typeof location !== 'undefined' &&
@@ -97,6 +111,12 @@ export function optionLeverGroups(tab: number): OptionGroup[] {
     const ids: readonly string[] = playerGraphicsSections[key];
     const controls = playerGraphicsSettings
       .filter((setting) => ids.includes(setting.id))
+      // spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+      // The Classic lock: a look setting cannot change on the WebGL 2 fallback, so its row is not offered.
+      .filter(
+        (setting) =>
+          !optionsClassicOnly() || CLASSIC_ONLY_FREE_SETTINGS.has(setting.id)
+      )
       .map((setting): OptionLeverControl => ({
         id: 'graphics.' + setting.id,
         kind:
@@ -120,7 +140,7 @@ export function optionLeverGroups(tab: number): OptionGroup[] {
           ? { choices: LEVELS.filter((level) => isBuilt(setting, level)) }
           : {})
       }));
-    groups.push({ controls, name: groupNames[key]() });
+    if (controls.length > 0) groups.push({ controls, name: groupNames[key]() });
   }
   // spec: docs/specs/ui/classic-menu.md#options-access
   // T-537: Foot IK, a player setting in every build (the `groundDrop` lever stays for development).

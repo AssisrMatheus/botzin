@@ -23,6 +23,7 @@ import type { Precipitation } from './world/precipitation.ts';
 
 import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 import { gameFileUrl } from '../../engine/assets/game-files.ts';
+import { backendIdOf } from '../../engine/backends/backend.ts';
 import { createDisposer } from '../../engine/disposer.ts';
 import {
   loadTextureSelections,
@@ -382,11 +383,14 @@ export const createMatchWorld = async (
   // Generated material maps (normal, roughness, height) bind to the lit world materials at the scene's texture quality;
   // nothing loads while every channel is off (`engine/textures/material-maps.ts`).
   lighting.setMaterialMapBinder(textures.materialMaps);
+  // spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+  /** Whether this renderer draws Classic only, so no switch or debug seam may ask it for Modern. */
+  const classicOnly = backendIdOf(renderer) === 'webgl2';
   // spec: docs/modern-rendering/quality-tiers.md#levers
   // The per-setting graphics state (ADR 0050): resolved once per change, never per frame; the built part reaches the
   // pipeline through `setFeatures`, the rest is reported "not built".
-  const initialBloom = (switches.modern ? modern : preset).features.bloom
-    ?.strength;
+  const initialBloom = (switches.modern && !classicOnly ? modern : preset)
+    .features.bloom?.strength;
   const graphics = createGraphicsSettings({
     ...(initialBloom === undefined ? {} : { initialBloom }),
     device: readDeviceFacts(renderer as Parameters<typeof readDeviceFacts>[0]),
@@ -619,7 +623,7 @@ export const createMatchWorld = async (
 
   let activePreset = preset;
 
-  if (switches.modern) {
+  if (switches.modern && !classicOnly) {
     const next = resolve({ base: 'modern' }, {});
 
     if (
@@ -1015,9 +1019,11 @@ export const createMatchWorld = async (
     setPreset: (id) => {
       if (id !== undefined && id !== activePreset.id) {
         const next =
-          id === 'classic' || id === 'modern'
-            ? resolve({ base: id }, {})
-            : new Error(`unknown preset ${id}`);
+          id === 'modern' && classicOnly
+            ? new Error('the WebGL 2 fallback draws Classic only')
+            : id === 'classic' || id === 'modern'
+              ? resolve({ base: id }, {})
+              : new Error(`unknown preset ${id}`);
         const failure =
           next instanceof Error ? next : pipeline.setFeatures(next.features);
 

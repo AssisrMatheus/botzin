@@ -339,8 +339,15 @@ describe('readPageParams', () => {
       inspector: false,
       manualClock: false,
       match: null,
+      renderer: 'auto',
       search: ''
     });
+    expect(
+      readPageParams({ hash: '', search: '?renderer=webgl2' }).renderer
+    ).toBe('webgl2');
+    expect(
+      readPageParams({ hash: '', search: '?renderer=webgpu' }).renderer
+    ).toBe('auto');
     expect(readPageParams({ hash: '', search: '?matches' }).match).toBeNull();
   });
 

@@ -20,7 +20,14 @@ test('the match draws and reads back through the pipeline, never renderer.render
 });
 
 test('the renderer sets tone mapping, exposure, output colour space and buffer type in code', async () => {
-  const text = await source('../../engine/webgpu.ts');
+  const text = (
+    await Promise.all(
+      [
+        '../../engine/backends/output-settings.ts',
+        '../../engine/backends/webgpu-shell.ts'
+      ].map(source)
+    )
+  ).join('\n');
 
   expect(text).toContain('renderer.toneMapping = OUTPUT_SETTINGS.toneMapping');
   expect(text).toContain(
@@ -34,7 +41,14 @@ test('the renderer sets tone mapping, exposure, output colour space and buffer t
 
 // spec: docs/adr/0015-renderer-pipeline-seams.md#amendment-2026-12-04-half-float-canvas
 test('the canvas is half-float and stays on the standard canvas tone mapping', async () => {
-  const text = await source('../../engine/webgpu.ts');
+  const text = (
+    await Promise.all(
+      [
+        '../../engine/backends/output-settings.ts',
+        '../../engine/backends/webgpu-shell.ts'
+      ].map(source)
+    )
+  ).join('\n');
 
   expect(text).toContain('canvasType: HalfFloatType');
   expect(text).toContain('outputType: OUTPUT_SETTINGS.canvasType');

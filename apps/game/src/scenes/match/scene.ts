@@ -41,6 +41,7 @@ import { bindCpuLevers } from '../../debug/cpu-levers.ts';
 import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 import { trackUniformGroups } from '../../debug/uniform-groups.ts';
 import { devManifest } from '../../engine/assets/dev-assets.ts';
+import { backendIdOf } from '../../engine/backends/backend.ts';
 import { attachPlayerGraphics } from '../../engine/player-graphics.ts';
 import {
   observeTextureRequests,
@@ -1775,7 +1776,7 @@ export const composeMatch = async (
           awaitingMatchFrame = false;
           if (bus.getState().status === 'loading')
             bus.dispatch({
-              backend: 'webgpu',
+              backend: backendIdOf(renderer),
               sceneTerrain: true,
               type: 'renderer/ready'
             });

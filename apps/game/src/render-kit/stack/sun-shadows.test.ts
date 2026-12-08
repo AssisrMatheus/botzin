@@ -32,6 +32,8 @@ import { createSceneLighting } from './scene-lighting.ts';
 /** A renderer as far as the pipeline reads it without drawing. */
 const fakeRenderer = () =>
   ({
+    /** The WebGPU backend, as three.js marks it. */
+    backend: { isWebGPUBackend: true },
     /** The fixture's `getOutputBufferType`. */
     getOutputBufferType: () => HalfFloatType,
     reversedDepthBuffer: false,

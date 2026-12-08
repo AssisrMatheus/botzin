@@ -12,6 +12,7 @@
 
 import { isAttributes } from '@botzin/transport/classic-room';
 
+import type { RendererPreference } from '../engine/backends/backend.ts';
 import type {
   MatchDebugParams,
   MatchParams,
@@ -50,6 +51,11 @@ export type PageParams = {
   readonly manualClock: boolean;
   /** The match params for `?match`, else null for the landing scene. */
   readonly match: MatchUrlParams | null;
+  /**
+   * `?renderer=webgl2` skips WebGPU and renders on the WebGL 2 fallback shell (a test knob, ADR 0066); anything else
+   * is `auto`: WebGPU first, WebGL 2 where the browser has none.
+   */
+  readonly renderer: RendererPreference;
   /** The whole query, for the versions boot check, a reload that must keep it and the lever registry's `?levers=`. */
   readonly search: string;
   /**
@@ -293,6 +299,7 @@ export const readPageParams = (url: PageUrl): PageParams => {
     inspector: query.has('inspector'),
     manualClock: query.get('clock') === 'manual',
     match: query.has('match') ? matchParamsFromUrl(url) : null,
+    renderer: query.get('renderer') === 'webgl2' ? 'webgl2' : 'auto',
     search: url.search
   };
 };

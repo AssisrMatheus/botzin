@@ -11,6 +11,7 @@ import {
   Vector3
 } from 'three/webgpu';
 
+import { createRenderer } from '../../engine/backends/create-renderer.ts';
 import { createKtxLoader } from '../../engine/ktx-textures.ts';
 import { readTextureQuality } from '../../engine/player-graphics.ts';
 import { createWorldTextures } from '../../engine/textures/world-textures.ts';
@@ -19,7 +20,6 @@ import {
   assetsFolderUrl,
   BUILD_RELEASE
 } from '../../engine/versions/build-versions.ts';
-import { createWebGpuRenderer } from '../../engine/webgpu.ts';
 import { createClipSampler } from '../../render-kit/animation/clip-sampler.ts';
 import {
   detailOf,
@@ -133,7 +133,7 @@ export const createPreviewRenderer = async (
   onReady: (ready: boolean) => void,
   lifetime: AbortSignal
 ) => {
-  const renderer = await createWebGpuRenderer(canvas);
+  const renderer = await createRenderer(canvas);
   if (renderer instanceof Error) return undefined;
   if (lifetime.aborted) {
     await renderer.dispose();

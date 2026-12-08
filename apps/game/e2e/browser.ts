@@ -16,6 +16,42 @@ if (process.argv.includes('--swiftshader')) {
   process.env.BOTZIN_ADAPTER = 'swiftshader';
 }
 
+/**
+ * Which renderer backend a run exercises (T-556). `webgpu` (the default): the page picks WebGPU. `webgl2`: selected by
+ * `--backend webgl2` or `BOTZIN_BACKEND=webgl2`; every page the harness opens gets `renderer=webgl2`, the session drops
+ * `--enable-features=Vulkan` (on this host that flag makes Chrome composite no WebGL canvas), and WebGPU goldens are
+ * never compared.
+ */
+export type BackendName = 'webgl2' | 'webgpu';
+
+// A `--backend webgl2` flag also reaches the child harnesses through the environment.
+{
+  const at = process.argv.indexOf('--backend');
+  const value =
+    process.argv.find((a) => a.startsWith('--backend='))?.slice(10) ??
+    (at >= 0 ? process.argv[at + 1] : undefined);
+
+  if (value === 'webgl2' || value === 'webgpu') {
+    process.env.BOTZIN_BACKEND = value;
+  }
+}
+
+/** The backend this run exercises (see `BackendName`). */
+export const backendName = (): BackendName =>
+  process.env.BOTZIN_BACKEND === 'webgl2' ? 'webgl2' : 'webgpu';
+
+/** Adds `renderer=webgl2` to a page address on a WebGL 2 run; any other address is returned as given. */
+export const withBackend = (address: string): string => {
+  if (backendName() !== 'webgl2' || !/^https?:\/\//u.test(address)) {
+    return address;
+  }
+
+  const url = new URL(address);
+  url.searchParams.set('renderer', 'webgl2');
+
+  return url.href;
+};
+
 /** The GPU mode of this run (see `GpuMode`). */
 export const gpuMode = (adapter = true, realDisplay = false): GpuMode => {
   if (realDisplay) return 'real';
@@ -30,6 +66,10 @@ export const gpuMode = (adapter = true, realDisplay = false): GpuMode => {
  */
 export const adapterName = () =>
   gpuMode() === 'swiftshader' ? 'swiftshader' : 'rtx3070';
+
+/** Why a WebGL 2 run skips every comparison with a WebGPU golden. */
+export const WEBGL2_GOLDEN_SKIP =
+  'WebGL 2 frames never compare against WebGPU goldens (T-556)';
 
 /**
  * Golden file name of one Classic view, per adapter (goldens are per adapter, AGENTS.md "Jobs"): the SwiftShader set
@@ -67,6 +107,11 @@ export const REAL_GPU_ARGS = [
   ...SRGB_OUTPUT_ARGS
 ];
 
+/** The real-GPU flags of a WebGL 2 run: the same without `--enable-features=Vulkan` (blank WebGL canvases here). */
+const WEBGL2_GPU_ARGS = REAL_GPU_ARGS.filter(
+  (flag) => flag !== '--enable-features=Vulkan'
+);
+
 /** True when this run launches headed: the real display, or the virtual one of SwiftShader and the refusal check. */
 const headedRun = (mode: GpuMode) =>
   mode === 'real' ||
@@ -97,7 +142,9 @@ const browserEnvironment = (
   const env = { ...process.env };
 
   if (process.platform === 'linux' && mode === 'real') {
-    env.AGENT_BROWSER_ARGS = REAL_GPU_ARGS.join('\n');
+    env.AGENT_BROWSER_ARGS = (
+      backendName() === 'webgl2' ? WEBGL2_GPU_ARGS : REAL_GPU_ARGS
+    ).join('\n');
   } else if (
     process.platform === 'linux' &&
     env.BOTZIN_HEADLESS === undefined
@@ -186,7 +233,12 @@ export const createBrowser = ({
   const seeded = new Set<string>();
 
   /** Runs one CLI command and returns its output; a non-zero exit throws with both streams. */
-  const run = async (args: string[]): Promise<string> => {
+  const run = async (given: string[]): Promise<string> => {
+    // A WebGL 2 run asks every page it opens for the fallback backend.
+    const args =
+      given[0] === 'open'
+        ? given.map((arg) => (isHttp(arg) ? withBackend(arg) : arg))
+        : given;
     const closing = args[0] === 'close';
 
     if (!sessionTracked) {
@@ -285,7 +337,9 @@ export const createBrowser = ({
     const info = (await evaluate<string>(ADAPTER_EXPRESSION)) ?? 'none';
     const high = (await evaluate<boolean>(DYNAMIC_RANGE_EXPRESSION)) === true;
 
-    console.error(`ADAPTER [${mode}] ${session}: ${info}`);
+    const backendTag = backendName() === 'webgl2' ? ' backend=webgl2' : '';
+
+    console.error(`ADAPTER [${mode}] ${session}${backendTag}: ${info}`);
     console.error(`DYNAMIC-RANGE [${mode}] ${session}: high=${String(high)}`);
 
     if (mode === 'real' && /swiftshader|llvmpipe|\bnone\b/i.test(info)) {

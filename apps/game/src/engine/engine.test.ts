@@ -5,6 +5,7 @@ import { describe, expect, test } from 'bun:test';
 import type { GameBus } from '../shell/game-bus.ts';
 import type { AnySceneDefinition, Scene } from './scenes/scene-definition.ts';
 
+import { RendererUnavailableError } from './backends/renderer-error.ts';
 import {
   createEngine,
   type EngineContext,
@@ -14,7 +15,6 @@ import {
 } from './engine.ts';
 import { FRAME_DELTA_S } from './loop.ts';
 import { VersionMismatchError } from './versions/versions.ts';
-import { WebGpuUnavailableError } from './webgpu-error.ts';
 
 const VERSIONS = { assets: '2026-11-18-9.0.0', client: '2026-11-18-9.0.1' };
 
@@ -76,6 +76,8 @@ const harness = () => {
     }
   };
   const renderer = {
+    /** The WebGPU backend, as three.js marks it. */
+    backend: { isWebGPUBackend: true },
     /** Records the release of the GPU device. */
     dispose: () => {
       log.push('renderer dispose');
@@ -208,7 +210,7 @@ describe('createEngine without WebGPU', () => {
       ...options,
       /** No adapter. */
       createRenderer: () =>
-        Promise.resolve(new WebGpuUnavailableError('no WebGPU adapter'))
+        Promise.resolve(new RendererUnavailableError('no WebGPU adapter'))
     });
 
     expect(log).toEqual([

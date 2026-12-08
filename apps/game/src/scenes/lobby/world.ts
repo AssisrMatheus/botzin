@@ -14,6 +14,7 @@ import {
   fetchWorldAsset,
   requireWorldAsset
 } from '../../engine/assets/world-asset-url.ts';
+import { createRenderer } from '../../engine/backends/create-renderer.ts';
 import { DEFAULT_GPU_BUDGET_BYTES } from '../../engine/engine.ts';
 import { createFrameLimiter } from '../../engine/frame-limiter.ts';
 import {
@@ -26,7 +27,6 @@ import {
   createWorldTextures,
   NO_TEXTURE_VARIANTS
 } from '../../engine/textures/world-textures.ts';
-import { createWebGpuRenderer } from '../../engine/webgpu.ts';
 import {
   createGraphicsSettings,
   readDeviceFacts,
@@ -98,7 +98,7 @@ export const loadLobbyWorld = async (
   ]);
   if (terrain instanceof Error) throw terrain;
   signal.throwIfAborted();
-  const renderer = await createWebGpuRenderer(canvas);
+  const renderer = await createRenderer(canvas);
   if (renderer instanceof Error) throw renderer;
   scope.add(() => {
     void renderer.dispose();

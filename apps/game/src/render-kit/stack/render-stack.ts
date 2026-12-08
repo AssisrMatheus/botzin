@@ -21,6 +21,7 @@ import type { LightingDesc } from './scene-lighting.ts';
 import type { FogSetup } from './world-fog-layers.ts';
 import type { FogSky } from './world-fog.ts';
 
+import { readTargetPixels } from '../../engine/backends/read-pixels.ts';
 import { WORLD_1_SKY } from '../world/world-environment.ts';
 import { FEATURES } from './features/registry.ts';
 import { createPipeline } from './pipeline.ts';
@@ -207,17 +208,11 @@ export const createRenderStack = (
       renderer.setRenderTarget(null);
       pipeline.overlays.restore(shown);
 
-      const pixels = await renderer.readRenderTargetPixelsAsync(
-        target,
-        0,
-        0,
-        width,
-        height
-      );
+      const pixels = await readTargetPixels(renderer, target, width, height);
 
       target.dispose();
 
-      return Uint8Array.from(pixels);
+      return pixels;
     },
     /** Draws one frame to the canvas through the pipeline. */
     render: () => {

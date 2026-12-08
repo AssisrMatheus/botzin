@@ -21,7 +21,6 @@ import {
   positionGeometry,
   sin,
   sRGBTransferEOTF,
-  storage,
   texture,
   uv,
   varying,
@@ -42,12 +41,12 @@ import {
   OneFactor,
   OneMinusSrcAlphaFactor,
   SrcAlphaFactor,
-  StorageBufferAttribute,
   type Texture,
   ZeroFactor
 } from 'three/webgpu';
 
 import { markModernFog } from '../stack/world-fog-layers-node.ts';
+import { createFloatRecords } from './float-records.ts';
 
 /** An actor pose in Torque axes (`MoviePose`). */
 export type ActorPose = {
@@ -230,21 +229,21 @@ export const createSmokeMesh = ({
 
   // Scene objects (and this buffer) are owned by the match engine across match restarts. Register it on the
   // geometry so r186's geometry disposer also releases the storage attribute when the engine is disposed.
-  const recordArray = new Float32Array(capacity * PARTICLE_RECORD_FLOATS);
-  const recordsBuffer = new StorageBufferAttribute(recordArray, 1);
+  // On WebGL 2 the records are a texture, freed with the geometry too.
+  const store = createFloatRecords(
+    capacity * PARTICLE_RECORD_FLOATS,
+    geometry,
+    'particleRecords'
+  );
+  const recordArray = store.array;
 
-  geometry.setAttribute('particleRecords', recordsBuffer);
   geometry.instanceCount = 0;
 
   map.flipY = false;
   map.colorSpace = NoColorSpace;
 
   const material = new MeshBasicNodeMaterial();
-  const recordsNode = storage(
-    recordsBuffer,
-    'float',
-    recordArray.length
-  ).toReadOnly();
+  const recordsNode = store;
   const offset = instanceIndex.mul(PARTICLE_RECORD_FLOATS);
   const center = vec3(
     recordsNode.element(offset),
@@ -325,7 +324,7 @@ export const createSmokeMesh = ({
     );
     geometry.instanceCount = count;
     drawn = count;
-    recordsBuffer.needsUpdate = true;
+    store.markChanged();
 
     return count;
   };

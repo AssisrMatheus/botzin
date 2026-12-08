@@ -27,6 +27,8 @@ const VIDEO_TAB = 0;
 export function ClassicOptions(props: {
   readonly artRoot: Parameters<typeof MenuControls>[0]['artRoot'];
   readonly bindings: Parameters<typeof MenuControls>[0]['bindings'];
+  /** The page renders on the WebGL 2 fallback: the Video tab says so and offers no benchmark (ADR 0066). */
+  readonly classicOnly?: boolean;
   readonly layouts: Parameters<typeof MenuControls>[0]['layouts'];
   readonly onResults: (result: BenchmarkResult) => void;
   readonly readLevers: typeof optionLeverGroups;
@@ -178,7 +180,13 @@ export function ClassicOptions(props: {
           <Show when={props.tab + 1} keyed>
             <SettingsGroups
               label={m.menu_options_additional()}
-              message={rejectedTab() === props.tab ? m.menu_error() : undefined}
+              message={
+                rejectedTab() === props.tab
+                  ? m.menu_error()
+                  : props.tab === VIDEO_TAB && props.classicOnly === true
+                    ? m.menu_video_classic_only()
+                    : undefined
+              }
               groups={groups()}
               Field={(field) => (
                 <SettingField control={field.row} write={write} />
@@ -190,7 +198,9 @@ export function ClassicOptions(props: {
           <div class="pointer-events-auto absolute top-569 left-223 grid h-19 w-378 grid-cols-2 gap-6">
             <Button
               class={menuPart({ part: 'button' })}
-              disabled={benchmark().phase !== 'idle'}
+              disabled={
+                benchmark().phase !== 'idle' || props.classicOnly === true
+              }
               onClick={startBenchmark}
             >
               <FitLabel text={m.menu_benchmark_launch()} />

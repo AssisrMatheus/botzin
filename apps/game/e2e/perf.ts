@@ -1,5 +1,5 @@
 // T-078: Chrome mid-tier CPU throttle and a landscape mobile viewport; see shell.md for limitations.
-import { createBrowser } from './browser.ts';
+import { backendName, createBrowser } from './browser.ts';
 import { enterHarness, trackProcess } from './harness-lifecycle.ts';
 import { gamePageUrl } from './page-url.ts';
 import { collectClocks } from './perf-clocks.ts';
@@ -148,7 +148,7 @@ try {
     await Bun.sleep(100);
   }
   if (
-    setup?.backend !== 'webgpu' ||
+    setup?.backend !== backendName() ||
     setup.dpr !== 2.75 ||
     setup.width !== 800 ||
     setup.height !== 360 ||

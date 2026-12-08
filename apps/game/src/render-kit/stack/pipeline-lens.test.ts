@@ -36,6 +36,8 @@ const FULL: LensSetup = {
 /** A renderer as far as the pipeline reads it without drawing. */
 const fakeRenderer = () =>
   ({
+    /** The WebGPU backend, as three.js marks it. */
+    backend: { isWebGPUBackend: true },
     /** The fixture's `getOutputBufferType`. */
     getOutputBufferType: () => HalfFloatType,
     shadowMap: { enabled: false },

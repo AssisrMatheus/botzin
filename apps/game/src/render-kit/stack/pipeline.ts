@@ -38,6 +38,7 @@ import type { SceneLighting } from './scene-lighting.ts';
 import type { LayerFogUniforms } from './world-fog-layers-node.ts';
 
 import { DEBUG_BUILD } from '../../debug/debug-build.ts';
+import { backendIdOf } from '../../engine/backends/backend.ts';
 import { stepFoliageWind } from '../world/foliage-wind.ts';
 import {
   createDynamicResolution,
@@ -158,7 +159,7 @@ export const createPipeline = ({
   camera,
   fogUniforms,
   lighting,
-  preset,
+  preset: givenPreset,
   renderer,
   scene
 }: {
@@ -174,6 +175,16 @@ export const createPipeline = ({
   readonly renderer: WebGPURenderer;
   readonly scene: Scene;
 }) => {
+  // spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+  // The WebGL 2 backend cannot multisample a pass that shares its depth texture (r187 `WebGLBackend.js`: it warns and
+  // draws single-sample), so the passes are asked for no samples there: the same frame, without the warning.
+  const multisample = backendIdOf(renderer) === 'webgpu';
+  /** The MSAA samples a pass may ask for on this backend. */
+  const samplesOf = (samples: number) => (multisample ? samples : 0);
+  const preset = {
+    ...givenPreset,
+    render: { msaaSamples: samplesOf(givenPreset.render.msaaSamples) }
+  };
   // The scene pass and the additive pass that borrows its depth are one unit: a feature that needs MRT `emissive`
   // replaces the unit (ADR 0018 Decision 5), and the replaced one is disposed after a frame has drawn the new graph.
   let additiveActive = false;
@@ -1350,9 +1361,11 @@ export const createPipeline = ({
      */
     // spec: docs/modern-rendering/temporal-aa.md#as-built-t-456
     setResolve: (
-      next: ResolveSetup,
+      asked: ResolveSetup,
       tunables: ResolveTunables = resolveTunables
     ) => {
+      const next = multisample ? asked : { ...asked, msaaSamples: 0 };
+
       if (
         (next.kind === 'traa' || next.kind === 'taau') &&
         next.msaaSamples > 0

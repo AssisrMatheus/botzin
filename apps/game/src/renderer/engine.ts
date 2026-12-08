@@ -5,7 +5,9 @@ import { RenderTarget, SRGBColorSpace, UnsignedByteType } from 'three/webgpu';
 
 import type { GameBus } from '../shell/game-bus.ts';
 
-import { createWebGpuRenderer } from '../engine/webgpu.ts';
+import { backendIdOf } from '../engine/backends/backend.ts';
+import { createRenderer } from '../engine/backends/create-renderer.ts';
+import { readTargetPixels } from '../engine/backends/read-pixels.ts';
 import { lapAt, positionAt } from './demo-motion.ts';
 import { createDemoScene } from './demo-scene.ts';
 import { probeFrame } from './frame-probe.ts';
@@ -29,13 +31,13 @@ export const createEngine = async ({
   readonly canvas: HTMLCanvasElement;
   readonly manualClock: boolean;
 }) => {
-  const renderer = await createWebGpuRenderer(canvas);
+  const renderer = await createRenderer(canvas);
 
   if (renderer instanceof Error) {
     return renderer;
   }
 
-  const backend = 'webgpu';
+  const backend = backendIdOf(renderer);
 
   bus.dispatch({ status: 'loading', type: 'renderer/loading' });
 
@@ -154,10 +156,9 @@ export const createEngine = async ({
     renderer.render(demo.scene, demo.camera);
     renderer.setRenderTarget(null);
 
-    const pixels = await renderer.readRenderTargetPixelsAsync(
+    const pixels = await readTargetPixels(
+      renderer,
       target,
-      0,
-      0,
       deviceWidth,
       deviceHeight
     );
@@ -166,7 +167,7 @@ export const createEngine = async ({
 
     return {
       height: deviceHeight,
-      pixels: Uint8Array.from(pixels),
+      pixels,
       width: deviceWidth
     };
   };

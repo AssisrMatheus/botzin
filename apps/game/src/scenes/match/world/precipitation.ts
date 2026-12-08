@@ -66,7 +66,7 @@ import {
   type Node,
   NormalBlending,
   type PerspectiveCamera,
-  StorageBufferAttribute,
+  StorageInstancedBufferAttribute,
   type Texture,
   Vector3,
   type WebGPURenderer
@@ -256,8 +256,14 @@ export const createPrecipitation = (
   geometry.setIndex([0, 1, 2, 0, 2, 3]);
 
   // The state buffers ride on the geometry so its disposer frees them (as `smoke-trail.ts` does).
-  const motionBuffer = new StorageBufferAttribute(motion, STATE_FLOATS);
-  const lookBuffer = new StorageBufferAttribute(look, STATE_FLOATS);
+  // spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+  // Instanced, so the WebGL 2 fallback steps them per drop: its compute is a transform feedback over these attributes
+  // and its draw reads them as instanced vertex attributes. On WebGPU they are storage buffers either way.
+  const motionBuffer = new StorageInstancedBufferAttribute(
+    motion,
+    STATE_FLOATS
+  );
+  const lookBuffer = new StorageInstancedBufferAttribute(look, STATE_FLOATS);
 
   geometry.setAttribute('dropMotion', motionBuffer);
   geometry.setAttribute('dropLook', lookBuffer);

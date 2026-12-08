@@ -21,11 +21,11 @@ import type { TouchTuningSlot } from './touch/touch-tuning.ts';
 
 import { m } from '../../__generated__/paraglide/messages.js';
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
+import { RendererUnavailableError } from '../engine/backends/renderer-error.ts';
 import {
   hasDebugTextureQuality,
   readTextureQuality
 } from '../engine/player-graphics.ts';
-import { WebGpuUnavailableError } from '../engine/webgpu-error.ts';
 import { matchParamsFromUrl } from '../pages/_page-params.ts';
 import { createPage } from '../pages/_page.ts';
 import { playerAdmission } from '../pages/_spectator-link.ts';
@@ -380,7 +380,7 @@ export const Game = (props: {
             bus.dispatch({
               message: demo.message,
               status:
-                demo instanceof WebGpuUnavailableError
+                demo instanceof RendererUnavailableError
                   ? 'unsupported'
                   : 'error',
               type: 'renderer/failed'

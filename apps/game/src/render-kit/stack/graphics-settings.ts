@@ -141,12 +141,15 @@ export type GraphicsTarget = {
 export type RendererFacts = {
   readonly backend?: {
     readonly compatibilityMode?: boolean | null;
+    readonly isWebGLBackend?: boolean;
     readonly isWebGPUBackend?: boolean;
   };
 };
 
 /** Reads the device facts once, after `await renderer.init()`. */
 export const readDeviceFacts = (renderer: RendererFacts): DeviceFacts => ({
+  // spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+  classicOnly: renderer.backend?.isWebGLBackend === true,
   compatibility: renderer.backend?.compatibilityMode === true,
   compute: renderer.backend?.isWebGPUBackend === true
 });

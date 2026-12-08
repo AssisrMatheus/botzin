@@ -13,6 +13,7 @@
 //   6. the console and the page errors are empty
 import type { Browser } from './browser.ts';
 
+import { backendName } from './browser.ts';
 import {
   MATCH_SEAM_KEYS,
   NET_SEAM_KEYS,
@@ -178,7 +179,7 @@ export const matchChecks = async (browser: Browser, url: string) => {
 
   add(
     'match: WebGPU backend and match HUD',
-    backend === 'webgpu' && canvases === 1 && panel === true,
+    backend === backendName() && canvases === 1 && panel === true,
     `backend=${String(backend)} canvases=${String(canvases)} panel=${String(panel)}`
   );
 

@@ -4,7 +4,7 @@ import { type ColorSpace, type Node, type ToneMapping } from 'three/webgpu';
 
 import type { FeatureInstance, GraphicsFeature } from './feature.ts';
 
-import { OUTPUT_SETTINGS } from '../../../engine/webgpu.ts';
+import { OUTPUT_SETTINGS } from '../../../engine/backends/output-settings.ts';
 
 /** The explicit identity tone mapping and sRGB output stage. */
 export const outputFeature = {

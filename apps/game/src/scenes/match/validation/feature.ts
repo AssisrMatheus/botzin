@@ -13,6 +13,7 @@ import type { MatchData } from '../resolve.ts';
 import type { CreateMatchBody, MatchComposition } from '../scene.ts';
 
 import { createGraphicsCommands } from '../../../debug/graphics-commands.ts';
+import { backendIdOf } from '../../../engine/backends/backend.ts';
 import { createDisposer } from '../../../engine/disposer.ts';
 import { FRAME_ELAPSED_S } from '../../../engine/loop.ts';
 import {
@@ -239,7 +240,7 @@ export const composeFeature = async (
         stopFollowing = context.viewport.subscribe(fit);
         fit();
         bus.dispatch({
-          backend: 'webgpu',
+          backend: backendIdOf(renderer),
           sceneTerrain: false,
           type: 'renderer/ready'
         });

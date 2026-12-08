@@ -1,7 +1,6 @@
 import { createSignal, onSettled, Show, untrack } from 'solid-js';
 
 import type { AccountSession } from '../account/account-session.ts';
-import type { PageParams } from './_page-params.ts';
 
 import { m } from '../../__generated__/paraglide/messages.js';
 import { guestChosen } from '../account/account-session.ts';
@@ -16,6 +15,7 @@ import {
   acquirePlayerProfile,
   hasRoundSeat
 } from '../classic-network/player-profile.ts';
+import { setRendererPreference } from '../engine/backends/backend.ts';
 import { loadDevicePreferences } from '../engine/device-preferences.ts';
 import { loadPlayerGraphics } from '../engine/player-graphics.ts';
 import {
@@ -47,6 +47,7 @@ import {
   menuNavigation,
   type MenuNavigation
 } from './_menu-navigation.ts';
+import { type PageParams, readPageParams } from './_page-params.ts';
 import { watchLink, type WatchLink } from './_spectator-link.ts';
 
 /** Preserves direct match and debug URLs; a normal visit enters the original guest menu. */
@@ -71,6 +72,9 @@ export function GameIsland() {
         '',
         window.location.pathname + window.location.search
       );
+    // spec: docs/specs/game/engine/renderer-backends.md#selection
+    // The backend is the page's, chosen from the URL it loaded with: a restored match entry never changes it.
+    setRendererPreference(readPageParams(window.location).renderer);
     void openMatchEntry(window)
       .then(async (params) => {
         const link = watchLink(window.location);

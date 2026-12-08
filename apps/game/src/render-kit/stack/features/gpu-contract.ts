@@ -9,7 +9,7 @@ import {
   Scene
 } from 'three/webgpu';
 
-import { createWebGpuRenderer } from '../../../engine/webgpu.ts';
+import { createRenderer } from '../../../engine/backends/create-renderer.ts';
 import { fogFeature } from './fog.ts';
 import { lightingFeature } from './lighting.ts';
 import { outputFeature } from './output.ts';
@@ -17,7 +17,7 @@ import { scenePassFeature } from './scene-pass.ts';
 
 /** Checks the real renderer's allocations across repeated Classic feature lifecycles. */
 export const checkGpuFeatureContract = async (canvas: HTMLCanvasElement) => {
-  const renderer = await createWebGpuRenderer(canvas);
+  const renderer = await createRenderer(canvas);
   if (renderer instanceof Error) throw renderer;
   try {
     renderer.setSize(16, 16, false);

@@ -5,6 +5,10 @@ import { createSignal } from 'solid-js';
 
 import { setLocale } from '../../../__generated__/paraglide/runtime.js';
 import {
+  selectBackend,
+  setRendererPreference
+} from '../../engine/backends/backend.ts';
+import {
   loadPlayerGraphics,
   readTextureQuality,
   setDebugTextureQuality
@@ -12,7 +16,11 @@ import {
 import { ClassicOptions } from './ClassicOptions.tsx';
 import { type MenuLayouts } from './layout.ts';
 import { type MenuBindings } from './MenuControls.tsx';
-import { optionLeverGroups, setOptionLever } from './option-levers.ts';
+import {
+  optionLeverGroups,
+  optionsClassicOnly,
+  setOptionLever
+} from './option-levers.ts';
 
 const layouts = {
   'optionsMenuGui.gui': [
@@ -316,4 +324,70 @@ test('Video options expose localized Texture quality select in en and pt-BR and 
     }
     loadPlayerGraphics();
   }
+});
+
+// spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+test('on the WebGL 2 fallback the Video options say graphics run in Classic and offer no look setting', async () => {
+  const getContext = Object.getOwnPropertyDescriptor(
+    HTMLCanvasElement.prototype,
+    'getContext'
+  );
+  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+    configurable: true,
+    /** A browser that has WebGL 2: the probe gets a context. */
+    value: (kind: string) =>
+      kind === 'webgl2'
+        ? {
+            /** No extension to lose the scratch context with. */
+            getExtension: () => null
+          }
+        : null
+  });
+  setRendererPreference('webgl2');
+  void setLocale('en', { reload: false });
+
+  expect(await selectBackend()).toBe('webgl2');
+  expect(optionsClassicOnly()).toBe(true);
+
+  const user = setupUser();
+  const view = render(() => (
+    <ClassicOptions
+      onResults={() => undefined}
+      artRoot="/menu"
+      bindings={bindings}
+      classicOnly={optionsClassicOnly()}
+      layouts={layouts}
+      tab={0}
+      readLevers={optionLeverGroups}
+      writeLever={setOptionLever}
+    />
+  ));
+
+  try {
+    await user.click(view.getByRole('button', { name: 'More settings' }));
+    expect(
+      view.getByText('This browser has no WebGPU, so graphics run in Classic.')
+    ).toHaveAttribute('role', 'status');
+    expect(
+      view.queryByRole('combobox', { name: 'Texture quality' })
+    ).toBeNull();
+    expect(view.queryByRole('combobox', { name: 'Shadow quality' })).toBeNull();
+    // The player's comfort settings stay.
+    expect(view.getAllByText('Limit fps').length).toBeGreaterThan(0);
+    expect(view.getByRole('button', { name: 'Run benchmark' })).toBeDisabled();
+  } finally {
+    view.unmount();
+    setRendererPreference('auto');
+    if (getContext === undefined) {
+      Reflect.deleteProperty(HTMLCanvasElement.prototype, 'getContext');
+    } else {
+      Object.defineProperty(
+        HTMLCanvasElement.prototype,
+        'getContext',
+        getContext
+      );
+    }
+  }
+
+  expect(optionsClassicOnly()).toBe(false);
 });

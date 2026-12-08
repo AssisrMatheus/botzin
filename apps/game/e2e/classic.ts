@@ -34,7 +34,12 @@ import { inflateSync } from 'node:zlib';
 
 import type { Browser } from './browser.ts';
 
-import { createBrowser, goldenName } from './browser.ts';
+import {
+  backendName,
+  createBrowser,
+  goldenName,
+  WEBGL2_GOLDEN_SKIP
+} from './browser.ts';
 import { devCache } from './dev-cache.ts';
 import { cleanupAll, enterHarness, trackProcess } from './harness-lifecycle.ts';
 import { materialChecks } from './materials.ts';
@@ -889,6 +894,12 @@ type Row = { readonly id: number; readonly name: string };
 
 /** Runs the suite and returns the process exit code. */
 const main = async () => {
+  if (backendName() === 'webgl2') {
+    console.log(`SKIP classic goldens: ${WEBGL2_GOLDEN_SKIP}`);
+
+    return 0;
+  }
+
   const bless = process.argv.includes('--bless');
   const only = arg('rows')?.split(',').map(Number);
   const server = await startServer();

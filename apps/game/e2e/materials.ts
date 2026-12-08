@@ -1,3 +1,5 @@
+import { DECAL_TEXTURES } from '../src/render-kit/effects/footprints.ts';
+import { weaponEffectInventory } from '../src/scenes/match/data/weapon-effect-inventory.ts';
 // T-084 oracle, browser part: every material in the loaded world_1 scene is a node material whose colour is a TSL
 // node graph (dev server only, like `match.ts`: the world loads from work/, spec: docs/specs/release/versions.md#static-release-staging). The audit is read
 // from the actual scene through the `?debug` seam `match.materialAudit()`, at tick zero and again while a live
@@ -12,10 +14,7 @@
 //   6. (T-091, ADR 0015) the render pipeline exposes its seams with no effect enabled: the slot order, the scene and
 //      output stages on and every optional stage off, a half-float MSAA scene target, no tone mapping, sRGB output,
 //      the shared fog installed, one sun with shadows off; and a stage toggled on and off rebuilds on the real renderer
-import type { Browser } from './browser.ts';
-
-import { DECAL_TEXTURES } from '../src/render-kit/effects/footprints.ts';
-import { weaponEffectInventory } from '../src/scenes/match/data/weapon-effect-inventory.ts';
+import { backendName, type Browser } from './browser.ts';
 
 /** One check's verdict. */
 export type MaterialCheck = {
@@ -325,7 +324,10 @@ export const materialChecks = async (browser: Browser, url: string) => {
   add(
     'pipeline: the scene target is a half-float MSAA target with depth, and the output is explicit: no tone mapping, exposure 1, sRGB',
     pipeline?.sceneTarget.type === 'HalfFloatType' &&
-      pipeline.sceneTarget.samples > 1 &&
+      // T-556: the WebGL 2 backend cannot multisample a pass that shares its depth, so the pipeline asks for none there.
+      (backendName() === 'webgl2'
+        ? pipeline.sceneTarget.samples === 0
+        : pipeline.sceneTarget.samples > 1) &&
       pipeline.sceneTarget.depth &&
       pipeline.output.bufferType === 'HalfFloatType' &&
       pipeline.output.toneMapping === 'NoToneMapping' &&

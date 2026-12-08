@@ -57,7 +57,7 @@ import {
 import { animationChecks } from './animation.ts';
 import { audioChecks } from './audio.ts';
 import { botsChecks } from './bots.ts';
-import { createBrowser } from './browser.ts';
+import { backendName, createBrowser } from './browser.ts';
 import { cameraFollowChecks, matchKeyboardChecks } from './camera-follow.ts';
 import { cameraChecks, cameraProductionChecks } from './camera.ts';
 import { cpuMatchChecks } from './cpu-match.ts';
@@ -450,7 +450,7 @@ const webgpuChecks = async (
 
   add(
     'WebGPU backend',
-    backend === 'webgpu' && hudBackend === 'webgpu' && canvases === 1,
+    backend === backendName() && hudBackend === backendName() && canvases === 1,
     `engine=${String(backend)} hud=${String(hudBackend)} canvases=${String(canvases)}`
   );
 
@@ -724,7 +724,7 @@ const productionPageChecks = async (
       name: 'production build exposes no window.botzin at ?debug (WebGPU backend from the HUD)',
       ok:
         seen?.handle === 'undefined' &&
-        seen.backend === 'webgpu' &&
+        seen.backend === backendName() &&
         seen.canvases === 1
     }
   ];

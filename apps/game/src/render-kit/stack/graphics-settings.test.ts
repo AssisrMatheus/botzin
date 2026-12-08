@@ -185,8 +185,18 @@ describe('the graphics settings of a render stack', () => {
       readDeviceFacts({
         backend: { compatibilityMode: false, isWebGPUBackend: true }
       })
-    ).toEqual({ compatibility: false, compute: true });
+    ).toEqual({ classicOnly: false, compatibility: false, compute: true });
     expect(readDeviceFacts({})).toEqual({
+      classicOnly: false,
+      compatibility: false,
+      compute: false
+    });
+  });
+
+  // spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+  test('the WebGL 2 backend is a Classic-only device without compute', () => {
+    expect(readDeviceFacts({ backend: { isWebGLBackend: true } })).toEqual({
+      classicOnly: true,
       compatibility: false,
       compute: false
     });

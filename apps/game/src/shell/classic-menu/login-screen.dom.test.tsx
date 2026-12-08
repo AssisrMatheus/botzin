@@ -17,8 +17,13 @@ import type { MenuData } from './model.ts';
 
 import content from '../../../../../packages/game-schema/fixtures/content.mvp.json';
 import { setLocale } from '../../../__generated__/paraglide/runtime.js';
+import {
+  selectBackend,
+  setRendererPreference
+} from '../../engine/backends/backend.ts';
 import { readPageParams } from '../../pages/_page-params.ts';
 import { MenuContainer } from './MenuContainer.tsx';
+import { onboarded } from './onboarding/experience.ts';
 
 let fetchSpy: ReturnType<typeof spyFetch> | undefined;
 const originalResizeObserver = globalThis.ResizeObserver;
@@ -344,6 +349,46 @@ test('a profile that never chose gets the onboarding screen on a page that skips
     ).toBeNull();
   } finally {
     second.ui.unmount();
+  }
+});
+
+// spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+test('on the WebGL 2 fallback a profile that never chose goes straight to the menu, and stays unchosen', async () => {
+  forgetOnboarding();
+  const getContext = Object.getOwnPropertyDescriptor(
+    HTMLCanvasElement.prototype,
+    'getContext'
+  );
+  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+    configurable: true,
+    /** A browser that has WebGL 2: the probe gets a context. */
+    value: (kind: string) =>
+      kind === 'webgl2'
+        ? {
+            /** No extension to lose the scratch context with. */
+            getExtension: () => null
+          }
+        : null
+  });
+  setRendererPreference('webgl2');
+  expect(await selectBackend()).toBe('webgl2');
+  const { ui } = await mount({});
+  try {
+    await ui.findByRole('button', { name: /NOVICE/i });
+    expect(ui.queryByRole('button', { name: 'Choose Modern' })).toBeNull();
+    expect(onboarded()).toBe(false);
+  } finally {
+    ui.unmount();
+    setRendererPreference('auto');
+    if (getContext === undefined) {
+      Reflect.deleteProperty(HTMLCanvasElement.prototype, 'getContext');
+    } else {
+      Object.defineProperty(
+        HTMLCanvasElement.prototype,
+        'getContext',
+        getContext
+      );
+    }
   }
 });
 

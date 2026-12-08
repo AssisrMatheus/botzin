@@ -19,6 +19,7 @@ import {
 } from '../classic-menu/MenuControls.tsx';
 import {
   optionLeverGroups,
+  optionsClassicOnly,
   setOptionLever
 } from '../classic-menu/option-levers.ts';
 import { controlShown } from '../classic-menu/visible.ts';
@@ -136,6 +137,7 @@ export function DirectMatchMenu(props: {
             layouts={data.layouts}
             bindings={bindings}
             onResults={props.onResults}
+            classicOnly={optionsClassicOnly()}
             readLevers={optionLeverGroups}
             writeLever={setOptionLever}
             tab={tab()}

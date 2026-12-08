@@ -406,7 +406,7 @@ quality). The pre-pass and the depth pyramid are derived, not adapted (above). T
 A `classicOnly` device (the WebGL 2 fallback shell, ADR 0066,
 [renderer backends](../specs/game/engine/renderer-backends.md#the-webgl-2-shell)) is handled before the rules: every
 setting outside `CLASSIC_ONLY_FREE_SETTINGS` (`cameraFov`, `cameraShake`, `limitFps`, `targetFps`) resolves to its
-`classic` level, the report lists each one under `locks` with the rule id `webgl2-classic-only`, and no "not built"
+`classic` level, the report lists each one among its adapted entries with the rule id `webgl2-classic-only`, and no "not built"
 entry is reported for a locked setting.
 
 ## The schema

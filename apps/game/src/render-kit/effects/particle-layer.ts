@@ -27,7 +27,6 @@ import {
   select,
   sin,
   sRGBTransferEOTF,
-  storage,
   texture,
   uniform,
   uv,
@@ -51,7 +50,6 @@ import {
   OneMinusSrcAlphaFactor,
   RGBAFormat,
   SrcAlphaFactor,
-  StorageBufferAttribute,
   type Texture,
   ZeroFactor
 } from 'three/webgpu';
@@ -66,6 +64,7 @@ import {
 } from '../stack/features/emissive/emissive-output.ts';
 import { markModernParticle } from '../stack/features/particles/particle-mark.ts';
 import { markModernFog } from '../stack/world-fog-layers-node.ts';
+import { createFloatRecords } from './float-records.ts';
 
 /**
  * T-154: 1 feeds an additive layer's colour as the encoded value the original blends, 0 as its linear light. The original
@@ -183,21 +182,21 @@ export const createParticleLayer = ({
   );
   geometry.setIndex([0, 1, 2, 0, 2, 3]);
 
-  const recordArray = new Float32Array(capacity * stride);
-  const recordsBuffer = new StorageBufferAttribute(recordArray, 1);
+  // Registered on the geometry so r186's geometry disposer also releases the storage attribute (a texture on WebGL 2).
+  const store = createFloatRecords(
+    capacity * stride,
+    geometry,
+    'particleRecords'
+  );
+  const recordArray = store.array;
+  const recordsBuffer = store.buffer;
 
-  // Registered on the geometry so r186's geometry disposer also releases the storage attribute.
-  geometry.setAttribute('particleRecords', recordsBuffer);
   geometry.instanceCount = 0;
   map.flipY = false;
   map.colorSpace = NoColorSpace;
 
   const material = new MeshBasicNodeMaterial();
-  const records = storage(
-    recordsBuffer,
-    'float',
-    recordArray.length
-  ).toReadOnly();
+  const records = store;
   const offset = instanceIndex.mul(stride);
   const center = vec3(
     records.element(offset),
@@ -361,7 +360,7 @@ export const createParticleLayer = ({
         return 0;
       }
       geometry.instanceCount = taken;
-      recordsBuffer.needsUpdate = true;
+      store.markChanged();
       drawn = taken;
 
       return taken;
@@ -385,7 +384,7 @@ export const createParticleLayer = ({
         : found.subarray(0, recordArray.length)
     );
     geometry.instanceCount = count;
-    recordsBuffer.needsUpdate = true;
+    store.markChanged();
     drawn = count;
 
     return count;

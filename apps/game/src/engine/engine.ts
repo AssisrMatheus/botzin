@@ -24,6 +24,9 @@ import {
   type GpuContentCache
 } from './assets/gpu-cache.ts';
 import { createAudioContextSource, type EngineAudio } from './audio-context.ts';
+import { backendIdOf } from './backends/backend.ts';
+import { createRenderer } from './backends/create-renderer.ts';
+import { RendererUnavailableError } from './backends/renderer-error.ts';
 import { createKtxLoader } from './ktx-textures.ts';
 import { createLoop, type Loop } from './loop.ts';
 import {
@@ -50,8 +53,6 @@ import {
 import { fetchJson } from './versions/fetch-json.ts';
 import { type BootCheckError, checkRelease } from './versions/release-check.ts';
 import { createViewport, type EngineViewport } from './viewport.ts';
-import { WebGpuUnavailableError } from './webgpu-error.ts';
-import { createWebGpuRenderer } from './webgpu.ts';
 
 // The shell reaches the boot check's notice through this module, its one dynamic import of the engine.
 export { bootLink, bootNotice } from './versions/boot.ts';
@@ -118,7 +119,7 @@ export const DEFAULT_GPU_BUDGET_BYTES = 256 * 1024 * 1024;
 /** The engine's handle: a facade. Everything else is reached through the bus or through a scene. */
 // spec: docs/specs/game/engine/engine-and-scene.md#the-engine
 export type Engine = {
-  /** The three.js backend's name, or null when the page has no WebGPU. */
+  /** The backend the renderer runs on (`webgpu` or `webgl2`), or null when the browser has neither. */
   readonly backend: null | string;
   /** Disposes the active scene and any pending transition, then the loop, the KTX2 loader and the renderer. Idempotent. */
   readonly dispose: () => void;
@@ -301,7 +302,7 @@ export const createEngine = async (
   const { bus, debug } = options;
   const { page } = options;
   const versions = options.versions ?? BUILD_RELEASE;
-  const renderer = await (options.createRenderer ?? createWebGpuRenderer)(
+  const renderer = await (options.createRenderer ?? createRenderer)(
     canvas,
     options.trackTimestamp === true
   );
@@ -310,7 +311,7 @@ export const createEngine = async (
     bus.dispatch({
       message: renderer.message,
       status:
-        renderer instanceof WebGpuUnavailableError ? 'unsupported' : 'error',
+        renderer instanceof RendererUnavailableError ? 'unsupported' : 'error',
       type: 'renderer/failed'
     });
 
@@ -479,7 +480,7 @@ export const createEngine = async (
   loop.start();
 
   return {
-    backend: 'webgpu',
+    backend: backendIdOf(renderer),
     dispose,
     /** Loads a scene through the manager; nothing after `dispose`. */
     loadScene: (name, input, history) =>

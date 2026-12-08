@@ -16,7 +16,6 @@ import {
   instanceIndex,
   positionGeometry,
   select,
-  storage,
   uniform,
   uv,
   vec3,
@@ -33,10 +32,10 @@ import {
   OneMinusSrcAlphaFactor,
   SrcAlphaFactor,
   SRGBColorSpace,
-  StorageBufferAttribute,
   ZeroFactor
 } from 'three/webgpu';
 
+import { createFloatRecords } from '../../../render-kit/effects/float-records.ts';
 import { createHudSampler, type HudImage } from './hud-sampler.ts';
 import { trajectoryAidParams } from './trajectory-aid-params.ts';
 
@@ -124,10 +123,13 @@ export const createTrajectoryAid = ({
   // Owned by the match engine; registered on the geometry so its disposer also releases the storage attribute.
   // One more slot than the original's 80 dots: the end marker is the instance right after the last dot (the original draws it after
   // the dot loop, `0x4e8456..0x4e84d4`, so in one instanced draw it is the last instance and draws last, deterministically).
-  const sampleArray = new Float32Array((MAX_SAMPLES + 1) * SAMPLE_FLOATS);
-  const samplesBuffer = new StorageBufferAttribute(sampleArray, 1);
+  const store = createFloatRecords(
+    (MAX_SAMPLES + 1) * SAMPLE_FLOATS,
+    geometry,
+    'aidSamples'
+  );
+  const sampleArray = store.array;
 
-  geometry.setAttribute('aidSamples', samplesBuffer);
   geometry.instanceCount = 0;
 
   // The original modulates the texel with white in its 8-bit framebuffer (`glColor4f(1,1,1,1)`, `GL_MODULATE`, `bin:0x4e7310`,
@@ -145,11 +147,7 @@ export const createTrajectoryAid = ({
   const spotSlot = uniform(-1);
   const opacity = uniform(trajectoryAidParams.opacity);
   const material = new MeshBasicNodeMaterial();
-  const samples = storage(
-    samplesBuffer,
-    'float',
-    sampleArray.length
-  ).toReadOnly();
+  const samples = store;
   const offset = instanceIndex.mul(SAMPLE_FLOATS);
   // Torque axes: the sample's position and unit velocity direction.
   const centre = vec3(
@@ -264,7 +262,7 @@ export const createTrajectoryAid = ({
     }
     spotSlot.value = spotActive ? drawn : -1;
     geometry.instanceCount = drawn + (spotActive ? 1 : 0);
-    samplesBuffer.needsUpdate = true;
+    store.markChanged();
   };
 
   /** Applies the levers and the `T` mode each frame: `visible` is the mode's choice (`$pref::TrajectoryMode != 1`). */

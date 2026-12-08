@@ -60,6 +60,7 @@ import {
   normalizedGuestNickname,
   setGuestNickname
 } from '../../classic-network/player-profile.ts';
+import { selectBackend } from '../../engine/backends/backend.ts';
 import { DEFAULT_SIM } from '../../engine/versions/build-versions.ts';
 import { launchStandaloneMatch } from '../../pages/_match-navigation.ts';
 import { offlineClient } from '../../pwa/browser.ts';
@@ -104,7 +105,11 @@ import { soloMap } from './offline-view.ts';
 import { OfflineContainer } from './OfflineContainer.tsx';
 import { onboarded } from './onboarding/experience.ts';
 import { OnboardingContainer } from './OnboardingContainer.tsx';
-import { optionLeverGroups, setOptionLever } from './option-levers.ts';
+import {
+  optionLeverGroups,
+  optionsClassicOnly,
+  setOptionLever
+} from './option-levers.ts';
 import { RankContainer } from './RankContainer.tsx';
 import {
   CreateRoomSandboxToggle,
@@ -327,12 +332,17 @@ export function MenuContainer(props: {
     return status === 0;
   };
   const [experienceChosen, setExperienceChosen] = createSignal(false);
+  // spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+  /** Whether this page draws on the WebGL 2 fallback, which has no Classic or Modern choice to offer. */
+  const [classicOnly, setClassicOnly] = createSignal(optionsClassicOnly());
+  void selectBackend().then((backend) => setClassicOnly(backend === 'webgl2'));
   // spec: docs/specs/ui/classic-menu.md#onboarding
   /** A player whose profile has not chosen picks a starting experience once, before any menu screen. */
   const onboarding = () =>
     !experienceChosen() &&
     !match() &&
     state().screen !== MenuScreen.Login &&
+    !classicOnly() &&
     !onboarded();
   /** Leaves the login screen for the main menu and keeps it closed for this tab. */
   const continueAsGuest = () => {
@@ -1492,6 +1502,7 @@ export function MenuContainer(props: {
         bindings={bindings}
         layouts={data.layouts}
         onResults={setBenchmarkResult}
+        classicOnly={classicOnly()}
         readLevers={optionLeverGroups}
         writeLever={setOptionLever}
         tab={state().optionsTab}
