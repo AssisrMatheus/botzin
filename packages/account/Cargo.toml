@@ -18,7 +18,7 @@ sha2 = "0.10.9"
 thiserror = "2.0.21"
 
 [dev-dependencies]
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 
 # Runs the unit tests inside WebAssembly; native `cargo test` does not need it.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]

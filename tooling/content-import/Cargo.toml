@@ -21,7 +21,7 @@ botzin-dts-collision = { path = "../../packages/dts-collision" }
 botzin_game_schema = { package = "botzin-game-schema", path = "../../packages/game-schema" }
 botzin_log = { package = "botzin-log-rs", path = "../../packages/log-rs" }
 # Preserve short DSQ keyframe decimals when formatting via serde_json::Value.
-serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 thiserror = "2.0.21"
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]

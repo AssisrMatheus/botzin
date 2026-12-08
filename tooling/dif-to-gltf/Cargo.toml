@@ -17,7 +17,7 @@ test = false
 
 [dependencies]
 botzin-dif = { path = "../../packages/dif" }
-serde_json = "1.0.149"
+serde_json = "1.0.157"
 thiserror = "2.0.21"
 
 [lints]
