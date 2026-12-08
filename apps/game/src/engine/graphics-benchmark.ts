@@ -34,14 +34,21 @@ const controls = [...playerVideoSettings].sort(
   (a, b) => priority(a.id) - priority(b.id)
 );
 
-/** Selects supported Video values on both maps and records fresh samples of the exact final profile. */
+/**
+ * Selects supported Video values on both maps and records fresh samples of the exact final profile. With `free`
+ * (a Classic-only device, ADR 0066) only those settings are tried; every other one stays at its Classic level.
+ */
 export async function calibrateGraphics(
   measure: Measure,
-  initial: Readonly<Settings>
+  initial: Readonly<Settings>,
+  free?: ReadonlySet<string>
 ) {
   const trials = controls.map((setting) => ({
     setting,
-    values: choices(setting, initial)
+    values:
+      free === undefined || free.has(setting.id)
+        ? choices(setting, initial)
+        : [valueAtLevel(setting, 'classic')]
   }));
   const floor: Settings = {};
   for (const { setting, values } of trials)

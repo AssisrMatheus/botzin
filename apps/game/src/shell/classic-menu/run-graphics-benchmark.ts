@@ -1,4 +1,7 @@
 // spec: docs/specs/ui/classic-menu.md#graphics-benchmark
+import { CLASSIC_ONLY_FREE_SETTINGS } from '@botzin/graphics-presets/rules';
+
+import { currentBackend } from '../../engine/backends/backend.ts';
 import { calibrateGraphics } from '../../engine/graphics-benchmark.ts';
 import {
   applyPlayerGraphicsSettings,
@@ -53,6 +56,10 @@ export async function runGraphicsBenchmark(
         (setting) => [setting.id, playerGraphicsValue(setting)] as const
       )
     );
+    // spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+    // The WebGL 2 fallback draws Classic only: the run measures that look and tunes the frame cap, nothing else.
+    const free =
+      currentBackend() === 'webgl2' ? CLASSIC_ONLY_FREE_SETTINGS : undefined;
     const result = await calibrateGraphics(
       async (nextMap, settings, verification) => {
         signal.throwIfAborted();
@@ -65,7 +72,9 @@ export async function runGraphicsBenchmark(
             benchmarkScene: '1',
             map: nextMap,
             match: '',
-            preset: 'modern'
+            preset: 'modern',
+            // The frame is its own page: a forced fallback (`?renderer=webgl2`) has to be handed to it.
+            ...(free === undefined ? {} : { renderer: 'webgl2' })
           }).toString();
           await receive(
             frame,
@@ -100,10 +109,18 @@ export async function runGraphicsBenchmark(
           }
         );
       },
-      initial
+      initial,
+      free
     );
     signal.throwIfAborted();
-    if (!applyPlayerGraphicsSettings(result.settings))
+    // The saved look settings of a Classic-only page are kept for a later visit with WebGPU.
+    const chosen =
+      free === undefined
+        ? result.settings
+        : Object.fromEntries(
+            Object.entries(result.settings).filter(([id]) => free.has(id))
+          );
+    if (!applyPlayerGraphicsSettings(chosen))
       throw new Error('The renderer rejected the benchmark settings');
     return result;
   } finally {

@@ -11,6 +11,7 @@ import { createSignal, For, onCleanup, onSettled, Show } from 'solid-js';
 import type { MenuControl } from './layout.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import { currentBackend } from '../../engine/backends/backend.ts';
 import {
   devicePreferences,
   watchPreferences,
@@ -245,7 +246,8 @@ export function createAuxiliary(options: AuxiliaryOptions) {
       case 'BitDepth':
         return m.menu_browser_managed();
       case 'DisplayDriver':
-        return 'WebGPU';
+        // spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+        return currentBackend() === 'webgl2' ? 'WebGL 2' : 'WebGPU';
       case 'gvolume':
         return String(prefs().sim);
       case 'ivolume':

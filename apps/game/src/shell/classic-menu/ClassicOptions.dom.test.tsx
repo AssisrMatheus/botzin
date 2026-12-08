@@ -374,7 +374,7 @@ test('on the WebGL 2 fallback the Video options say graphics run in Classic and 
     expect(view.queryByRole('combobox', { name: 'Shadow quality' })).toBeNull();
     // The player's comfort settings stay.
     expect(view.getAllByText('Limit fps').length).toBeGreaterThan(0);
-    expect(view.getByRole('button', { name: 'Run benchmark' })).toBeDisabled();
+    expect(view.getByRole('button', { name: 'Run benchmark' })).toBeEnabled();
   } finally {
     view.unmount();
     setRendererPreference('auto');

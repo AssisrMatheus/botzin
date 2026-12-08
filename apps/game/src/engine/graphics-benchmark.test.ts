@@ -1,5 +1,9 @@
 // spec: docs/specs/ui/classic-menu.md#graphics-benchmark
 import { resolveSettings } from '@botzin/graphics-presets/resolve-settings';
+import {
+  CLASSIC_ONLY_FREE_SETTINGS,
+  FULL_DEVICE
+} from '@botzin/graphics-presets/rules';
 import { type SettingValue } from '@botzin/graphics-presets/settings';
 import { expect, test } from 'bun:test';
 
@@ -110,4 +114,29 @@ test('dynamic resolution cannot conceal an over-budget effect on either map', as
   );
   expect(result.settings.shadowQuality).toBe('high');
   expect(result.settings.textureFiltering).toBe('high');
+});
+
+// spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
+test('on a Classic-only device every trial is one the device accepts, and only the free settings vary', async () => {
+  const calls: Readonly<Record<string, SettingValue>>[] = [];
+  const result = await calibrateGraphics(
+    (_map, settings) => {
+      calls.push(settings);
+      const resolved = resolveSettings(settings, {
+        device: { ...FULL_DEVICE, classicOnly: true }
+      });
+      expect(resolved instanceof Error ? resolved : resolved.report).toEqual(
+        []
+      );
+      return Promise.resolve([12]);
+    },
+    { shadowQuality: 'ultra' },
+    CLASSIC_ONLY_FREE_SETTINGS
+  );
+  const varied = Object.keys(result.settings).filter(
+    (id) => new Set(calls.map((call) => call[id])).size > 1
+  );
+  expect(varied.every((id) => CLASSIC_ONLY_FREE_SETTINGS.has(id))).toBe(true);
+  expect(result.settings.shadowQuality).toBe('classic');
+  expect(result.maps.map((map) => map.map)).toEqual(['world_1', 'swamp']);
 });
