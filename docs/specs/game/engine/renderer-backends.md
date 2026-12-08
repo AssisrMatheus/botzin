@@ -73,13 +73,14 @@ for browsers without WebGPU (such as Safari 26 on macOS Sequoia and older).
   `classicOnly: true` and `compute: false` when `renderer.backend?.isWebGLBackend === true`. In
   `packages/graphics-presets/src/resolve-settings.ts`, every graphics look setting resolves to its `classic` value and
   records an adaptation under `CLASSIC_ONLY_RULE` (`webgl2-classic-only`, `packages/graphics-presets/src/rules.ts`).
-  Player comfort settings (`CLASSIC_ONLY_FREE_SETTINGS`: `cameraFov`, `cameraShake`, `limitFps`, `targetFps`) stay
+  Player comfort settings and the texture settings (`CLASSIC_ONLY_FREE_SETTINGS`: `cameraFov`, `cameraShake`, `limitFps`, `targetFps`,
+  `textureFiltering`, `textureQuality`; owner, 2026-12-08: textures pick files and sampler filters, no renderer feature) stay
   editable.
 - **Options screen.** `optionsClassicOnly()` (`apps/game/src/shell/classic-menu/option-levers.ts`) reads
-  `currentBackend()`: on WebGL 2 the Video tab lists only the comfort settings and shows the
+  `currentBackend()`: on WebGL 2 the Video tab lists only those free settings and shows the
   `menu_video_classic_only` notice, and the Driver row reads "WebGL 2"; the "Classic settings" button is not drawn, since every look setting is Classic already.
 - **Benchmark.** Run benchmark works on WebGL 2 (owner, 2026-12-08): it measures the Classic look on both maps and
-  tries only the settings of `CLASSIC_ONLY_FREE_SETTINGS` (the frame cap), then saves only those, so the look settings
+  tries only the settings of `CLASSIC_ONLY_FREE_SETTINGS` (the frame cap and the textures), then saves only those, so the look settings
   saved on a WebGPU visit are kept (`run-graphics-benchmark.ts`, `calibrateGraphics`'s `free` argument).
 - **Welcome text.** The news panel shows `menu_motd_classic`, the welcome without the invitation to try the
   remastered graphics settings (menu and match HUD).

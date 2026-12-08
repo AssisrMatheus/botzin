@@ -296,7 +296,8 @@ Opening the menu with `?debug` in a development or debug build additionally expo
 
 Trials ignore disabled graphics settings in incoming profiles. Depth of field stays off throughout calibration.
 
-On the WebGL 2 fallback the benchmark measures the Classic look and tries only the frame cap; it saves no look setting
+On the WebGL 2 fallback the benchmark measures the Classic look and tries only the frame cap and the texture settings;
+it saves no other look setting
 ([renderer backends](../game/engine/renderer-backends.md#the-webgl-2-shell)).
 
 The Classic settings button beside Run benchmark applies the Classic preset to every Video control and saves those values for the current player.

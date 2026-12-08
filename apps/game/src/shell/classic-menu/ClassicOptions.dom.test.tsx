@@ -327,7 +327,7 @@ test('Video options expose localized Texture quality select in en and pt-BR and 
 });
 
 // spec: docs/specs/game/engine/renderer-backends.md#the-webgl-2-shell
-test('on the WebGL 2 fallback the Video options say graphics run in Classic and offer no look setting', async () => {
+test('on the WebGL 2 fallback the Video options say graphics run in Classic and offer only the texture look settings', async () => {
   const getContext = Object.getOwnPropertyDescriptor(
     HTMLCanvasElement.prototype,
     'getContext'
@@ -368,9 +368,10 @@ test('on the WebGL 2 fallback the Video options say graphics run in Classic and 
     expect(
       view.getByText('This browser has no WebGPU, so graphics run in Classic.')
     ).toHaveAttribute('role', 'status');
+    // Textures pick files and filters, not renderer features: they stay selectable.
     expect(
-      view.queryByRole('combobox', { name: 'Texture quality' })
-    ).toBeNull();
+      view.getByRole('combobox', { name: 'Texture quality' })
+    ).toBeInTheDocument();
     expect(view.queryByRole('combobox', { name: 'Shadow quality' })).toBeNull();
     // The player's comfort settings stay.
     expect(view.getAllByText('Limit fps').length).toBeGreaterThan(0);
