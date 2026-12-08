@@ -33,14 +33,17 @@ export const CLASSIC_ONLY_RULE = {
 } as const;
 
 /**
- * The settings a Classic-only device still lets the player change: they are the player's comfort (the camera and the
- * frame cap) and select no renderer feature.
+ * The settings a Classic-only device still lets the player change: the player's comfort (the camera and the frame
+ * cap) and the texture settings, which pick texture files and sampler filters and no renderer feature (owner,
+ * 2026-12-08).
  */
 export const CLASSIC_ONLY_FREE_SETTINGS: ReadonlySet<string> = new Set([
   'cameraFov',
   'cameraShake',
   'limitFps',
-  'targetFps'
+  'targetFps',
+  'textureFiltering',
+  'textureQuality'
 ]);
 
 /** One change a rule made to one parameter. */
