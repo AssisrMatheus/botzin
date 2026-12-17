@@ -1,5 +1,9 @@
 # Botzin
 
+[![Botzin gameplay preview showing a cannon shot across ten maps](docs/media/botzin.webp)](docs/media/final.mp4?raw=true)
+
+[Watch the trailer with sound](docs/media/final.mp4?raw=true) · 27 seconds · 60 fps
+
 **Botzin!!!**, an online artillery/combat game. Goals, scope and risks:
 [`docs/requirements.md`](docs/requirements.md). Agent rules: [`AGENTS.md`](AGENTS.md).
 
